@@ -195,6 +195,9 @@ fn main() {
         let t = Instant::now();
         let mut spans: Vec<(&str, f64)> = vec![];
         let mut encoding = 0.0;
+        // the shadow maps take turns, so only four frames together tell what one of them costs
+        let mut drawn = [0; 3];
+        let mut kinds: Vec<(String, [usize; 2])> = vec![];
         for i in 0..frames {
             if walk != Vec2::ZERO || turn != Vec2::ZERO || e.riding() {
                 e.act(&Input { walk, look: turn * dt, ..Default::default() }, dt);
@@ -203,6 +206,15 @@ fn main() {
             e.render(&view, dt);
             let cpu = before.elapsed().as_secs_f64() * 1e3;
             headless::wait(&device);
+            if i + 4 >= frames {
+                drawn = std::array::from_fn(|k| drawn[k] + e.drawn()[k]);
+                for (name, [a, b]) in if count { e.count() } else { vec![] } {
+                    match kinds.iter_mut().find(|k| k.0 == name) {
+                        Some((_, n)) => *n = [n[0] + a, n[1] + b],
+                        None => kinds.push((name, [a, b])),
+                    }
+                }
+            }
             if let Some(timer) = &e.gfx().timer {
                 let read = timer.times(&device, &queue);
                 if i > 0 {
@@ -225,9 +237,13 @@ fn main() {
             println!("{:9.2} ms on the graphics card, {:.2} ms to prepare", all / n, encoding / n);
         }
         headless::save(path, [size.0, size.1], &headless::rgb(&headless::bytes(&device, &queue, &canvas, 0)));
-        println!("{path}: {frames} frames in {:.2} s, {}", t.elapsed().as_secs_f32(), e.drawn());
-        if count {
-            print!("{}", e.most());
+        let mean = |n: usize| n as f32 / frames.min(4) as f32;
+        let [seen, ground, cast] = drawn.map(|n| mean(n) / 1e6);
+        println!("{path}: {frames} frames in {:.2} s, {seen:.2} M triangles and {ground:.2} M of ground and rock in view, {cast:.2} M casting shadows", t.elapsed().as_secs_f32());
+        kinds.sort_by_key(|(_, [a, b])| std::cmp::Reverse(a + b));
+        for (name, n) in kinds.iter().take(26) {
+            let [a, b] = n.map(|n| mean(n) / 1e3);
+            println!("{a:8.0} {b:8.0}  {name}");
         }
     }
 }

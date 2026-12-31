@@ -80,14 +80,18 @@ impl Stage {
 pub struct Lists<'a> {
     kinds: &'a [Kind],
     of: &'a mut [Vec<u32>],
+    /// Things look as if they were so many times as far away, and at least so far.
+    narrow: f32,
+    coarse: f32,
 }
 
 impl Lists<'_> {
-    /// A run of copies that lie side by side in memory, all as fine as `dist` asks for. `coarser`: levels to skip.
-    pub fn run(&mut self, kind: u16, copies: Range<u32>, dist: f32, coarser: usize) {
+    /// A run of copies that lie side by side in memory, all of about the same `scale` and so many metres `away`.
+    pub fn run(&mut self, kind: u16, copies: Range<u32>, away: f32, scale: f32) {
         let k = &self.kinds[kind as usize];
+        let dist = (away * self.narrow).max(self.coarse) / scale;
         let l = k.levels.iter().position(|l| dist < l.far).unwrap_or(k.levels.len() - 1);
-        self.of[k.slot + (l + coarser).min(k.levels.len() - 1)].extend(copies);
+        self.of[k.slot + l].extend(copies);
     }
 }
 
@@ -226,10 +230,10 @@ impl World {
 
     /// Chooses what the picture and the shadows that are due show. `meadow` adds the copies that come and go: it gets the
     /// number of the view (0 the picture, then the shadows) and what is seen there.
-    /// `narrow`: how much smaller the angle of view is than usual, as a share of it.
-    pub fn choose(&mut self, g: &Gfx, eye: Vec3, narrow: f32, picture: &Sight, suns: &[Option<Sight>; CASCADES], meadow: impl Fn(usize, &Sight, &mut Lists)) {
-        // far maps are too coarse to show single leaves
-        const COARSE: [f32; CASCADES + 1] = [0.0, 0.0, 22.0, 60.0, 150.0, 900.0];
+    /// `narrow`: how much smaller the angle of view is than usual, as a share of it. `coarse`: distance from which each view
+    /// shows things at best.
+    #[allow(clippy::too_many_arguments)]
+    pub fn choose(&mut self, g: &Gfx, eye: Vec3, narrow: f32, coarse: [f32; CASCADES + 1], picture: &Sight, suns: &[Option<Sight>; CASCADES], meadow: impl Fn(usize, &Sight, &mut Lists)) {
         self.all.clear();
         self.drawn = [0; 2];
         let views = std::iter::once(Some(picture)).chain(suns.iter().map(|s| s.as_ref()));
@@ -237,13 +241,12 @@ impl World {
             self.draws[v].clear();
             let Some(sight) = sight else { continue };
             self.lists.iter_mut().for_each(|l| l.clear());
-            let mut lists = Lists { kinds: &self.kinds, of: &mut self.lists };
+            let mut lists = Lists { kinds: &self.kinds, of: &mut self.lists, narrow, coarse: coarse[v] };
             for c in self.cells.iter().filter(|c| sight.sees_box(c.mid, c.half)) {
                 for i in c.copies.clone() {
                     let f = &self.fixed[i as usize];
                     if sight.sees_ball(f.ball.0, f.ball.1) {
-                        let dist = ((f.ball.0.distance(eye) - f.ball.1 * 0.5) * narrow).max(COARSE[v]) / f.scale;
-                        lists.run(f.kind, i..i + 1, dist, 0);
+                        lists.run(f.kind, i..i + 1, f.ball.0.distance(eye) - f.ball.1 * 0.5, f.scale);
                     }
                 }
             }
@@ -267,8 +270,8 @@ impl World {
         g.queue.write_buffer(&self.listed, 0, bytemuck::cast_slice(&self.all));
     }
 
-    /// What took the most triangles in the last frame, by name and level: thousands in the picture, and in the shadow maps drawn anew.
-    pub fn most(&self) -> String {
+    /// Triangles of the last frame by name and level: in the picture, and in the shadow maps drawn anew.
+    pub fn count(&self) -> Vec<(String, [usize; 2])> {
         let mut all: Vec<(String, [usize; 2])> = vec![];
         for (v, draws) in self.draws.iter().enumerate() {
             for d in draws {
@@ -283,8 +286,7 @@ impl World {
                 }
             }
         }
-        all.sort_by_key(|a| std::cmp::Reverse(a.1[0] + a.1[1]));
-        all.iter().take(26).map(|(name, [a, b])| format!("{:>8} {:>8}  {name}\n", a / 1000, b / 1000)).collect()
+        all
     }
 
     /// `view`: 0 the picture, then the shadows. The land's group has to be bound.

@@ -158,10 +158,12 @@ impl Meadow {
                 // a coarse layer only begins where the finer one gets thinner
                 let hidden = n > 1 && vec2(off.x + s.half.x, off.z + s.half.z).length() < self.layers[n - 1].reach * share * 0.5;
                 if away < l.reach * share && !hidden && sight.sees_box(s.mid, s.half) {
+                    // most of a tile is farther off than its closest corner
+                    let away = away.max(off.length() - l.size * 0.25);
                     for (kind, run) in &s.runs {
                         // half of it is enough to make the ground dark in the coarser shadows
                         let run = if view == 2 { run.start..run.start + (run.len() as u32).div_ceil(2) } else { run.clone() };
-                        lists.run(*kind, run, away.max([0.0, 5.0, 13.0][view]), 0);
+                        lists.run(*kind, run, away, 1.0);
                     }
                 }
             }
@@ -237,7 +239,7 @@ fn plant(land: &Land, p: &Plants, layer: usize, at: Vec2, r: &mut Rng) -> Option
     let what = r.f();
 
     // wheat, sown so that little else comes up
-    if r.f() < smooth(0.35, 0.65, c.wheat) && d > 2.6 {
+    if r.f() < smooth(0.15, 0.55, c.wheat) && d > 2.6 {
         out.scale = (high / 0.62).clamp(0.55, 1.05) * r.range(0.94, 1.06);
         out.dry = (c.dry * 1.1 + 0.12 * r.s() + 0.1 * fbm2(at / 12.0, 2, 54)).clamp(0.0, 1.0);
         out.tint = Vec3::splat(light);

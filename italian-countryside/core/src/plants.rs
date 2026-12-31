@@ -248,7 +248,8 @@ fn umbel(m: &mut Mesh, r: &mut Rng, at: Vec3, face: Vec3, size: f32, phase: f32,
     }
 }
 
-fn wheat(seed: u64, stems: usize, wide: f32, fine: usize) -> Mesh {
+/// `fine`: 0 to 3, the finest first. `fat`: how much wider stems are than in nature.
+fn wheat(seed: u64, stems: usize, wide: f32, fine: usize, fat: f32) -> Mesh {
     let mut r = Rng::new(seed);
     let mut m = Mesh::default();
     let tall = 0.74;
@@ -256,20 +257,27 @@ fn wheat(seed: u64, stems: usize, wide: f32, fine: usize) -> Mesh {
         let yaw = (k as f32 * 0.618 + r.f() * 0.3) * TAU;
         let foot = vec3(yaw.sin(), 0.0, -yaw.cos()) * r.f().sqrt() * wide;
         let phase = r.f();
-        let fat = [1.0, 1.9, 4.5][fine];
-        let ribs = arc(foot, r.f() * TAU, r.range(0.0, 0.10), r.range(0.05, 0.4), tall * r.range(0.86, 1.06), 0.0016 * fat, [3, 1, 1][fine], |_| 1.0);
+        let ribs = arc(foot, r.f() * TAU, r.range(0.0, 0.10), r.range(0.05, 0.4), tall * r.range(0.86, 1.06), 0.0016 * fat, [3, 1, 1, 1][fine], |_| 1.0);
         let shade = |h: f32| Look { ao: mix(0.25, 1.0, smooth(0.15, 0.95, h / tall)), sway: (h / tall).max(0.0).powf(1.5), phase, ..G };
-        m.stem(&ribs, BLADES[7], |t| shade(t * tall));
+        if fine < 2 {
+            m.stem(&ribs, BLADES[7], |t| shade(t * tall));
+        } else {
+            // it ends in a point where nobody sees it
+            m.stem(&[ribs[1], Rib { half: 0.0, ..ribs[0] }], BLADES[7], |t| shade(t * tall));
+        }
         let top = ribs.last().unwrap().at;
         let dir = (top - ribs[ribs.len() - 2].at).normalize();
         let long = r.range(0.075, 0.105);
         // the ear, a little knobbly
-        let outline: &[(f32, f32)] =
-            [&[(0.0, 0.0030), (0.2, 0.0066), (0.55, 0.0070), (0.85, 0.0048), (1.0, 0.0)][..], &[(0.0, 0.004), (0.5, 0.007), (1.0, 0.0)], &[(0.0, 0.007), (1.0, 0.0)]][fine];
+        let outline: &[(f32, f32)] = match fine {
+            0 => &[(0.0, 0.0030), (0.2, 0.0066), (0.55, 0.0070), (0.85, 0.0048), (1.0, 0.0)],
+            1 | 2 => &[(0.0, 0.004), (0.5, 0.007), (1.0, 0.0)],
+            _ => &[(0.0, 0.007), (1.0, 0.0)],
+        };
         let ear: Vec<Rib> = outline.iter().map(|(t, h)| Rib { at: top + dir * long * *t, half: h * mix(1.0, fat, 0.8), t: 0.1 + 0.8 * t }).collect();
         m.stem(&ear, BLADES[7], |_| shade(tall));
         // beards
-        for j in 0..[8, 2, 0][fine] {
+        for j in 0..[8, 2, 0, 0][fine] {
             let a = j as f32 * 2.4;
             let side = Quat::from_rotation_arc(Vec3::Y, dir) * vec3(a.cos(), 0.0, a.sin());
             let from = top + dir * long * r.range(0.25, 0.95);
@@ -313,8 +321,8 @@ pub fn grow(stage: &mut Stage) -> Plants {
         for v in 0..4 {
             let near = tuft(s + v, t, t.blades, t.pieces, 1.0);
             let mid = tuft(s + v, t, t.blades * 2 / 3, (t.pieces / 2).max(2), 1.35);
-            let far = tuft(s + v, t, t.blades / 2, 2, 1.8);
-            p.grass[k][0].push(stage.kind(vec![(near, 5.0), (mid, 13.0), (far, 1e9)]));
+            let [far, farther] = [2, 1].map(|pieces| tuft(s + v, t, t.blades / 2, pieces, 1.8));
+            p.grass[k][0].push(stage.kind(vec![(near, 5.0), (mid, 13.0), (far, 20.0), (farther, 1e9)]));
         }
         stage.name = "grass farther off";
         for v in 0..3 {
@@ -372,11 +380,11 @@ pub fn grow(stage: &mut Stage) -> Plants {
             })
         }));
         stage.name = "wheat";
-        p.wheat[0].push(stage.kind(vec![(wheat(860 + s, 6, 0.10, 0), 5.0), (wheat(860 + s, 6, 0.10, 1), 1e9)]));
+        p.wheat[0].push(stage.kind(vec![(wheat(860 + s, 6, 0.10, 0, 1.0), 5.0), (wheat(860 + s, 6, 0.10, 1, 1.9), 8.5), (wheat(860 + s, 6, 0.10, 2, 2.3), 17.0), (wheat(860 + s, 6, 0.10, 3, 3.2), 1e9)]));
         stage.name = "wheat farther off";
-        p.wheat[1].push(stage.kind(vec![(wheat(870 + s, 10, 0.33, 1), 24.0), (wheat(870 + s, 10, 0.33, 2), 1e9)]));
+        p.wheat[1].push(stage.kind(vec![(wheat(870 + s, 10, 0.33, 1, 1.9), 22.0), (wheat(870 + s, 10, 0.33, 3, 4.5), 1e9)]));
         stage.name = "wheat far off";
-        p.wheat[2].push(stage.kind(vec![(wheat(880 + s, 9, 0.80, 2), 1e9)]));
+        p.wheat[2].push(stage.kind(vec![(wheat(880 + s, 9, 0.80, 3, 4.5), 1e9)]));
     }
     // farther off a few larger flowers stand for many
     stage.name = "bunches of flowers";

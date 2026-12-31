@@ -96,6 +96,11 @@ impl Shadows {
         })
     }
 
+    /// For the picture and for each map: from how far away the picture shows things as coarsely as the map does.
+    pub fn coarse(&self) -> [f32; CASCADES + 1] {
+        std::array::from_fn(|v| if v == 0 { 0.0 } else { self.fits[v - 1].1.x * 1000.0 })
+    }
+
     /// Draws the maps that are due. `draw` gets a pass with the light at group 2, and the number of the map.
     pub fn draw(&self, g: &Gfx, enc: &mut CommandEncoder, shared: &BindGroup, mut draw: impl FnMut(&mut RenderPass, usize)) {
         const NAMES: [&str; CASCADES] = ["shadows 0", "shadows 1", "shadows 2", "shadows 3", "shadows of the land"];

@@ -103,9 +103,10 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
     m = Mat(mix(m.c, s.c, near), s.h, s.n * near, mix(0.9, s.rough, near), mix(1.0, s.ao, near));
   }
   let sight = 1.0 - smoothstep(0.25, 0.9, foot);
-  // from afar, what stands on the ground hides it
+  // from afar, what stands on the ground hides it; nearer by, one looks down between tall stalks, where little light gets
   let hidden = smoothstep(0.02, 0.10, foot);
-  m.c = mix(m.c, turf, hidden * (1.0 - track));
+  let deep = smoothstep(0.12, 0.45, c.tall) * smoothstep(48.0, 14.0, distance(i.world, F.cam.xyz)) * (1.0 - track);
+  m.c = mix(m.c, turf, hidden * (1.0 - track)) * mix(1.0, mix(0.62, 0.36, c.wheat), deep * (1.0 - F.misc.w));
   var cls = CLS_TURF; var thin = 0.55 * hidden; var wet = 0.0;
   if (fallow > 0.0) {
     var s = Mat(clods, 0.5, vec2f(0.0), 0.95, 1.0);
@@ -187,7 +188,7 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
     let q = vec2f(n2.b - 0.5, n2.r - 0.5) * 0.9 + vec2f(n1.b - 0.5, n1.r - 0.5) * 0.5;
     n = normalize(n + vec3f(q.x, 0.0, q.y) * hidden * (1.0 - blanket));
   }
-  let shade = mix(1.0, 0.55, sat(c.tall * 2.4) * (1.0 - hidden) * (1.0 - track) * (1.0 - cliff)); // under the blades
+  let shade = mix(1.0, 0.55, max(sat(c.tall * 2.4) * (1.0 - hidden) * (1.0 - track), deep) * (1.0 - cliff)); // under the blades
   return g_out(m.c, m.ao * shade, n, clamp(m.rough, 0.2, 1.0), cls, thin, wet, open, velocity_of(i.pos.xy, i.prev));
 }
 

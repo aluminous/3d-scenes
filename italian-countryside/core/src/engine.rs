@@ -60,10 +60,10 @@ pub struct Quality {
 impl Quality {
     /// Phones and small integrated graphics.
     pub fn low() -> Self {
-        Self { scale: 0.75, shadow: 1024, less: 1, thick: 0.55, reach: 0.7, fine: 0.5 }
+        Self { scale: 0.75, shadow: 1024, less: 1, thick: 0.85, reach: 0.75, fine: 0.5 }
     }
     pub fn medium() -> Self {
-        Self { scale: 0.85, shadow: 1536, less: 0, thick: 0.7, reach: 0.85, fine: 0.7 }
+        Self { scale: 0.85, shadow: 1536, less: 0, thick: 0.9, reach: 0.9, fine: 0.7 }
     }
     pub fn high() -> Self {
         Self { scale: 1.0, shadow: 2048, less: 0, thick: 1.0, reach: 1.0, fine: 1.0 }
@@ -356,7 +356,7 @@ impl Engine {
         self.cliff.choose(at, &eye, &suns);
         self.water.choose(&eye);
         self.meadow.sow(&self.land, at, &self.g.queue, &self.world.insts, self.count == 0);
-        self.world.choose(&self.g, at, narrow, &eye, &suns, |view, sight, lists| self.meadow.list(view, at, share, sight, lists));
+        self.world.choose(&self.g, at, narrow, self.shadows.coarse(), &eye, &suns, |view, sight, lists| self.meadow.list(view, at, share, sight, lists));
         self.g.queue.write_buffer(&self.s.frame, 0, bytemuck::bytes_of(&self.frame));
 
         let mut enc = self.g.device.create_command_encoder(&Default::default());
@@ -442,15 +442,15 @@ impl Engine {
         &self.land
     }
 
-    /// What was drawn in the last frame, for a log.
-    pub fn drawn(&self) -> String {
-        let [seen, cast] = self.world.drawn.map(|n| n as f32 / 1e6);
-        format!("{seen:.2} M triangles and {:.2} M of ground and rock in view, {cast:.2} M casting shadows", (self.ground.drawn as usize + self.cliff.drawn) as f32 / 1e6)
+    /// Triangles in the last frame, for a log: in view, of ground and rock in view, and in the shadow maps drawn anew.
+    pub fn drawn(&self) -> [usize; 3] {
+        let [seen, cast] = self.world.drawn;
+        [seen, self.ground.drawn as usize + self.cliff.drawn, cast]
     }
 
-    /// What takes the most triangles, for a log.
-    pub fn most(&self) -> String {
-        self.world.most()
+    /// The same by name and level of detail: in view, and in the shadow maps.
+    pub fn count(&self) -> Vec<(String, [usize; 2])> {
+        self.world.count()
     }
 
     pub fn eye(&self) -> Vec3 {
