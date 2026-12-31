@@ -5,4 +5,4 @@ mod choose;
 pub mod plan;
 
 pub use build::{Exit, Maze, Place};
-pub use plan::{Door, Form, Kind, Level, Mood, Plan, Room, Style, LANDMARKS};
+pub use plan::{Door, Form, Kind, Level, Mood, Plan, Room, Style, LANDMARKS, VAULT};

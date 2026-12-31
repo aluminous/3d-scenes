@@ -5,6 +5,7 @@
 //! `v` points away from the opening one comes in by.
 
 pub mod doors;
+mod finds;
 mod halls;
 mod large;
 mod slides;
@@ -14,7 +15,7 @@ mod streets;
 use crate::chance::Chance;
 use crate::finish::*;
 use crate::math::*;
-use crate::maze::{Form, Kind, Mood, Room, Style};
+use crate::maze::{Form, Kind, Mood, Room, Style, VAULT};
 use crate::site::{Frame, Site, Works};
 use crate::tiles::*;
 
@@ -56,6 +57,11 @@ pub struct Plot<'a> {
     pub wet_lamp: u8,
     /// What stands in the way of a view: where, and half of how thick it is.
     posts: Vec<([f64; 2], f64)>,
+    /// How far all walls stand out into the room.
+    rim: f64,
+    /// Where there is water, about, and whether somebody has left something there.
+    waters: Vec<[i32; 4]>,
+    finds: Chance,
 }
 
 /// Where the front of a room is: a quarter turn, and whether it is mirrored.
@@ -132,6 +138,9 @@ impl<'a> Plot<'a> {
             electric,
             wet_lamp,
             posts: Vec::new(),
+            rim: 0.,
+            waters: Vec::new(),
+            finds: Chance::at(room.seed as u32 as u64, &[2]),
         }
     }
 
@@ -167,6 +176,10 @@ impl<'a> Plot<'a> {
             Kind::Court => self.court(),
             Kind::Arcades => self.arcades(),
         }
+        if self.floor < 0 {
+            self.waters.push([2, 2, self.w - 2, self.d - 2]);
+        }
+        self.finds();
     }
 
     // ---- what most rooms have ----
@@ -178,6 +191,13 @@ impl<'a> Plot<'a> {
     /// Something below the floor that is full of water.
     fn pool(&mut self, [u0, v0, u1, v1]: [i32; 4], deep: i32) {
         self.s.carve([u0, -deep, v0], [u1, self.floor, v1]);
+        self.waters.push([u0, v0, u1, v1]);
+    }
+    /// The same if it is round.
+    fn round_pool(&mut self, at: [f64; 2], r: f64, deep: i32) {
+        self.s.pit(at, r, [-deep, self.floor]);
+        let [a, b] = [-0.7, 0.7].map(|s| at.map(|c| (c + s * r).round() as i32));
+        self.waters.push([a[0], a[1], b[0], b[1]]);
     }
     fn lanes(long: i32) -> impl Iterator<Item = i32> {
         lanes(long)
@@ -326,8 +346,8 @@ impl<'a> Plot<'a> {
         let steps = (0..81).map(|i| [f64::from(i % 9 - 4), f64::from(i / 9 - 4)].map(|n| n * 1.5));
         let places = steps.map(|[a, b]| ([eye[0] + a, eye[1] + b], a.hypot(b)));
         let inside = |[u, v]: [f64; 2]| {
-            let long = [self.w, self.d].map(f64::from);
-            (1.8..long[0] - 1.8).contains(&u) && (1.8..long[1] - 1.8).contains(&v)
+            let ([w, d], near) = ([self.w, self.d].map(f64::from), 1.8 + self.rim);
+            (near..w - near).contains(&u) && (near..d - near).contains(&v)
         };
         let best = places
             .filter(|(p, _)| inside(*p))
@@ -351,8 +371,9 @@ impl<'a> Plot<'a> {
                 ([w / 2., a], [w / 2. + 0.6, b])
             }
             _ => {
-                let u = if far { [w - 3.2, w * 0.38] } else { [3.2, w * 0.62] };
-                let v = if self.chance.yes(0.5) { [d - 3.2, d * 0.36] } else { [3.2, d * 0.64] };
+                let near = 3.2 + self.rim;
+                let u = if far { [w - near, w * 0.38] } else { [near, w * 0.62] };
+                let v = if self.chance.yes(0.5) { [d - near, d * 0.36] } else { [near, d * 0.64] };
                 ([u[0], v[0]], [u[1], v[1]])
             }
         };

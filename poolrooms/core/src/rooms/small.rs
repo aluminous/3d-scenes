@@ -45,7 +45,7 @@ impl Plot<'_> {
             self.look([u, 1.5], [u, -6., v + 2.], 74., 0.8);
         } else {
             let r = f64::from(w.min(d)) / 2. - 7.;
-            self.s.pit([u, v], r, [-deep, self.floor]);
+            self.round_pool([u, v], r, deep);
             for i in 0..6 {
                 let a = TAU * f64::from(i) / 6. + 0.4;
                 let y = -5. - 4.4 * f64::from(i);
@@ -78,7 +78,11 @@ impl Plot<'_> {
         for v in Self::lanes(d) {
             self.above([w / 2 - 2, v - 4, w / 2 + 2, v + 4]);
         }
-        self.view(5., 64., 0.35);
+        // from where one walks, along the stalls
+        let [w, d] = [w, d].map(f64::from);
+        let [from, to] = if side == 1 { [3., 7.] } else { [w - 3., w - 7.] };
+        let [near, far] = if self.chance.yes(0.5) { [2., d] } else { [d - 2., 0.] };
+        self.look([from, near], [to, 4., far], 64., 0.35);
     }
 
     /// They lead up to nothing but a window.
@@ -107,7 +111,7 @@ impl Plot<'_> {
         let [u, v] = self.mid();
         let r = f64::from(w.min(d)) / 2. - 7.;
         let deep = self.chance.whole(6, 14);
-        self.s.pit([u, v], r, [-deep, self.floor]);
+        self.round_pool([u, v], r, deep);
         match self.mood {
             Mood::Sun => self.s.oculus([u, v], r * 0.62, tall, 7, SKY),
             Mood::Day => self.s.oculus([u, v], r * 0.7, tall, 3, DAY),
@@ -137,6 +141,7 @@ impl Plot<'_> {
         let (w, d, floor) = (self.w, self.d, self.floor);
         self.shell();
         let thick = 5;
+        self.rim = f64::from(thick);
         let tall = self.tall;
         let paint = self.s.paint;
         for (a, b) in [([0, 0], [w, thick]), ([0, d - thick], [w, d]), ([0, 0], [thick, d]), ([w - thick, 0], [w, d])] {
@@ -158,9 +163,11 @@ impl Plot<'_> {
                     _ => self.s.from(thick, lane),
                 };
                 let mut s = s.turned([2, 1, 0, 3][side]);
-                let end = if door { thick } else { thick - 1 };
-                s.arch([-4, 4], [floor, 8], [0, end], [Some(paint), None]);
-                if !door {
+                if door {
+                    s.arch([-5, 5], [floor, 10], [0, thick], [Some(paint), None]);
+                } else {
+                    let end = thick - 1;
+                    s.arch([-4, 4], [floor, 8], [0, end], [Some(paint), None]);
                     s.fill([-4, floor - 1, 2], [4, floor.max(0) + 3, end]);
                     s.lamp([0., 9.5, f64::from(end) - 0.05], [0., 0., -1.], 0.55, LAMP_WARM);
                 }

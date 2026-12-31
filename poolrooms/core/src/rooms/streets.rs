@@ -31,9 +31,9 @@ impl Plot<'_> {
                 }
             }
             Style::Vault => {
-                self.s.carve([0, 1, 0], [w, 10, d]);
-                self.s.vault([0, w], 10, [0, d], Role::Ceiling);
-                self.cove(9, d);
+                self.s.carve([0, 1, 0], [w, VAULT, d]);
+                self.s.vault([0, w], VAULT, [0, d], Role::Ceiling);
+                self.cove(VAULT - 1, d);
             }
             Style::Tunnel => {
                 // it is round only where nobody comes in from the side, and never at its ends
@@ -99,9 +99,9 @@ impl Plot<'_> {
         let vaulted = self.style == Style::Vault;
         let (side, deep) = (7, 9);
         if vaulted {
-            self.s.carve([0, 1, 0], [w, 12, d]);
-            self.s.vault([0, w], 12, [0, d], Role::Ceiling);
-            self.cove(11, d);
+            self.s.carve([0, 1, 0], [w, VAULT, d]);
+            self.s.vault([0, w], VAULT, [0, d], Role::Ceiling);
+            self.cove(VAULT - 1, d);
         } else {
             self.shell();
         }
@@ -109,7 +109,7 @@ impl Plot<'_> {
         let water = |g: &Gap| g.form == Form::Water;
         let ends = [0, 2].map(|s| self.gaps.iter().any(|g| g.side == s && water(g)));
         let (v0, v1) = (if ends[0] { 0 } else { side }, if ends[1] { d } else { d - side });
-        self.s.carve([side, -deep, v0], [w - side, 1, v1]);
+        self.pool([side, v0, w - side, v1], deep);
         let turns: Vec<Gap> = self.gaps.iter().filter(|g| g.side % 2 == 1 && water(g)).copied().collect();
         for g in &turns {
             let mid = (g.at[0] + g.at[1]) / 2;

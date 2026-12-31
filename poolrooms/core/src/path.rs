@@ -152,7 +152,8 @@ impl Route {
         let far = |p: &[f64; 2]| (p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2);
         let from = self.done as usize;
         let near = self.points.iter().enumerate().skip(from).take(9);
-        if let Some((i, _)) = near.min_by(|a, b| far(a.1).total_cmp(&far(b.1))) {
+        // points can lie close together after a sharp bend: then the last of them counts
+        if let Some((i, _)) = near.min_by_key(|(i, p)| ((far(p).max(0.3) * 256.) as i64, Reverse(*i))) {
             self.done = self.done.max(i as f64);
         }
     }
@@ -193,15 +194,23 @@ mod tests {
     use crate::maze::{Level, Maze};
     use crate::walk::testing::Land;
 
+    /// Every door, gate and arch can be walked through, and not only by some way around.
     #[test]
     fn ways_lead_from_room_to_room() {
-        let maze = Maze::new(Level { seed: 5, deep: 0 });
+        std::thread::scope(|s| {
+            for (seed, deep, block) in [(5, 0, [0, 0]), (7, 0, [0, 0]), (7, 1, [4, -9]), (3, 2, [-1, 0])] {
+                s.spawn(move || pass_all(seed, deep, block));
+            }
+        });
+    }
+    fn pass_all(seed: u64, deep: i32, block: [i32; 2]) {
+        let maze = Maze::new(Level { seed, deep });
         let land = Land::new(&maze);
         let taste = Taste { wade: 0.2, swim: 3. };
-        let plan = maze.plan([0, 0]);
+        let plan = maze.plan(block);
         let (mut found, mut all) = (0, 0);
         for id in 0..plan.rooms.len() {
-            for exit in maze.exits(([0, 0], id)) {
+            for exit in maze.exits((block, id)) {
                 // from one side of the opening to the other
                 let [from, to] = [-9., 9.].map(|far| [0, 1].map(|i| exit.mid[i] + exit.out[i] * far));
                 let (Some(from), Some(to)) = (footing(&land, from, 1.), footing(&land, to, 1.)) else {
@@ -209,17 +218,24 @@ mod tests {
                 };
                 all += 1;
                 let feet = floor(&land, from, 1.).max(-8.9);
-                match find(&land, [from[0], feet, from[1]], to, taste, 6000) {
+                match find(&land, [from[0], feet, from[1]], to, taste, 900) {
                     Some(way) => {
                         found += 1;
                         let mut route = Route::default();
                         route.join(&land, &way, feet);
                         assert!(route.left() > 8. && route.left() < 160., "{exit:?} {}", route.left());
                     }
-                    None => println!("no way through {exit:?} from {:?} to {to:?}", plan.rooms[id]),
+                    None => {
+                        let room = |(block, id): crate::maze::Place| {
+                            let room = &maze.plan(block).rooms[id];
+                            format!("{:?} {:?} {:?} tall {}", room.kind, room.style, room.size(), room.tall)
+                        };
+                        println!("no way from {} to {}: {exit:?}", room((block, id)), room(exit.to));
+                    }
                 }
             }
         }
+        println!("{seed} {deep} {block:?}: {found} of {all} ways");
         assert!(all > 60 && found == all, "{found} of {all}");
     }
 }

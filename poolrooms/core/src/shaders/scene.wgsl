@@ -290,16 +290,17 @@ fn light_on(in: Surface, up: vec3f, pixel: f32) -> vec3f {
         if (two.w > 0.02) { net += two.w * water_light(in.at.xz + two.xy, two.z, blur); }
         light *= 1.0 + l.w * (net - (1.0 - select(0.0, two.w, two.w <= 0.02) - select(0.0, 1.0 - two.w, two.w >= 0.98)));
     }
+    light *= under_things(in.at);
     if (view.sunlight.w > 0.0) {
         if (in.at.y >= 0.0) {
             let c = dot(up, view.sun.xyz);
-            if (c > 0.0) { light += view.sunlight.xyz * (c * sunny(in.at + up * 0.05, up)); }
+            if (c > 0.0) { light += view.sunlight.xyz * (c * sunny(in.at + up * 0.05, up) * past_things(in.at)); }
         } else {
             let c = dot(up, view.sun_under.xyz);
             if (c > 0.0) {
                 let long = -in.at.y / view.sun_under.y;
                 let q = in.at + view.sun_under.xyz * long;
-                let s = sunny(vec3f(q.x, 0.03, q.z), vec3f(0.0, 1.0, 0.0));
+                let s = sunny(vec3f(q.x, 0.03, q.z), vec3f(0.0, 1.0, 0.0)) * past_things(q);
                 if (s > 0.0) {
                     // even shallow water has small waves that are strong enough for it
                     let net = water_light(q.xz, 0.7 + 0.3 * long, max(0.02 + long * 0.008, pixel));
@@ -413,26 +414,20 @@ fn mirrored(p: vec3f, r: vec3f) -> vec3f {
     // there, and that picture is only half as fine.
     let at = vec3f(p.x, -p.y - max(select(0.0, 0.2, p.y > 0.0), 3.0 * view.eye.w * distance(p, view.eye.xyz)), p.z);
     let down = vec3f(r.x, -r.y, r.z);
-    var long = 0.0;
-    // first how far away it is if the water is still, then how far where the wave sends the eye instead
-    for (var k = 0; k < 2; k++) {
-        let to = on_screen(at + down * long);
-        if (any(abs(to - 0.5) >= vec2f(0.5))) { break; }
-        let ray = at + down * long - view.eye.xyz;
-        let far = far_away(textureLoad(mirror_depth, vec2i(to * there), 0), normalize(ray)) - length(ray);
-        long = clamp(long + far, 0.0, 210.0);
-        if (past_the_wall(at, at + down * long)) {
-            long = 0.0;
-            break;
-        }
-    }
+    // as far away as it is where the water is still: to look again where the wave sends the eye makes edges ragged
+    let to = clamp(on_screen(at), vec2f(0.0), vec2f(0.9999));
+    let ray = at - view.eye.xyz;
+    let far = far_away(textureLoad(mirror_depth, vec2i(to * there), 0), normalize(ray)) - length(ray);
+    var long = clamp(far, 0.0, 210.0);
+    if (past_the_wall(at, at + down * long)) { long = 0.0; }
     let c = textureSampleLevel(mirror, smooth_, on_screen(at + down * long), 0.0);
     if (c.w > 0.9) { return unsqueeze(c.xyz); }
     return unsqueeze(textureSampleLevel(mirror, smooth_, on_screen(at), 0.0).xyz);
 }
 
 // What one sees from `p` in the direction `r` if there is no picture of it: a ray through the room, as when its light was worked out.
-fn met(p: vec3f, r: vec3f, n: vec3f) -> vec3f {
+// `spread`: how far apart the rays of two pixels get with every tile.
+fn met(p: vec3f, r: vec3f, n: vec3f, spread: f32) -> vec3f {
     // rays know what is bent only roughly, as a pile of tiles
     let bent = max(max(abs(n.x), abs(n.y)), abs(n.z)) < 0.999;
     let o = p + n * select(0.03, 0.8, bent);
@@ -445,7 +440,7 @@ fn met(p: vec3f, r: vec3f, n: vec3f) -> vec3f {
     if (g >= 0) {
         // with the bars that windows have
         let tile = select(vec2f(q.x + q.z, q.y), q.xz, abs(up.y) > 0.5) / 8.0;
-        let bars = joints(tile, vec2f(0.02), vec2f(0.045));
+        let bars = joints(tile, vec2f(clamp(hit.x * spread / 8.0, 0.02, 1.0)), vec2f(0.045));
         return tables.glows[g].xyz * mix(1.0, 0.1, max(bars.x, bars.y));
     }
     let front = q + up * 0.5;
@@ -505,7 +500,7 @@ fn glaze(in: Surface, rays: bool) -> vec4f {
     } else {
         let share = shine * (1.0 - 0.85 * joint) * (0.042 + 0.958 * grows(dot(n, -v)));
         if (rays) {
-            if (share > 0.004) { c = mix(c, met(in.at, reflect(v, n), up), min(share, 0.9)); }
+            if (share > 0.004) { c = mix(c, met(in.at, reflect(v, n), up, view.eye.w * 2.0), min(share, 0.9)); }
         } else {
             c = mix(c, lies * 0.35, min(share, 0.6));
         }
@@ -560,11 +555,14 @@ fn water(in: Water) -> @location(0) vec4f {
 
     // and what lies under it
     let there = vec2f(textureDimensions(under_depth));
-    let deep = far_away(textureLoad(under_depth, vec2i(uv * there), 0), v) - far;
+    // at the foot of a wall the middle of a pixel can lie above the water, and that picture has nothing there
+    var here = vec2i(uv * there);
+    if (textureLoad(under_depth, here, 0) == 0.0) { here.y += 1; }
+    let deep = far_away(textureLoad(under_depth, here, 0), v) - far;
     let w = refract(v, n, 1.0 / DENSE);
     let bottom = p + w * clamp(deep, 0.0, 100.0);
     var below_ = textureSampleLevel(under, smooth_, on_screen(seems(vec3f(bottom.x, min(bottom.y, -0.01), bottom.z))), 0.0);
-    if (below_.w < 0.9) { below_ = textureSampleLevel(under, smooth_, uv, 0.0); }
+    if (below_.w < 0.9) { below_ = textureLoad(under, here, 0); }
 
     let share = fresnel(max(dot(-v, n), 0.0));
     let c = mix(unsqueeze(below_.xyz), above, share) * known_yet(far);

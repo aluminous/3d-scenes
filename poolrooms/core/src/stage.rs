@@ -399,6 +399,10 @@ impl Stage {
             self.time += time;
             self.scene.time = self.time;
             self.stir(now, time);
+            // somebody who is in the water pushes away what floats there
+            let wades = self.show != Show::Pictures && self.ride.is_none() && self.body.at[1] < -0.5;
+            let who = wades.then(|| [self.body.at[0], self.body.at[2]]);
+            self.scene.things.step(&self.scene.near, self.time, time, who);
         }
         self.scene.wind += (0.1 + 2.25 * self.wishes.waves - self.scene.wind) * soon;
         self.scene.damp += (2.5 * self.wishes.haze - self.scene.damp) * soon;
@@ -424,6 +428,7 @@ impl Stage {
             }
             if body.splash > 0. {
                 self.scene.rings.add(here, 0.35 + 0.5 * body.splash, self.time);
+                self.scene.things.stir(here, body.splash);
                 // and whatever flew up comes down around it
                 for i in 0..(body.splash * 5.) as i32 {
                     let chance = &mut self.drops.0;
@@ -447,6 +452,7 @@ impl Stage {
                 });
                 if new {
                     self.scene.rings.add(at, 0.3, self.time);
+                    self.scene.things.stir(at, 0.3);
                     self.touched = Some((at, self.time));
                 }
             }
@@ -683,6 +689,7 @@ impl Stage {
         }
         let near = &self.scene.near;
         self.wander.light = self.wishes.light;
+        self.wander.sees = self.scene.things.toy(near, self.eye.at);
         let mut want = self.wander.step(&self.maze, near, &self.body, dt);
         // where there is no light yet nobody goes
         let next = [0, 1].map(|i| self.body.at[i * 2] + want[i] * 6.);

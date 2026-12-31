@@ -1,18 +1,24 @@
 //! Somebody who strolls through the maze without a plan: from room to room, rather on to new ones than back, with a stop here and
-//! there to look around.
+//! there to look around. Every few minutes they feel like going down a slide, and look for the nearest one.
 
 use crate::chance::Chance;
 use crate::math::*;
 use crate::maze::{Form, Kind, Maze, Mood, Place};
 use crate::path::{find, footing, Route, Taste};
-use crate::site::Slide;
+use crate::site::{Slide, Works};
 use crate::stage::Light;
-use crate::walk::{Body, Ground};
+use crate::walk::{march, Body, Ground};
+use std::collections::{HashMap, VecDeque};
 
 /// How fast they stroll, in tiles a second.
 const PACE: f64 = 5.4;
 /// How many rooms they remember.
 const MEMORY: usize = 60;
+/// Seconds without a slide until they look for one, and through how many rooms.
+const PATIENCE: f64 = 170.;
+const SEARCH: usize = 400;
+/// For how many seconds they look at something that they notice while they walk.
+const GLANCE: f64 = 4.5;
 
 /// Where the eyes turn to, softly.
 #[derive(Clone, Copy, Debug, Default)]
@@ -54,6 +60,15 @@ pub struct Wander {
     stop: Option<Stop>,
     /// The slide that the route leads to.
     slide: Option<Slide>,
+    /// The rooms on the way to the next slide, the nearest last, and since when they have not been on one.
+    quest: Vec<Place>,
+    slid: f64,
+    /// Openings to which they have not found any way, from that room, and when to try again if there was none at all.
+    shut: Vec<(Place, [f64; 2])>,
+    later: f64,
+    /// Something nearby that is worth a look, and what they have noticed last, and when.
+    pub sees: Option<V3>,
+    noticed: Option<(V3, f64)>,
     pub gaze: Gaze,
     /// Seconds since this began, seconds without getting on, and where that was.
     time: f64,
@@ -74,6 +89,12 @@ impl Wander {
             seen: Vec::new(),
             stop: None,
             slide: None,
+            quest: Vec::new(),
+            slid: 0.,
+            shut: Vec::new(),
+            later: 0.,
+            sees: None,
+            noticed: None,
             gaze: Gaze::new(turn, up),
             time: 0.,
             still: 0.,
@@ -89,10 +110,15 @@ impl Wander {
     /// Begins anew from wherever they are.
     pub fn forget(&mut self) {
         (self.route, self.to, self.stop, self.slide) = (Route::default(), None, None, None);
+        self.quest.clear();
+        self.shut.clear();
+        self.later = 0.;
     }
     /// The slide in front of which they stand now, if they mean to take it.
     pub fn slides(&mut self) -> Option<Slide> {
-        self.slide.take_if(|_| self.stop.is_none() && self.route.left() < 1.5)
+        let slide = self.slide.take_if(|_| self.stop.is_none() && self.route.left() < 1.5)?;
+        self.slid = self.time;
+        Some(slide)
     }
 
     /// Where to go for the next `dt` seconds: along x and z, in tiles a second. Turns `gaze`, too.
@@ -101,7 +127,7 @@ impl Wander {
         let at = [body.at[0], body.at[2]];
         self.route.pass(at);
         let left = self.route.left();
-        if left < 16. && self.stop.is_none() && self.slide.is_none() && !body.falls() {
+        if left < 16. && self.stop.is_none() && self.slide.is_none() && !body.falls() && self.time > self.later {
             self.plan(maze, ground, body);
         }
         // whoever gets nowhere tries something else
@@ -130,12 +156,19 @@ impl Wander {
             }
         }
         let Some(next) = self.route.ahead(4.) else { return [0.; 2] };
-        let far = self.route.ahead(24.).unwrap_or(next);
-        // the eyes are ahead of the feet, and wander, too
+        // the eyes are ahead of the feet, as far as they can see, and wander, too
         let eye = body.eye();
+        let seen = |p: &[f64; 2]| {
+            let way = [p[0] - eye[0], 0., p[1] - eye[2]];
+            march(ground, eye, norm(way), len(way), |_| {}).is_none()
+        };
+        let far = [26., 19., 13., 8.].into_iter().filter_map(|far| self.route.ahead(far)).find(seen).unwrap_or(next);
         let mut look = turns([far[0] - eye[0], 0., far[1] - eye[2]]);
         if (far[0] - eye[0]).hypot(far[1] - eye[2]) < 3. {
             look[0] = self.gaze.turn;
+        }
+        if let Some(thing) = self.glance(eye, look[0]) {
+            look = turns(sub(thing, eye));
         }
         if let (Some(stop), true) = (&self.stop, left < 14.) {
             look = turns(sub(stop.look, eye));
@@ -157,6 +190,19 @@ impl Wander {
         way.map(|v| v / long * pace)
     }
 
+    /// What catches their eye for a moment while they walk on, unless it is behind them. `turn`: which way they walk.
+    fn glance(&mut self, eye: V3, turn: f64) -> Option<V3> {
+        if let Some(thing) = self.sees {
+            // it may drift a little
+            let new = self.noticed.is_none_or(|(was, _)| len(sub(was, thing)) > 12.);
+            let when = if new { self.time } else { self.noticed?.1 };
+            self.noticed = Some((thing, when));
+        }
+        let (thing, when) = self.noticed?;
+        let beside = turn_between(turn, turns(sub(thing, eye))[0]).abs();
+        (self.time - when < GLANCE && beside < 1.4 && len(sub(thing, eye)) > 7.).then_some(thing)
+    }
+
     /// Makes up their mind where to go next.
     fn plan(&mut self, maze: &Maze, ground: &dyn Ground, body: &Body) {
         let end = self.route.end().unwrap_or([body.at[0], body.at[2]]);
@@ -171,22 +217,32 @@ impl Wander {
             if self.seen.len() > MEMORY {
                 self.seen.remove(0);
             }
-            // some like it wet
-            self.taste.swim = self.chance.weigh(&[(3., 5.), (0.5, 1.2)]);
+            // now and then they like it wet
+            self.taste.swim = self.chance.weigh(&[(3., 3.), (0., 1.)]);
             if self.slide(maze, ground, here, from) || !known && self.visit(maze, ground, here, from) {
                 return;
             }
+        }
+        if self.time - self.slid > PATIENCE && self.quest.is_empty() {
+            self.quest = seek(maze, here, &self.shut);
+        }
+        while self.quest.last() == Some(&here) {
+            self.quest.pop();
         }
         self.leave(maze, ground, here, from);
     }
 
     /// To a good place in this room, to look at it for a while. Returns whether there is one.
     fn visit(&mut self, maze: &Maze, ground: &dyn Ground, here: Place, from: V3) -> bool {
-        let mut spots = maze.sights(here).spots;
+        let Works { mut spots, things, .. } = maze.sights(here);
         spots.retain(|s| s.eye[1] < 14.);
-        self.chance.shuffle(&mut spots);
-        let Some(spot) = spots.first() else { return false };
-        if !self.chance.yes(spot.worth * 0.5) {
+        // whoever finds something on the water looks at that: it is what the last picture of a room shows
+        let found = things.iter().any(|t| !t.kind.hull().is_empty());
+        if !found {
+            self.chance.shuffle(&mut spots);
+        }
+        let Some(spot) = spots.last() else { return false };
+        if !self.chance.yes(if found { 0.9 } else { spot.worth * 0.5 }) {
             return false;
         }
         let Some(to) = footing(ground, [spot.eye[0], spot.eye[2]], 1.) else { return false };
@@ -200,7 +256,9 @@ impl Wander {
     fn slide(&mut self, maze: &Maze, ground: &dyn Ground, here: Place, from: V3) -> bool {
         let slides = maze.sights(here).slides;
         let Some(slide) = slides.into_iter().find(|s| s.leaves) else { return false };
-        if !self.chance.yes(0.6) {
+        // not again at once, but always if they were looking for it
+        let often = if self.time - self.slid > PATIENCE { 1. } else { 0.6 * sstep(20., 90., self.time - self.slid) };
+        if !self.chance.yes(often) {
             return false;
         }
         let Some(to) = footing(ground, slide.front(), 1.) else { return false };
@@ -214,6 +272,16 @@ impl Wander {
     /// Through one of the doors, best to where they have not been.
     fn leave(&mut self, maze: &Maze, ground: &dyn Ground, here: Place, from: V3) {
         let mut exits = maze.exits(here);
+        exits.retain(|e| !self.shut.contains(&(here, e.mid)));
+        if let Some(next) = self.quest.last() {
+            // to the next room on the way to a slide; whoever has gone astray looks for another way there
+            let there: Vec<_> = exits.iter().filter(|e| e.to == *next).copied().collect();
+            if there.is_empty() {
+                self.quest.clear();
+            } else {
+                exits = there;
+            }
+        }
         let before = self.seen.len().checked_sub(2).map(|i| self.seen[i]);
         while !exits.is_empty() {
             let weights: Vec<_> = (0..exits.len())
@@ -243,14 +311,49 @@ impl Wander {
                 .collect();
             let exit = exits.swap_remove(self.chance.weigh(&weights));
             let to = [0, 1].map(|i| exit.mid[i] + exit.out[i] * 9.);
-            let Some(to) = footing(ground, to, 1.) else { continue };
-            if let Some(way) = find(ground, from, to, self.taste, 12000) {
-                self.route.join(ground, &way, from[1]);
-                self.to = Some(exit.to);
-                return;
-            }
+            let way = footing(ground, to, 1.).and_then(|to| find(ground, from, to, self.taste, 12000));
+            let Some(way) = way else {
+                self.shut.push((here, exit.mid));
+                continue;
+            };
+            self.route.join(ground, &way, from[1]);
+            self.to = Some(exit.to);
+            return;
+        }
+        // on another way to the slide, if there is one, and otherwise everything anew in a moment
+        if std::mem::take(&mut self.quest).is_empty() {
+            self.shut.clear();
+            self.later = self.time + 1.;
         }
     }
+}
+
+/// The rooms on the shortest way to one with a slide that leads on, the nearest last. Empty if there is none anywhere near.
+/// `shut`: openings that nobody can get to, from which room.
+fn seek(maze: &Maze, from: Place, shut: &[(Place, [f64; 2])]) -> Vec<Place> {
+    let mut before = HashMap::from([(from, from)]);
+    let mut open = VecDeque::from([from]);
+    while let Some(here) = open.pop_front() {
+        let kind = maze.plan(here.0).rooms[here.1].kind;
+        let may = here != from && matches!(kind, Kind::Slides | Kind::Chute);
+        if may && maze.sights(here).slides.iter().any(|s| s.leaves) {
+            let mut way = vec![here];
+            while let Some(room) = way.last().map(|last| before[last]).filter(|room| *room != from) {
+                way.push(room);
+            }
+            return way;
+        }
+        if before.len() > SEARCH {
+            continue;
+        }
+        for exit in maze.exits(here).into_iter().filter(|e| !shut.contains(&(here, e.mid))) {
+            before.entry(exit.to).or_insert_with(|| {
+                open.push_back(exit.to);
+                here
+            });
+        }
+    }
+    vec![]
 }
 
 #[cfg(test)]
@@ -260,6 +363,7 @@ mod tests {
     use crate::solid::stack;
     use crate::walk::testing::Land;
     use std::collections::HashSet;
+    use std::time::Instant;
 
     /// Ten minutes in each of three mazes, without ever getting stuck.
     #[test]
@@ -269,6 +373,22 @@ mod tests {
                 s.spawn(move || stroll(seed, deep));
             }
         });
+    }
+    /// Nobody may notice that they look for something: the picture must not stop for it.
+    #[test]
+    fn slides_are_found_from_everywhere() {
+        let maze = Maze::new(Level { seed: 9, deep: 1 });
+        let (mut longest, mut slowest) = (0, 0.);
+        for block in [[0, 0], [7, -3]] {
+            for id in (0..maze.plan(block).rooms.len()).step_by(3) {
+                let start = Instant::now();
+                let way = seek(&maze, (block, id), &[]);
+                slowest = start.elapsed().as_secs_f64().max(slowest);
+                longest = longest.max(way.len());
+                assert!(!way.is_empty(), "from {block:?} {id}");
+            }
+        }
+        println!("at most {longest} rooms away, found in {:.1} ms at most", slowest * 1e3);
     }
     fn stroll(seed: u64, deep: i32) {
         let maze = Maze::new(Level { seed, deep });
@@ -298,5 +418,6 @@ mod tests {
             rooms.len()
         );
         assert!(rooms.len() > 25 && worst < 6., "{} rooms, stuck for {worst} s", rooms.len());
+        assert!((1..6).contains(&slides), "{slides} slides");
     }
 }

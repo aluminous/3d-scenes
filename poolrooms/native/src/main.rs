@@ -6,21 +6,26 @@
 //!
 //!     seed=7  level=0  size=1280x720  time=3  frames=0  quality=1
 //!     block=0/0  spot=0            a good place in this block, the best first
-//!     kind=Rotunda  n=0  mood=Dark the best place in the n-th room of this kind that is found
+//!     kind=Rotunda  n=0  mood=Dark  style=Vault    the best place in the n-th room of this kind that is found
+//!     find=Buoy  n=0  far=14       the n-th of these things that is found, from so far away
 //!     eye=0/11/0  to=10/5/0  fov=62    somewhere else, in tiles
 //!     map=1                        prints the plan of the block
 //!     radius=70                    how much of the maze must have its light, in tiles around the eye
 //!     ask=0.2/0.7                  tells what is at this place of the picture, from its left and its top, and which lights shine there
+//!     toys=Duck/Ball  look=0  large=1  turn=0.6  apart=6  off=20      puts toys onto the water, that far away
 //!     raw=1                        also writes OUT_FOLDER/name.png.raw, the light before it is developed
 //!
 //! `quality`: 0 to 2, and `rays`, `spread` and `spacing` to change what it says about light (`bake::Care`): those of the first picture
 //! count. `frames`: how many to time after the picture.
 use native::*;
+use poolrooms::bake::Sun;
 use poolrooms::math::*;
 use poolrooms::maze::{Level, Maze};
-use poolrooms::near::Maze as _;
+use poolrooms::near::{self, Maze as _};
 use poolrooms::scene::{Eye, Scene, QUALITIES};
-use poolrooms::site::Spot;
+use poolrooms::site::{Spot, Works};
+use poolrooms::things::{Thing, What};
+use poolrooms::tiles::CHUNK;
 use poolrooms::walk::march;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -47,20 +52,46 @@ impl<'a> Shot<'a> {
         Maze::new(Level { seed: self.number("seed", 7.) as u64, deep: self.number("level", 0.) as i32 })
     }
 
+    /// Toys to put onto the water, side by side in the middle of the picture.
+    fn toys(&self, eye: &Eye) -> Vec<Thing> {
+        let names = self.0.get("toys").map_or(vec![], |v| v.split('/').collect());
+        let way = ahead(eye.turn, eye.up.min(-0.1));
+        let mid = add(eye.at, mul(way, self.number("off", -eye.at[1] / way[1])));
+        let count = names.len() as f64;
+        let one = |(i, name): (usize, &str)| {
+            let kind = What::ALL.into_iter().find(|w| format!("{w:?}") == name).expect("a toy");
+            let aside = (i as f64 - (count - 1.) / 2.) * self.number("apart", 6.);
+            let [x, _, z] = add(mid, mul(ahead(eye.turn + PI / 2., 0.), aside));
+            let (turn, look) = (eye.turn + PI + self.number("turn", 0.6), self.number("look", 0.) as u8);
+            Thing { at: [x, 0., z], turn, kind, look, size: self.number("large", 1.) }
+        };
+        names.into_iter().enumerate().map(one).collect()
+    }
+
     /// Where the picture is taken from.
     fn eye(&self, maze: &Maze) -> Eye {
         if self.0.contains_key("eye") {
             let to = self.list("to", '/', [0., 5., 0.]);
             return Eye::looking(self.list("eye", '/', [0., 11., 0.]), to, self.number("fov", 62.).to_radians());
         }
+        // blocks around the first one, the nearest first
+        let mut blocks: Vec<[i32; 2]> = (0..441).map(|i| [i % 21 - 10, i / 21 - 10]).collect();
+        blocks.sort_by_key(|[x, z]| x * x + z * z);
+        if let Some(what) = self.0.get("find") {
+            let rooms = blocks.iter().flat_map(|b| (0..maze.plan(*b).rooms.len()).map(move |id| (*b, id)));
+            let mut found =
+                rooms.flat_map(|room| maze.sights(room).things).filter(|t| format!("{:?}", t.kind) == *what);
+            let t = found.nth(self.number("n", 0.) as usize).expect("no such thing anywhere near");
+            // from its front, a little to the side
+            let from = add(t.at, mul(ahead(t.turn + self.number("turn", 0.5), 0.), self.number("far", 14.)));
+            let to = [t.at[0], t.at[1] + self.number("up", 1.), t.at[2]];
+            return Eye::looking([from[0], 11., from[2]], to, self.number("fov", 50.).to_radians());
+        }
         let block = self.list("block", '/', [0.; 2]).map(|n| n as i32);
         let from = |s: &Spot| Eye::looking(s.eye, s.to, s.fov);
         let Some(kind) = self.0.get("kind") else {
             return from(&maze.spots(block)[self.number("spot", 0.) as usize]);
         };
-        // blocks around the first one, the nearest first
-        let mut blocks: Vec<[i32; 2]> = (0..441).map(|i| [i % 21 - 10, i / 21 - 10]).collect();
-        blocks.sort_by_key(|[x, z]| x * x + z * z);
         let found = blocks.iter().flat_map(|b| {
             let plan = maze.plan(*b);
             let all: Vec<_> = maze
@@ -70,7 +101,8 @@ impl<'a> Shot<'a> {
                     maze.room_at([s.eye[0], s.eye[2]]).is_some_and(|(_, id)| {
                         let room = &plan.rooms[id];
                         let mood = self.0.get("mood").is_none_or(|m| format!("{:?}", room.mood) == *m);
-                        format!("{:?}", room.kind) == *kind && mood
+                        let style = self.0.get("style").is_none_or(|m| format!("{:?}", room.style) == *m);
+                        format!("{:?}", room.kind) == *kind && mood && style
                     })
                 })
                 .collect();
@@ -104,6 +136,23 @@ fn main() {
     }
 }
 
+/// The maze, and some toys that somebody has put there.
+struct Shelf<'a> {
+    maze: &'a Maze,
+    toys: Vec<Thing>,
+}
+impl near::Maze for Shelf<'_> {
+    fn build(&self, at: [i32; 2]) -> Works {
+        let mut works = self.maze.build(at);
+        let here = |t: &&Thing| [t.at[0], t.at[2]].map(|v| (v / f64::from(CHUNK)).floor() as i32) == at;
+        works.things.extend(self.toys.iter().filter(here));
+        works
+    }
+    fn sun(&self) -> Option<Sun> {
+        self.maze.sun()
+    }
+}
+
 /// Takes one picture. Returns how long it took.
 fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     let start = Instant::now();
@@ -113,13 +162,14 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         let block = shot.list("block", '/', [0.; 2]).map(|n| n as i32);
         println!("{}", maze.plan(block).map());
     }
+    let shelf = Shelf { maze: &maze, toys: shot.toys(&eye) };
     scene.go(eye);
     scene.resize(shot.size());
     // all the light around, or only that of what is in the picture
     let radius = shot.number("radius", 0.);
     let mut steps = 0;
     while (radius == 0. && !scene.near.stays() || scene.near.ready([eye.at[0], eye.at[2]], radius) < 1.)
-        && scene.prepare(&maze, [eye.at[0], eye.at[2]], 4e6)
+        && scene.prepare(&shelf, [eye.at[0], eye.at[2]], 4e6)
     {
         if radius == 0. && !scene.near.stays() && scene.near.built() {
             scene.stay(true);
@@ -131,6 +181,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     scene.near.wake(1.);
 
     scene.time = shot.number("time", 3.);
+    scene.things.step(&scene.near, scene.time, 0., None);
     let target = canvas(&scene.gpu.device, shot.size());
     let view = target.create_view(&Default::default());
     let frame = |scene: &mut Scene| {

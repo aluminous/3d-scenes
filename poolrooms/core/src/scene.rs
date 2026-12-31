@@ -10,6 +10,8 @@ use crate::post::{Develop, Film, Post};
 use crate::ride::{self, Tube};
 use crate::rings::{Rings, RINGS};
 use crate::shade::Shade;
+use crate::shapes::{Point, Shapes};
+use crate::things::{self, Drawn, Things};
 use crate::waves::Waves;
 use wgpu::*;
 
@@ -120,6 +122,13 @@ pub struct Scene {
     pub nets: f64,
     pub exposure: f64,
     pub rings: Rings,
+    /// What floats on the water, or stands beside it.
+    pub things: Things,
+    shapes: Shapes,
+    thing_shapes: (Buffer, Buffer),
+    thing_list: Buffer,
+    /// In the picture, and in those for the water.
+    thing_look: [RenderPipeline; 2],
     /// Whether glazed walls mirror the room. That takes a ray through it for every pixel of them.
     pub mirrors: bool,
     /// The slide around somebody who is in one, whether nothing but that can be seen, and otherwise from where on the maze is.
@@ -168,7 +177,7 @@ impl Scene {
         let near_layout = gpu.layout("near", both, &Near::kinds());
         let near = Near::new(&gpu, &baker, &near_layout, [eye.at[0], eye.at[2]]);
         let waves = Waves::new(&gpu, quality.nets, 160);
-        let module = gpu.module("scene", &shader(quality).iter().map(|s| s.as_str()).collect::<Vec<_>>());
+        let module = gpu.module("scene", &shader(quality).each_ref().map(|s| s.as_str()));
 
         let frame_layout = gpu.layout(
             "frame",
@@ -188,6 +197,7 @@ impl Scene {
                 Kind::Compare,
                 Kind::Uniform,
                 Kind::Depth,
+                Kind::Uniform,
             ],
         );
         let water_layout =
@@ -196,6 +206,7 @@ impl Scene {
         let views = gpu.buffer("views", BufferUsages::UNIFORM, 3 * SLOT);
         let places = gpu.buffer("places", BufferUsages::UNIFORM, 64 * 16);
         let ring_list = gpu.buffer("rings", BufferUsages::UNIFORM, (RINGS as u64 + 1) * 16);
+        let thing_list = gpu.buffer("things", BufferUsages::UNIFORM, size_of::<things::List>() as u64);
         let shade = Shade::new(&gpu, &baker.tables, &places, quality.shade);
         let post = Post::new(&gpu, format);
         let (smooth, again) = (gpu.sampler("smooth", false, 1), gpu.sampler("again", true, 1));
@@ -224,6 +235,7 @@ impl Scene {
                 sampler(&compare),
                 ring_list.as_entire_binding(),
                 view(&shade.heights()[0]),
+                thing_list.as_entire_binding(),
             ],
         );
         let surfaces = |label, fragment, layouts, samples| {
@@ -245,6 +257,33 @@ impl Scene {
         let surface_look =
             [surfaces("tiles", "glazed", &all, SAMPLES), surfaces("tiles for the water", "tiles", &all[..2], 1)];
         let mirror_look = quality.mirrors.then(|| surfaces("tiles that mirror", "mirrors", &all, SAMPLES));
+        let toys = gpu.module("things", &toy_shader(quality).each_ref().map(|s| s.as_str()));
+        let shapes = Shapes::new();
+        let point = VertexBufferLayout {
+            array_stride: size_of::<Point>() as u64,
+            step_mode: VertexStepMode::Vertex,
+            attributes: &vertex_attr_array![0 => Float32x3, 1 => Snorm8x4],
+        };
+        let thing_look = [("things", "toy", SAMPLES), ("things for the water", "toy_for_water", 1)].map(|look| {
+            let (label, fragment, samples) = look;
+            gpu.pipeline(&Look {
+                label,
+                module: &toys,
+                vertex: "thing",
+                fragment: Some(fragment),
+                layouts: &all[..2],
+                buffers: &[Some(point.clone())],
+                targets: &[COLOUR],
+                depth: Some(Hides::Yes),
+                blend: Blend::Over,
+                closed: false,
+                samples,
+            })
+        });
+        let thing_shapes = (
+            gpu.filled("corners of things", BufferUsages::VERTEX, &shapes.points),
+            gpu.filled("indices of things", BufferUsages::INDEX, &shapes.indices),
+        );
         let flat = VertexBufferLayout {
             array_stride: 8,
             step_mode: VertexStepMode::Vertex,
@@ -294,6 +333,11 @@ impl Scene {
             nets: 1.,
             exposure: 1.,
             rings: Rings::default(),
+            things: Things::default(),
+            shapes,
+            thing_shapes,
+            thing_list,
+            thing_look,
             mirrors: quality.mirrors,
             tube: None,
             hidden: false,
@@ -352,6 +396,7 @@ impl Scene {
         self.near.go([eye.at[0], eye.at[2]]);
         self.shade.forget();
         self.rings.forget();
+        self.things.forget();
         self.ease = 1.;
     }
 
@@ -392,6 +437,7 @@ impl Scene {
         self.near.wake(1.);
         self.shade.forget();
         self.rings.forget();
+        self.things.forget();
     }
     /// Somebody begins to walk where they only looked, or the other way round.
     pub fn stay(&mut self, still: bool) {
@@ -424,6 +470,9 @@ impl Scene {
         }
         gpu.write(&self.places, 0, &places);
         gpu.write(&self.ring_list, 0, &self.rings.list(base, self.time));
+        let (list, things) = self.things.list(&self.shapes, self.eye.at, base, self.time, self.wind);
+        let things = if self.hidden { vec![] } else { things };
+        gpu.write(&self.thing_list, 0, &[list]);
 
         let [w, h] = self.canvases.size.map(f64::from);
         let ahead = ahead(self.eye.turn, self.eye.up);
@@ -443,6 +492,23 @@ impl Scene {
             let hi = [lo[0] + 66., y1, lo[2] + 66.];
             let off = |i: usize| (lo[i] - eye[i]).max(eye[i] - hi[i]).max(0.);
             off(0).hypot(off(2)) < FARTHEST && in_sight(&clip, lo, hi)
+        };
+
+        // `flip`: as they are in the mirror
+        let draw_things = |pass: &mut RenderPass, look: &RenderPipeline, flip: bool| {
+            let seen = |t: &Drawn| {
+                let ys = if flip { [-t.hi[1], -t.lo[1]] } else { [t.lo[1], t.hi[1]] };
+                in_sight(&clip, [t.lo[0], ys[0], t.lo[2]], [t.hi[0], ys[1], t.hi[2]])
+            };
+            if !things.iter().any(seen) {
+                return;
+            }
+            pass.set_pipeline(look);
+            pass.set_vertex_buffer(0, self.thing_shapes.0.slice(..));
+            pass.set_index_buffer(self.thing_shapes.1.slice(..), IndexFormat::Uint32);
+            for (i, thing) in (0..).zip(&things).filter(|t| seen(t.1)) {
+                pass.draw_indexed(thing.indices.clone(), 0, i..i + 1);
+            }
         };
 
         let mut encoder = gpu.encoder("frame");
@@ -494,6 +560,7 @@ impl Scene {
                     draw_chunk(&mut pass, c, range);
                 }
             }
+            draw_things(&mut pass, &self.thing_look[1], i == 1);
         }
         let colours = [Some(paint(&c.many, Some(&c.whole_view)))];
         let mut pass = gpu.draw(&mut encoder, "scene", &colours, Some(depths(&c.many_depth, false)));
@@ -508,6 +575,7 @@ impl Scene {
         for c in seen.iter().filter(|c| shown(c, [0., c.tall[1]])) {
             draw_chunk(&mut pass, c, 0..c.above);
         }
+        draw_things(&mut pass, &self.thing_look[0], false);
         pass.set_pipeline(&self.water_look);
         for c in seen.iter().filter(|c| c.wet > 0 && shown(c, [0.; 2])) {
             pass.set_vertex_buffer(0, c.water.slice(..));
@@ -568,14 +636,19 @@ pub fn ride_shader() -> [&'static str; 3] {
     [include_str!("shaders/common.wgsl"), include_str!("shaders/view.wgsl"), include_str!("shaders/ride.wgsl")]
 }
 /// The parts of the shader that draws the maze.
-pub fn shader(quality: Quality) -> [String; 5] {
+pub fn shader(quality: Quality) -> [String; 6] {
     [
         format!("const TAPS = {};\n", quality.taps),
         include_str!("shaders/common.wgsl").into(),
         include_str!("shaders/view.wgsl").into(),
         include_str!("shaders/world.wgsl").into(),
         include_str!("shaders/scene.wgsl").into(),
+        include_str!("shaders/things.wgsl").into(),
     ]
+}
+/// The same for what lies around in it.
+pub fn toy_shader(quality: Quality) -> [String; 2] {
+    [shader(quality).concat(), include_str!("shaders/toys.wgsl").into()]
 }
 
 impl Canvases {

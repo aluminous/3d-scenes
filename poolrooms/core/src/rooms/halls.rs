@@ -1,6 +1,7 @@
 //! The landmarks: one large hall in every block.
 
 use super::*;
+use crate::things::{Thing, What};
 
 impl Plot<'_> {
     /// Whether the plan could only spare a small place for it.
@@ -40,6 +41,14 @@ impl Plot<'_> {
                 self.s.lamp([f64::from(u), -4., f64::from(v)], [way, 0., 0.], 1., glow);
             }
         }
+        for side in [1, 3] {
+            if self.finds.yes(0.5) {
+                self.ladder(side, d / 2 - 4, 10);
+            }
+            if self.finds.yes(0.2) {
+                self.lounger(side, 4, side == 1);
+            }
+        }
         let lane = f64::from(LANE + STEP);
         self.look([lane, 4.], [lane + 9., 3., f64::from(d)], 60., 1.5);
         self.look([4., n], [f64::from(w), 1., n + 7.], 62., 1.4);
@@ -57,6 +66,7 @@ impl Plot<'_> {
             let to = if i == 3 { v1 } else { v0 + (i + 1) * long };
             self.s.carve([u0, -8 - 4 * i, v0 + i * long], [u1, 1, to]);
         }
+        self.waters.push([u0, v0, u1, v1]);
         // lines for the lanes, and blocks to jump from
         let lanes = (u1 - u0) / 9;
         for i in 0..lanes {
@@ -95,6 +105,24 @@ impl Plot<'_> {
             self.above([w / 2 - 12, d / 2 - 14, w / 2 + 12, d / 2 + 14]);
         }
         self.lamps([u0, v0, u1, v1], 8);
+        for side in [1, 3] {
+            for v in [v0 + 9, v1 - 9] {
+                self.ladder(side, v, 11);
+            }
+            if self.finds.yes(0.4) {
+                self.buoy(side);
+            } else if self.finds.yes(0.25) {
+                self.lounger(side, 5, side == 3);
+            }
+        }
+        if self.finds.yes(0.5) {
+            let look = self.finds.whole(0, 2) as u8;
+            for i in 1..lanes {
+                let u = u0 + i * 9 + (u1 - u0 - lanes * 9) / 2;
+                let (at, size) = ([f64::from(u), 0.08, f64::from(v0)], f64::from(v1 - v0));
+                self.s.thing(Thing { at, turn: PI, kind: What::Rope, look, size });
+            }
+        }
         let [m, n] = self.mid();
         self.look([m, 4.], [m + 2., 0., n], 60., 1.4);
         self.look([5., f64::from(d) - 6.], [m + 4., 0., n], 62., 1.4);
@@ -125,7 +153,7 @@ impl Plot<'_> {
         self.s.oculus([m, n], 8., top, 4, glow);
         // the pool, and a round step in it
         let wide = r - 5.;
-        self.s.pit([m, n], wide, [-3, 1]);
+        self.round_pool([m, n], wide, 3);
         self.s.pit([m, n], wide - 5., [-12, -3]);
         let count = (r * TAU / 14.).round() as i32 / 4 * 4;
         for i in 0..count {
@@ -171,6 +199,7 @@ impl Plot<'_> {
         for (u, v) in [(PIER, PIER), (w - PIER, PIER), (PIER, d - PIER), (w - PIER, d - PIER)] {
             self.post([f64::from(u), f64::from(v)], 2.6, [-12, tall]);
         }
+        self.waters.push([12, 12, w - 12, d - 12]);
         self.lamps([inset, inset, w - inset, d - inset], 4 - y);
         let [m, n] = self.mid();
         self.look([5., 5.], [m, 2., n], 64., 1.5);
@@ -276,6 +305,11 @@ impl Plot<'_> {
         for i in 0..4 {
             self.s.fill([pool[0], -9, pool[1] + 2 * i], [pool[2], -1 - 2 * i, pool[1] + 2 + 2 * i]);
         }
+        for side in [1, 3] {
+            if self.finds.yes(0.5) {
+                self.ladder(side, d / 2 + 5, PIER + 9);
+            }
+        }
         let [m, n] = self.mid();
         self.look([f64::from(LANE), 4.], [m + 4., 2., n], 64., 1.4);
         self.s.spot([f64::from(PIER) + 5., 11.8, f64::from(PIER) + 5.], [m + 3., 0., n + 5.], 66., 1.5);
@@ -317,6 +351,17 @@ impl Plot<'_> {
                     self.s.light([from + out, 24, v - 5], [to + out, tall - 3, v + 5], glow);
                 }
             }
+        }
+        for (side, edge) in [(3, a + 7), (1, w - b + 7)] {
+            if self.finds.yes(0.6) {
+                self.ladder(side, d * 2 / 3, edge);
+            }
+            if self.finds.yes(0.3) {
+                self.lounger(side, 4, side == 1);
+            }
+        }
+        if self.finds.yes(0.4) {
+            self.buoy(2);
         }
         let [_, n] = self.mid();
         self.look([f64::from(mid) - 3., 4.], [f64::from(mid) + 1., 6., f64::from(d)], 62., 1.5);

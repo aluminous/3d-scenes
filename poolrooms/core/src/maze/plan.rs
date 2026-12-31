@@ -88,6 +88,9 @@ pub enum Style {
     Rill,
 }
 
+/// How high the walls under a vault are: nobody who comes in through one of them may hit their head.
+pub const VAULT: i32 = 15;
+
 #[derive(Clone, Debug)]
 pub struct Room {
     /// In cells of the whole maze: from x and z up to x and z.
@@ -130,9 +133,8 @@ impl Room {
         let [w, d] = self.size();
         let end = (way == 0) == (w > d);
         match (self.style, self.kind) {
-            (Style::Vault, Kind::Canal) => [12, 25][usize::from(end)],
-            (Style::Vault, Kind::Street) => [10, 14][usize::from(end)],
-            (Style::Vault, _) => [10, 20][usize::from(end)],
+            (Style::Vault, Kind::Street) => [VAULT, VAULT + 4][usize::from(end)],
+            (Style::Vault, _) => [VAULT, VAULT + 11][usize::from(end)],
             (Style::Tunnel, _) => 14,
             (Style::Ribs, _) if end => self.tall - 2,
             _ => self.tall,

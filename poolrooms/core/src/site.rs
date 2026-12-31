@@ -7,6 +7,7 @@ use crate::math::*;
 use crate::mesh::owns;
 use crate::sheet::{around, Form, Marks, Sheet};
 use crate::solid::{cuboid, hole, post, Cuboid, Cut, Solid};
+use crate::things::Thing;
 use crate::tiles::{HIGH, LOW};
 use crate::track::{sides, Step, Track};
 
@@ -72,17 +73,6 @@ pub struct Lamp {
     pub up: V3,
     pub radius: f64,
     pub glow: u8,
-}
-
-/// Something to be found in the maze. See `things.rs`.
-#[derive(Clone, Copy, Debug)]
-pub struct Thing {
-    pub at: V3,
-    /// How far it is turned.
-    pub turn: f64,
-    pub kind: u8,
-    /// Which of several looks it has.
-    pub look: u8,
 }
 
 /// A place from which a room looks good.
@@ -206,6 +196,10 @@ impl Site<'_> {
     }
     pub fn fill_with(&mut self, a: [i32; 3], b: [i32; 3], skin: Skin) {
         self.works.solid.fill(self.frame.cuboid(a, b), own(skin));
+    }
+    /// Something that nobody walks through and no light passes, but which is not to be seen: whatever looks like it is drawn there.
+    pub fn block(&mut self, a: [i32; 3], b: [i32; 3]) {
+        self.works.solid.round(1, self.frame.cuboid(a, b), self.paint, |_, _| Cut::Stands);
     }
     /// Another covering for what is solid already.
     pub fn cover(&mut self, a: [i32; 3], b: [i32; 3], skin: Skin) {
@@ -553,9 +547,10 @@ impl Site<'_> {
             self.works.lamps.push(lamp);
         }
     }
-    pub fn thing(&mut self, at: V3, turn: f64, kind: u8, look: u8) {
-        let ahead = self.frame.way(ahead(turn, 0.));
-        let thing = Thing { at: self.frame.point(at), turn: turns(ahead)[0], kind, look };
+    /// Puts something there. Its place and turn are in the room's own directions.
+    pub fn thing(&mut self, thing: Thing) {
+        let ahead = self.frame.way(ahead(thing.turn, 0.));
+        let thing = Thing { at: self.frame.point(thing.at), turn: turns(ahead)[0], ..thing };
         if self.works.owns(thing.at) {
             self.works.things.push(thing);
         }

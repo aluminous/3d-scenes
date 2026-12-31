@@ -130,6 +130,8 @@ impl Picks {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::*;
+    use crate::walk::{march, testing::Land};
     use std::collections::HashSet;
 
     #[test]
@@ -144,6 +146,46 @@ mod tests {
         assert!(kinds.iter().collect::<HashSet<_>>().len() > 12, "{kinds:?}");
         let twice = kinds.windows(2).filter(|w| w[0] == w[1]).count();
         assert!(twice < 4, "{kinds:?}");
+    }
+
+    /// Nobody looks out of a wall, or only at one right in front of them.
+    #[test]
+    fn there_is_something_to_see_everywhere() {
+        let all: Vec<_> = std::thread::scope(|s| {
+            let jobs =
+                [(7, 0, [0, 0]), (7, 0, [3, 1]), (7, 1, [-5, 2]), (7, 2, [8, 8]), (7, 4, [1, -6]), (7, 5, [-9, 0])];
+            let jobs = jobs.map(|(seed, deep, block)| s.spawn(move || views(seed, deep, block)));
+            jobs.into_iter().flat_map(|j| j.join().expect("done")).collect()
+        });
+        let mut bad: Vec<_> = all.iter().filter(|v| v.0 || v.1 > 0.4 || v.2 < 5.).collect();
+        bad.sort_by_key(|v| format!("{v:?}"));
+        for (wall, near, mid, about) in &bad {
+            println!("in a wall {wall}, {:.0} % right in front, half of it nearer than {mid:.0}: {about}", near * 100.);
+        }
+        assert!(bad.is_empty(), "{} of {}", bad.len(), all.len());
+    }
+    /// For all places of a block: whether the eye is in a wall, how much of the picture is right in front of it, and how far away the
+    /// middle one of all things is that are to be seen.
+    fn views(seed: u64, deep: i32, block: [i32; 2]) -> Vec<(bool, f64, f64, String)> {
+        let maze = Maze::new(Level { seed, deep });
+        let land = Land::new(&maze);
+        let view = |spot: Spot| {
+            let eye = Eye::looking(spot.eye, spot.to, spot.fov);
+            let way = ahead(eye.turn, eye.up);
+            let right = norm(cross(way, [0., 1., 0.]));
+            let up = cross(right, way);
+            let high = (eye.fov / 2.).tan();
+            let mut far = Vec::new();
+            for (i, j) in (-5..=5).flat_map(|i| (-3..=3).map(move |j| (f64::from(i) / 5.5, f64::from(j) / 3.5))) {
+                let ray = add(way, add(mul(right, i * high * 1.6), mul(up, j * high)));
+                far.push(march(&land, eye.at, norm(ray), 200., |_| {}).unwrap_or(200.));
+            }
+            far.sort_by(f64::total_cmp);
+            let near = far.iter().filter(|f| **f < 4.5).count() as f64 / far.len() as f64;
+            let about = format!("{:?} worth {:.2} at {:.0?} on {deep}", room(&maze, &spot), spot.worth, spot.eye);
+            (far[0] < 0.6, near, far[far.len() / 2], about)
+        };
+        maze.spots(block).into_iter().map(view).collect()
     }
 
     #[test]

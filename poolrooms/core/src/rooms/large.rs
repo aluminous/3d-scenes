@@ -113,6 +113,7 @@ impl Plot<'_> {
             y -= if y == -1 { 1 } else { 2 };
         }
         self.s.carve([inset, y - 3, inset], [w - inset, y + 2, d - inset]);
+        self.waters.push([7, 7, w - 7, d - 7]);
         self.lamps([inset, inset, w - inset, d - inset], 3 - y);
         self.above([w / 2 - least / 5, d / 2 - least / 5, w / 2 + least / 5, d / 2 + least / 5]);
         if least >= 44 {
@@ -128,8 +129,8 @@ impl Plot<'_> {
         let (w, d) = (self.w, self.d);
         let vaulted = self.style == Style::Vault;
         if vaulted {
-            self.s.carve([0, 1, 0], [w, 10, d]);
-            self.s.vault([0, w], 10, [0, d], Role::Ceiling);
+            self.s.carve([0, 1, 0], [w, VAULT, d]);
+            self.s.vault([0, w], VAULT, [0, d], Role::Ceiling);
         } else {
             self.shell();
         }
@@ -145,7 +146,7 @@ impl Plot<'_> {
                 let glow = self.pane();
                 self.window(2, [mid - 5, mid + 5], [6, 18], glow);
             }
-            self.cove_at(9);
+            self.cove_at(VAULT - 1);
         } else {
             for v in Self::lanes(d) {
                 self.above([7, v - 4, w - 7, v + 4]);
@@ -190,6 +191,9 @@ impl Plot<'_> {
             self.s.fill([mid - 2, -16, v - 1], [mid + 2, 0, v + 1]);
         }
         self.lamps([0, lane - 9, w, lane + 9], 8);
+        if self.finds.yes(0.4) {
+            self.ladder(0, w / 4, lane - 9);
+        }
         self.above([4, lane - 6, w - 4, lane + 6]);
         for side in [1, 3] {
             let glow = self.pane();
@@ -221,6 +225,9 @@ impl Plot<'_> {
             }
         }
         self.lamps(pool, deep);
+        if self.finds.yes(0.4) {
+            self.ladder(3, d / 2, 6);
+        }
         self.view(0., 64., 1.);
     }
 
@@ -277,6 +284,13 @@ impl Plot<'_> {
         if self.mood == Mood::Dim {
             self.above([w / 2 - 6, d / 2 - 6, w / 2 + 6, d / 2 + 6]);
         }
+        if self.finds.yes(0.6) {
+            let (side, long) = if w > d { (2, w) } else { (1, d) };
+            self.ladder(side, long / 3, 6);
+        }
+        if self.finds.yes(0.35) {
+            self.buoy(2);
+        }
         self.view(-3., 68., 1.);
     }
 
@@ -301,6 +315,9 @@ impl Plot<'_> {
             let pool = [w / 2 - w / 4, d / 2 - d / 4, w / 2 + w / 4, d / 2 + d / 4];
             self.pool(pool, 5);
             self.s.fill([pool[0], -5, pool[1]], [pool[2], -2, pool[1] + 3]);
+            if w >= 36 && self.finds.yes(0.5) {
+                self.lounger(3, 4, false);
+            }
         }
         self.bench(2);
         self.view(1., 66., 1.2);
