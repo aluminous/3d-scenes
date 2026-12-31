@@ -236,8 +236,11 @@ fn corner(a: vec2f, b: vec2f, c: vec2f, d: vec2f, far: f32) -> vec4f {
   let g = 0.5*vec2f(by.x + by.y, by.z + by.w);
   let steep = length(g);
   let to = g/max(steep, 1e-6)*0.42*max(steep - REPOSE*n.cell*far, 0.);
+  // Points that are high and low by turns have no slope between any four of them, so that would let them grow for ever. They
+  // are leveled however low they are. Any wider shape has next to nothing of it
+  let turns = select(0., 0.008, far == 1. && min(min(a.x, b.x), min(c.x, d.x)) > 0.01)*(a.y + d.y - b.y - c.y);
   let there = vec4f(by != vec4f(0.));
-  return vec4f(some(to.x, a, b), some(to.x, c, d), some(to.y, a, c), some(to.y, b, d))*there;
+  return vec4f(some(to.x - turns, a, b), some(to.x + turns, c, d), some(to.y - turns, a, c), some(to.y + turns, b, d))*there;
 }
 fn grain(p: vec2i, size: vec2i) -> vec2f {
   let land = textureLoad(b_t, on(p, size), 0).xy;

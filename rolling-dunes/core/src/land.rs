@@ -675,6 +675,27 @@ mod grown {
         }
     }
 
+    /// Points that are high and low by turns throw rows of small shadows when the sun is low. Sand that slides between walls once
+    /// left such, 30 cm high (`wind.wgsl`).
+    #[test]
+    fn sand_has_no_rows_of_single_points() {
+        for land in [Which::Crest, Which::Star, Which::Pan, Which::Rocks] {
+            for level in load(land).levels.iter() {
+                let high = |x: usize, y: usize| level.heights[y * N + x];
+                // how far it stands above the four beside it, for every second point the other way round
+                let one = |x: usize, y: usize| {
+                    let beside = high(x + 1, y) + high(x - 1, y) + high(x, y + 1) + high(x, y - 1);
+                    (high(x, y) - 0.25 * beside) * if (x + y).is_multiple_of(2) { 0.5 } else { -0.5 }
+                };
+                let row = |x: usize, y: usize| (0..16).map(|k| one(x + k % 4, y + k / 4)).sum::<f32>().abs() / 16.;
+                let some = || (4..N - 8).step_by(2);
+                let most = some().flat_map(|y| some().map(move |x| row(x, y))).fold(0f32, f32::max);
+                println!("{land:?}, {} m: rows up to {most:.3} m high", level.cell);
+                assert!(most < 0.05, "{land:?}, {} m: rows of single points, {most} m high", level.cell);
+            }
+        }
+    }
+
     /// Where the hard ground shows in the wide land it does so in the finer squares, about as much of it.
     #[test]
     fn finer_squares_leave_the_same_ground_bare() {

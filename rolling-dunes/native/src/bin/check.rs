@@ -10,6 +10,7 @@ use native::{canvas, FORMAT};
 use rolling_dunes::make::{Origin, Sand};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::wallpaper::{Input, Wallpaper};
+use rolling_dunes::wind::{Bench, Wind, Works};
 use rolling_dunes::{Effort, Gpu, Now, Scene};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -121,6 +122,56 @@ fn slides() {
     });
     println!("dust in {:.0} % of the sky on the left and {:.0} % on the right", 100. * dust[0], 100. * dust[1]);
     assert!(dust[0] > 0.2 && dust[1] > 0.2, "the dust ends in the middle of the sky");
+}
+
+/// Between walls the wind and the slides leave even sand. The slope that lets it slide is taken between four points, and points
+/// that are high and low by turns have none there: rows of them once stood 4 m high beside walls.
+fn between_walls() {
+    const N: usize = 256;
+    let (gpu, _) = native::open();
+    let works = Works::new(&gpu);
+    // aslant to the grid, as the land goes round
+    let rock: Vec<f32> = (0..N * N).map(|i| if (i % N + 2 * (i / N)) % 128 < 40 { 40. } else { 0. }).collect();
+    let wave = |v: usize, many: f32| (v as f32 / N as f32 * many * std::f32::consts::TAU).sin();
+    let sand = |i: usize| if rock[i] > 0. { 0. } else { 8. + 3. * wave(i % N, 5.) * wave(i / N, 7.) };
+    let sand: Vec<f32> = (0..N * N).map(sand).collect();
+    let mut bench = Bench::new(&gpu, &works, [N as u32; 2], 2., true, false);
+    bench.lay(&gpu, 0, &sand, &rock, &[1.; N * N], &[]);
+    let wind = |i: usize| {
+        let to = 20. + 20. * (i as f32 * 0.7).sin();
+        Wind { to, strength: 1.25, dt: 1.6, reach: 2., creep: 0.6, fade: 1. }
+    };
+    bench.calm(&gpu, &works, &wind(0), 12);
+    bench.blow(&gpu, &works, &(0..160).map(wind).collect::<Vec<_>>());
+    let number = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    let look = |bench: &Bench| -> Vec<[f32; 2]> {
+        native::read(&gpu, bench.land()).chunks_exact(8).map(|b| [number(b), number(&b[4..])]).collect()
+    };
+    let all = |land: &[[f32; 2]]| land.iter().map(|l| f64::from(l[0])).sum::<f64>();
+    let before = all(&look(&bench));
+    bench.slide(&gpu, &works, &wind(0), 30);
+    let land = look(&bench);
+    let at = |x: usize, y: usize| land[y % N * N + x % N];
+    // how far a point stands above the four beside it, for every second one the other way round, in the mean of 4 x 4
+    let row = |x: usize, y: usize| {
+        let high = |x: usize, y: usize| at(x, y)[0] + at(x, y)[1];
+        let one = |x: usize, y: usize| {
+            let beside = high(x + 1, y) + high(x + N - 1, y) + high(x, y + 1) + high(x, y + N - 1);
+            (high(x, y) - 0.25 * beside) * if (x + y).is_multiple_of(2) { 0.5 } else { -0.5 }
+        };
+        let open = (0..36).all(|k| at(x + N - 1 + k % 6, y + N - 1 + k / 6)[0] > 0.05);
+        open.then(|| (0..16).map(|k| one(x + k % 4, y + k / 4)).sum::<f32>().abs() / 16.)
+    };
+    let rows: Vec<f32> = (0..N * N).filter_map(|i| row(i % N, i / N)).collect();
+    let most = rows.iter().fold(0f32, |a, b| a.max(*b));
+    let more = all(&land) / before - 1.;
+    println!(
+        "between walls: rows of single points up to {most:.3} m high, {:.4} % more sand after sliding",
+        100. * more
+    );
+    assert!(rows.len() > N * N / 4, "hardly any sand between the walls");
+    assert!(most < 0.05, "rows of points that are high and low by turns");
+    assert!(more.abs() < 1e-4, "sand came from nowhere, or went there");
 }
 
 /// The sand that runs over the ground: at any moment about as much as `running.wgsl` counts on, but not in the same places.
@@ -547,6 +598,7 @@ fn main() {
     let places: Vec<usize> = (number(2).unwrap_or(0)..PLACES.len()).step_by(number(3).unwrap_or(1).max(1)).collect();
     if matches!(half.as_deref(), None | Some("slides")) {
         slides();
+        between_walls();
         streamers();
     }
     if matches!(half.as_deref(), None | Some("gusts")) {

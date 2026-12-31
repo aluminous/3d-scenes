@@ -139,7 +139,7 @@ The lower two test pictures use the same land. Ripples come from hopping and cre
 
 - The wind over a relief is found without a Fourier transform: from pictures of the land at half the size again and again, weighted so that they give the same speed-up over a hill, to a few percent.
 - The air pocket behind each edge is not swept row by row. Each step takes the one of the step before and carries it on by eight cells, as dunes hardly change from one step to the next.
-- Sand slides over long ways first, 16 cells at a time, then over ever shorter ones, so that even a high slope settles in a few rounds.
+- Sand slides over long ways first, 16 cells at a time, then over ever shorter ones, so that even a high slope settles in a few rounds. The slope is taken between four points at a time, so no way down is better than another. Points that are high and low by turns have no slope there: they are leveled by themselves.
 
 The places are found by comparing. Of each place on the first land the scene knows how the ground rises and falls round about, near and far, and most of all where one looks. On the new land it takes the spot that is most like that.
 
