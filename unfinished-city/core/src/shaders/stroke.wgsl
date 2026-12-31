@@ -1,9 +1,4 @@
 // A stroke of the pencil, from the table to the page.
-// kinds of line, as in builder.rs
-const CORNER = 1u;
-const GUIDE = 4u;
-const CABLE = 8u;
-const POLY = 16u;
 
 struct Stroke {
   a: vec3f,
