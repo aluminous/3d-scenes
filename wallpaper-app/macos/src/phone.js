@@ -1,4 +1,4 @@
-// What android/panel.html calls Phone, for a window on a Mac. panel.rs puts it in front of the page's own script, and is the other half.
+// What android/panel.html calls Phone, for a window on a Mac. build.sh puts it in front of the page's own script; panel.rs is the other half.
 const Phone = (() => {
   let { about, is } = /*now*/;
   let sent = 0;

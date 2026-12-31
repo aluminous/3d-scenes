@@ -1,6 +1,6 @@
 //! The controls of a scene, in sections, as on its web page and in the Android app: controls/web/panel.js in a web view that lies over the scene and is clear where it has nothing to show.
-//! The page is android/panel.html, with phone.js in place of the phone. It loads nothing else.
-use crate::{hour, Options, Scene};
+//! The page is android/panel.html, with phone.js in place of the phone. build.sh puts it beside the program, and it loads nothing else.
+use crate::{fail, folder, hour, Options, Scene};
 use block2::{DynBlock, RcBlock};
 use objc2::{class, define_class, msg_send, rc::{Allocated, Retained}, runtime::{AnyObject, NSObject}, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
@@ -224,18 +224,15 @@ impl Panel {
 }
 impl Drop for Panel { fn drop(&mut self) { self.over.removeFromSuperview(); } }
 
-/// The page, all in one, as android/build.py puts it together.
+/// The page, all in one, as tools/panel.py has put it beside the program, with what this scene is.
 fn page(scene: &Scene, chosen: &Chosen) -> String {
-    // one script instead of modules, which a page without an address can't load
-    let plain = |s: &str| s.lines().filter(|l| !l.starts_with("import ")).map(|l| l.strip_prefix("export ").unwrap_or(l)).collect::<Vec<_>>().join("\n");
     let mut about = scene.json.clone();
     about["hands"] = json!(format!("{} {}", scene.json["about"].as_str().unwrap_or(""), scene.by_hand()));
     // a < could end the script
     let now = json!({ "about": about, "is": chosen.state(scene) }).to_string().replace('<', "\\u003c");
-    // the window's title has the name, and `desktop=1` makes a wallpaper
-    let style = concat!(include_str!("../../../controls/web/panel.css"), "h1>span,#use{display:none!important}.word{top:12px}body{cursor:default}");
-    let script = [include_str!("phone.js").replace("/*now*/", &now), plain(include_str!("../../../controls/web/hands.js")), plain(include_str!("../../../controls/web/panel.js"))].join("\n");
-    include_str!("../../android/panel.html").replace("/*panel.css*/", style).replace("/*panel.js*/", &script)
+    let file = folder().join("panel.html");
+    let page = std::fs::read_to_string(&file).unwrap_or_else(|e| fail(&format!("{}: {e}", file.display())));
+    page.replace("/*now*/", &now)
 }
 
 /// Opens the controls out of sight and presses each of them once. Tells which are missing, and which say nothing or something wrong. The picture goes to pictures/.

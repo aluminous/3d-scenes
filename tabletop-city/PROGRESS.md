@@ -2,7 +2,7 @@
 
 The original page, in JavaScript with three.js, was the reference. Since December 2026 it is only in the history. What is where, and how to build it, is in `README.md`.
 
-**Done; nothing is blocked.** Rays are a trial, see below. What could not be checked: phones, so the speed there is unknown, and Safari and Firefox. All but the rays was measured without a graphics card.
+**Done; nothing is blocked.** Rays are a trial, see below. What could not be checked: Safari and Firefox. Phones are below and in `../wallpaper-app/PROGRESS.md`. All but the rays was measured without a graphics card.
 
 ## On a phone
 

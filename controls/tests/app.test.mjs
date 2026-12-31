@@ -1,18 +1,16 @@
-// The controls as the app shows them, for every scene that is in it: wallpaper-app/android/panel.html with a phone that is made up.
+// The controls as the app shows them, for every scene that is in it: the page that its build makes, with a phone that is made up.
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 
 const root = new URL("../../", import.meta.url);
-const text = (path) => readFileSync(new URL(path, root), "utf8");
-const plain = (name) => text(`controls/web/${name}`).replace(/^(import .*|export )/gm, "");
-const PAGE = text("wallpaper-app/android/panel.html").replace("/*panel.css*/", () => text("controls/web/panel.css"))
-  .replace("/*panel.js*/", () => ["hands.js", "panel.js"].map(plain).join("\n"));
+const tool = (name, ...rest) => execFileSync("python3", [`wallpaper-app/tools/${name}`, ...rest], { cwd: root, encoding: "utf8", maxBuffer: 1e8 });
+const PAGE = tool("panel.py");
 const SCENES = readdirSync(new URL("wallpaper-app/scenes/", root))
   .map((name) => [`${name}/wallpaper/scene.json`, `wallpaper-app/scenes/${name}/wallpaper/scene.json`].find((f) => existsSync(new URL(f, root))))
-  .map((file) => JSON.parse(execFileSync("python3", ["wallpaper-app/tools/inline.py", file], { cwd: root, encoding: "utf8", maxBuffer: 1e8 })));
+  .map((file) => JSON.parse(tool("inline.py", file)));
 
 let playwright, browser;
 try { playwright = createRequire(import.meta.url)("playwright"); } catch { /* then all of it is skipped */ }
