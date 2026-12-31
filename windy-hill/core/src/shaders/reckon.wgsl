@@ -6,7 +6,6 @@ struct Draw {
   base: u32,
   first: u32,
 }
-const FIELDS = 11u;
 @group(0) @binding(0) var<uniform> fields: array<Field, FIELDS>;
 @group(0) @binding(1) var<storage, read> counts: array<u32, FIELDS>;
 @group(0) @binding(2) var<storage, read_write> grown: array<Grown>;

@@ -6,9 +6,14 @@ use crate::programs::Layouts;
 use crate::shaders;
 use wgpu::*;
 
-/// Cells of the square, and fireflies noted for each at most. `lamps.wgsl` has the same.
-const CELLS: u32 = 32 * 32;
-const MOST: u32 = 16;
+/// Cells of the square, and fireflies noted for each at most.
+pub const ACROSS: u32 = 32;
+const CELLS: u32 = ACROSS * ACROSS;
+pub const MOST: u32 = 16;
+/// How many hang in the air at night, and how much dust while the sun is low and by day.
+pub const FLIES: u32 = 520;
+pub const FLIES_LOW: u32 = 260;
+pub const FLIES_DAY: u32 = 70;
 
 pub struct Lamps {
     program: ComputePipeline,

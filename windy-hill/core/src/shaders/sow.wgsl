@@ -11,7 +11,6 @@ struct Tile {
   // 1: this ring goes on over the border of the detailed ground
   wide: u32,
 }
-const FIELDS = 11u;
 @group(2) @binding(0) var<uniform> fields: array<Field, FIELDS>;
 @group(2) @binding(1) var<storage, read> tiles: array<Tile>;
 // 64 plants each: the number of their tile, and in the lowest eight bits, which 64 of it

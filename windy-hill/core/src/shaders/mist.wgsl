@@ -3,15 +3,13 @@
 @group(2) @binding(0) var t_floor: texture_2d<f32>;
 @group(2) @binding(1) var veil: texture_storage_3d<rgba16float, write>;
 
-// how wide the map of the valley floor is: `mist.rs` has the same
-const FLOOR = 6400.0;
 
 // how much of the light a metre of it takes away
 fn thickness(p: vec3f) -> f32 {
   let q = p.xz - F.wind.xy*F.wind.w*0.1;
   let wisps = nz(q/230.0).x*0.55 + nz(q/71.0 + p.y*0.006).z*0.45;
   // a sea of it over the valley floor
-  let low = textureSampleLevel(t_floor, s_clamp, p.xz/FLOOR + 0.5, 0.0).x;
+  let low = textureSampleLevel(t_floor, s_clamp, p.xz/VALLEY_WIDE + 0.5, 0.0).x;
   var a = 0.022*exp(-max(p.y - low, 0.0)/9.0)*sstep(0.30, 0.62, wisps);
   if max(abs(p.x), abs(p.z)) < HALF {
     // a sheet over the grass
