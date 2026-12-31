@@ -48,9 +48,9 @@ pub struct Frame {
     pub cover: f32,
     pub moon_e: Vec3,
     pub haze: f32,
-    /// Colour of the sun's disc; 1 where rain falls as snow.
+    /// Colour of the sun's disc; then nothing, as vectors begin at every fourth number.
     pub sun_disc: Vec3,
-    pub cold: f32,
+    pub spare: f32,
     /// Light on the clouds: direction and colour; which of 64 dither patterns.
     pub cloud_l: Vec3,
     pub jit: f32,
@@ -153,7 +153,7 @@ mod tests {
         #[rustfmt::skip]
         let ours = layout! {
             view_proj inv vp cur prev m0 m1 star cam pix l time sun wet flash_dir flash wind pool gust snow s rain m
-            lamp_on sun_e cover moon_e haze sun_disc cold cloud_l jit cloud_sun shadow_on cirrus night fog_amb dark
+            lamp_on sun_e cover moon_e haze sun_disc spare cloud_l jit cloud_sun shadow_on cirrus night fog_amb dark
             shift aurora fwd blow fog amb lamp res px vol_max vol_steps parallax ao_on focus aperture max_coc bow
             reset age tone half_cot meter_k meter_hint key ev night_eye drops black grain sun_k aspect shut coc_k
             sun_px fly sun_c flown sun_full amt_leaf cam_v amt_rain drift amt_drip amt_snow amt_drift amt_fire bolt

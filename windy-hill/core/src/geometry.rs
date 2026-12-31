@@ -350,7 +350,7 @@ fn far_shrub(clumps: &mut Vec<Clump>, [x, z]: [f64; 2], h: f64, w: f64, seed: i6
     }
 }
 
-/// In tree heights: four single trees, two shrubs, two runs of hedge, four copses, four treelines.
+/// In tree heights: four single trees, two shrubs, two runs of hedge, four copses.
 pub fn sprites() -> Vec<Sprite> {
     let mut out: Vec<Sprite> = Vec::new();
     let mut rng = Rng::new(404);
