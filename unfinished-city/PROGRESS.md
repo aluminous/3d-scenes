@@ -55,7 +55,7 @@ millisecond per frame.
 ## Choices made
 
 - The wallpaper starts with the sheet Gate, goes on to the next sheet by itself,
-  is white on black at night, and has its border. The flip-book, about eleven
+  is white on black at night, and has its border. The flip-book, about twelve
   pictures a second, is off: it saves power, but is a matter of taste.
 - Moving between home screens moves the eye sideways and turns it a little.
   Tilt does the same, less.

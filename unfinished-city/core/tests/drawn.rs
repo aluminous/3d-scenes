@@ -1,4 +1,4 @@
-//! What needs a graphics card, or a driver that stands in for one. Without either there is nothing to test with, and these pass.
+//! What needs a graphics card, or a driver that stands in for one (`shared/headless/README.md`). Without either these fail.
 #[path = "../examples/easel/mod.rs"]
 mod easel;
 mod walls;
@@ -7,9 +7,9 @@ use easel::Easel;
 use unfinished_city_core::{city::Site, grove::Table, math::*, plan::*, stage::*, wallpaper::*};
 use walls::*;
 
-fn easel() -> Option<Easel> {
+fn easel() -> Easel {
     let easel = Easel::new();
-    println!("drawn by {}", easel.as_ref().map_or("nobody", |e| &e.name));
+    println!("drawn by {}", easel.name);
     easel
 }
 fn usual() -> Input<'static> {
@@ -23,7 +23,7 @@ fn share(page: &[u8], dark: impl Fn(&[u8]) -> bool) -> f64 {
 
 #[test]
 fn it_draws_whatever_comes() {
-    let Some(mut easel) = easel() else { return };
+    let mut easel = easel();
     let odd = [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -7.0, 1e30, 0.0];
     let input = |x| Input { dt: x, hour: x, page: x, tilt: [x, -x], ..usual() };
     let mut city = Wallpaper::new(easel.device.clone(), easel.queue.clone(), Easel::FORMAT, 7, &input(f32::NAN));
@@ -53,7 +53,7 @@ fn it_draws_whatever_comes() {
 /// Another share of the resolution is another size, and the same page: nothing on it moves or begins anew.
 #[test]
 fn a_share_changes_only_the_size() {
-    let Some(mut easel) = easel() else { return };
+    let mut easel = easel();
     let mut city = Wallpaper::new(easel.device.clone(), easel.queue.clone(), Easel::FORMAT, 1, &usual());
     let whole = city.resize(300, 600, 1.0, 1);
     assert_eq!(whole, (300, 600));
@@ -87,7 +87,7 @@ fn a_share_changes_only_the_size() {
 /// A sheet's clock goes round, and nobody sees it.
 #[test]
 fn it_runs_for_days() {
-    let Some(mut easel) = easel() else { return };
+    let mut easel = easel();
     let kept = Input { settings: &[3.0, 1.0], ..usual() };
     let mut city = Wallpaper::new(easel.device.clone(), easel.queue.clone(), Easel::FORMAT, 0, &kept);
     let page = easel.page(city.resize(60, 90, 0.3, 0).into());
@@ -103,7 +103,7 @@ fn it_runs_for_days() {
 /// Things hidden behind others are left out. While the eye moves they have to be back in time.
 #[test]
 fn nothing_pops_up_while_swiping() {
-    let Some(mut easel) = easel() else { return };
+    let mut easel = easel();
     let size = [400, 860];
     for sheet in [1, 3, 5] {
         let settings = [sheet as f32, 1.0];
@@ -140,7 +140,7 @@ fn nothing_pops_up_while_swiping() {
 /// What is done by hand stays, and nothing pulls a reader away who is busy or has flown off.
 #[test]
 fn the_reader_is_in_control() {
-    let Some(mut easel) = easel() else { return };
+    let mut easel = easel();
     let with = |settings, moves| Input { settings, moves: Moves { on: 1, ..moves }, ..usual() };
     let idle = Moves::default();
     let mut city = Wallpaper::new(easel.device.clone(), easel.queue.clone(), Easel::FORMAT, 0, &with(&[], idle));
@@ -191,7 +191,7 @@ fn the_reader_is_in_control() {
 /// Whoever flies at a wall is slowed down, and stops short of it.
 #[test]
 fn flight_stops_short_of_walls() {
-    let Some(mut easel) = easel() else { return };
+    let mut easel = easel();
     let site = Site::new(7);
     let walls = Walls::new(&Table::new(&site.b.plots, &site.b.r));
     let mut stage = Stage::new(easel.device.clone(), easel.queue.clone(), Easel::FORMAT, 2, true);

@@ -15,9 +15,8 @@ use crate::state::ease;
 const EYE: f64 = 1.7;
 /// Up to this far above the ground one can step down on foot. From higher up a walk begins on the trail.
 const STEP_DOWN: f64 = 6.0;
-/// Radians that the view turns for each pixel of a drag, and the pixels a second that a held key stands for.
+/// Radians that the view turns for each pixel of a drag.
 const DRAG: f64 = 0.0042;
-const TURN: f64 = 470.0;
 /// How far from the middle of the lake one can go by hand.
 const EDGE: f64 = 640.0;
 /// Where the tour goes after each country: the next one round the lake.
@@ -362,20 +361,6 @@ pub enum Mode {
     Fly,
 }
 
-/// What a held key does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Key {
-    Forward,
-    Back,
-    Left,
-    Right,
-    Up,
-    Down,
-    Fast,
-    LookLeft,
-    LookRight,
-}
-
 /// Focal length in millimetres and f-number.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lens {
@@ -419,8 +404,9 @@ pub struct Rig {
     /// The lens in use when moving by hand, and the distance it holds if someone has chosen one.
     pub lens: Lens,
     pub manual_focus: Option<f64>,
-    /// Thumbstick: right and back, -1 to 1.
+    /// Which way to walk or fly, right and back, -1 to 1; and whether to hurry.
     pub stick: DVec2,
+    pub fast: bool,
     /// For choosing shots: the sun is low, and where along the horizon the sky glows.
     pub dusk: bool,
     pub glow: DVec3,
@@ -428,7 +414,8 @@ pub struct Rig {
     world: Arc<World>,
     rng: Rng,
     shot: Option<Shot>,
-    held: [bool; 9],
+    /// Up 1, down -1. Changed with `climb`.
+    rise: f64,
     /// Someone has put the camera in another place since the last picture.
     moved: bool,
     /// Radians still to turn, and speed.
@@ -459,12 +446,13 @@ impl Rig {
             lens: Lens { focal: 28.0, f: 4.0 },
             manual_focus: None,
             stick: DVec2::ZERO,
+            fast: false,
             dusk: false,
             glow: DVec3::X,
             world,
             rng: Rng::new(seed),
             shot: None,
-            held: [false; 9],
+            rise: 0.0,
             moved: false,
             turn: DVec2::ZERO,
             vel: DVec3::ZERO,
@@ -696,7 +684,7 @@ impl Rig {
     /// Puts the camera at one exact place and keeps it there until someone moves it.
     pub fn hold(&mut self, pos: DVec3, yaw: f64, pitch: f64, lens: Lens, focus: f64) {
         self.take(Mode::Fly);
-        self.release_all();
+        (self.stick, self.rise, self.fast) = (DVec2::ZERO, 0.0, false);
         self.turn = DVec2::ZERO;
         (self.pos, self.yaw, self.pitch) = (pos, yaw, pitch);
         (self.lens, self.focal, self.f) = (lens, lens.focal, lens.f);
@@ -780,19 +768,14 @@ impl Rig {
         }
     }
 
-    pub fn press(&mut self, key: Key, down: bool) {
-        self.held[key as usize] = down;
-        match key {
-            Key::Fast => {}
-            _ if !down => {}
-            Key::Up if self.mode == Mode::Walk => self.take(Mode::Fly),
-            Key::Up | Key::Down => self.end_tour(Mode::Fly),
-            _ => self.end_tour(Mode::Walk),
+    /// Goes up or down for as long as this stands, neither at 0. Going up is flying.
+    pub fn climb(&mut self, rise: f64) {
+        self.rise = if rise == 0.0 { 0.0 } else { rise.signum() };
+        if rise > 0.0 && self.mode == Mode::Walk {
+            self.take(Mode::Fly);
+        } else if rise != 0.0 {
+            self.end_tour(Mode::Fly);
         }
-    }
-
-    pub fn release_all(&mut self) {
-        self.held = [false; 9];
     }
 
     /// Looks around: a drag of so many page pixels.
@@ -818,17 +801,12 @@ impl Rig {
     }
 
     fn follow_hand(&mut self, dt: f64) {
-        let held = self.held;
-        let axis = |plus: Key, minus: Key| f64::from(held[plus as usize]) - f64::from(held[minus as usize]);
-        self.turn_by(DVec2::X * axis(Key::LookRight, Key::LookLeft) * TURN * dt);
         let turned = self.turn * (dt * 14.0).min(1.0);
         self.turn -= turned;
         self.yaw -= turned.x;
         self.pitch = (self.pitch + turned.y).clamp(-1.5, 1.5);
 
-        let ahead = axis(Key::Forward, Key::Back) - self.stick.y;
-        let right = axis(Key::Right, Key::Left) + self.stick.x;
-        let up = axis(Key::Up, Key::Down);
+        let (right, ahead, up) = (self.stick.x, -self.stick.y, self.rise);
         if self.mode == Mode::Fly {
             self.fly(ahead, right, up, dt);
             if up < 0.0 && self.can_stand() && self.pos.y < self.world.ground(self.pos.x, self.pos.z) + EYE {
@@ -846,7 +824,7 @@ impl Rig {
 
     /// Speeds up or slows down towards the wanted direction, and moves.
     fn push(&mut self, want: DVec3, speed: f64, response: f64, dt: f64) {
-        let speed = if self.held[Key::Fast as usize] { speed * 3.2 } else { speed };
+        let speed = if self.fast { speed * 3.2 } else { speed };
         let want = want.clamp_length_max(1.0) * speed;
         self.vel = self.vel.lerp(want, ease(response, dt));
         self.pos += self.vel * dt;
@@ -934,7 +912,7 @@ mod tests {
         let site = world.sites[0];
         let tree = things_near(&world, site.x, site.z, 30.0).find(|t| t.kind < NT).unwrap();
         rig.pos = tree.foot + dvec3(0.2, EYE, -4.0);
-        rig.press(Key::Forward, true); // along +z, straight at the tree
+        rig.stick = -DVec2::Y; // along +z, straight at the tree
         for _ in 0..600 {
             rig.update(1.0 / 60.0, DVec3::Y, false);
             assert!(rig.pos.distance(tree.foot.with_y(rig.pos.y)) > tree.trunk() + 0.3);
@@ -964,28 +942,30 @@ mod tests {
     fn who_comes_down_walks_on() {
         let mut rig = Rig::new(WORLD.clone(), 5);
         rig.take(Mode::Walk);
-        let hold = |rig: &mut Rig, key: Key, seconds: u32| {
-            rig.press(key, true);
-            (0..seconds * 60).for_each(|_| rig.update(1.0 / 60.0, DVec3::Y, false));
-            rig.press(key, false);
+        let climb = |rig: &mut Rig, rise: f64, seconds: u32| {
+            for _ in 0..seconds * 60 {
+                rig.climb(rise);
+                rig.update(1.0 / 60.0, DVec3::Y, false);
+            }
+            rig.climb(0.0);
             rig.pos.y - WORLD.ground(rig.pos.x, rig.pos.z)
         };
         rig.go_to(2, DVec3::X);
-        assert!(hold(&mut rig, Key::Up, 2) > 10.0 && rig.mode == Mode::Fly);
-        let up = hold(&mut rig, Key::Down, 5);
+        assert!(climb(&mut rig, 1.0, 2) > 10.0 && rig.mode == Mode::Fly);
+        let up = climb(&mut rig, -1.0, 5);
         assert!((up - EYE).abs() < 0.2 && rig.mode == Mode::Walk, "{up} m up, {:?}", rig.mode);
         rig.take(Mode::Fly);
         rig.pos = dvec3(0.0, 20.0, 0.0);
-        hold(&mut rig, Key::Down, 5);
+        climb(&mut rig, -1.0, 5);
         assert!(rig.pos.y > 0.5 && rig.mode == Mode::Fly);
     }
 
     #[test]
-    fn keys_turn_the_view() {
+    fn a_drag_turns_the_view() {
         let mut rig = Rig::new(WORLD.clone(), 5);
         rig.take(Mode::Walk);
         let right = rig.right();
-        rig.press(Key::LookRight, true);
+        rig.look(235.0, 0.0);
         (0..30).for_each(|_| rig.update(1.0 / 60.0, DVec3::Y, false));
         assert!(rig.dir().dot(right) > 0.5);
     }

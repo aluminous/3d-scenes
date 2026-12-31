@@ -40,8 +40,8 @@ pub struct Page {
     pub margin: [f64; 4],
     /// White pencil on black paper.
     pub night: bool,
-    /// Every line is drawn again a few times a second, as in a flip-book.
-    pub boil: bool,
+    /// On each leaf of a flip-book every line is drawn again, a little differently. There are five of them, over and over.
+    pub leaf: u8,
     /// The bearing of the canyon ahead.
     pub heading: f64,
 }
@@ -568,7 +568,7 @@ impl Engine {
             vanish: vanish.map(|x| x as f32),
             ruled: page.ruled as f32,
             spare: self.spare as f32,
-            leaf: if page.boil { ((page.time * 7.0).floor() % 5.0) as f32 } else { 0.0 },
+            leaf: page.leaf as f32,
             grain: self.grain as f32,
             _pad: [0.0; 2],
             puffs,
