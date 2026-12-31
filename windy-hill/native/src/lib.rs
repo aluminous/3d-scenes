@@ -9,7 +9,7 @@ pub fn open() -> (Gpu, String) {
     let limits = |most: Limits, _| Limits::downlevel_defaults().using_resolution(most);
     let card = headless::open(Features::empty(), Features::TIMESTAMP_QUERY, limits);
     let timer = (!card.features.is_empty()).then(|| Timer::new(&card.device));
-    (Gpu { device: card.device, queue: card.queue, timer }, card.name)
+    (Gpu { device: card.device, queue: card.queue, brief: true, timer }, card.name)
 }
 
 /// Something to draw on.

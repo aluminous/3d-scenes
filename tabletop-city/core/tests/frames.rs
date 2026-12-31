@@ -292,7 +292,7 @@ fn trace(features: Features, traced: Traced, gsr2: bool) {
     // a device that does nothing builds no scenes for rays either, and wgpu notices: the only complaint that is all right
     let complain = |e: Error| assert!(e.to_string().contains("is used before it is built"), "{e}");
     device.on_uncaptured_error(std::sync::Arc::new(complain));
-    let gpu = Gpu { device: device.clone(), queue, timer: None };
+    let gpu = Gpu { device: device.clone(), queue, brief: true, timer: None };
     let quality = Quality { maps: 64, shade: [512; 2], sky: [512, 128], traced, gsr2, ..Quality::LARGE };
     let mut scene = Scene::new(gpu, FORMAT, World::build(PlaceId::River, 7.0, quality.much), quality);
     let draw = |scene: &mut Scene, [width, height]: [u32; 2], frames| {

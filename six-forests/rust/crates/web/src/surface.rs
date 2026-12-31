@@ -43,7 +43,10 @@ impl Canvas {
         let plain = (config.format, config.color_space);
         let spaces = surface.get_capabilities(&adapter).color_spaces(BRIGHT.0);
         let can_be_bright = spaces.contains(wgpu::SurfaceColorSpaces::EXTENDED_SRGB);
-        Ok((Canvas { element, surface, config, plain, can_be_bright }, Gpu::new(device, queue)))
+        // a browser that turns something down later on says nothing unless it is asked
+        device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| canvas::error(&e.to_string())));
+        let gpu = Gpu { brief: canvas::brief(), ..Gpu::new(device, queue) };
+        Ok((Canvas { element, surface, config, plain, can_be_bright }, gpu))
     }
 
     pub fn format(&self) -> TextureFormat {

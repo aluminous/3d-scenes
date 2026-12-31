@@ -17,6 +17,8 @@ pub struct Gpu {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub common: wgpu::BindGroupLayout,
+    /// Whether a browser knows `TRANSIENT_ATTACHMENT`: one that doesn't would refuse the texture. Elsewhere it is always there.
+    pub brief: bool,
     /// Set by tools that want to know where the time goes.
     pub clock: Option<Clock>,
 }
@@ -162,7 +164,7 @@ impl Gpu {
             slots.extend([Slot::Volume, Slot::Depth, Slot::Depth]);
             slots
         });
-        Gpu { device, queue, common, clock: None }
+        Gpu { device, queue, common, brief: true, clock: None }
     }
 
     /// The work since the last mark belongs to `part`, if anyone is measuring.
@@ -340,8 +342,7 @@ impl Gpu {
     /// A multisampled picture. If it is not `kept`, it exists only inside a pass: phones hold it tile by tile then, and
     /// never give it any memory.
     pub fn target_ms(&self, label: &str, w: u32, h: u32, format: wgpu::TextureFormat, kept: bool) -> wgpu::TextureView {
-        // Not every browser knows of this yet, and those that do not would refuse
-        let usage = if kept || cfg!(target_arch = "wasm32") {
+        let usage = if kept || !self.brief {
             DRAWN_AND_READ
         } else {
             TextureUsages::RENDER_ATTACHMENT | TextureUsages::TRANSIENT_ATTACHMENT

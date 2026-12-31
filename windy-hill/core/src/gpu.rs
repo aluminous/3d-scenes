@@ -18,6 +18,9 @@ pub const SLOT: u64 = 256;
 pub struct Gpu {
     pub device: Device,
     pub queue: Queue,
+    /// Whether textures that live no longer than one pass may be `TRANSIENT_ATTACHMENT`: phones keep them on the graphics chip
+    /// then, where they take up no memory. Not every browser knows this.
+    pub brief: bool,
     /// Measures every pass. Only for tests.
     pub timer: Option<Timer>,
 }

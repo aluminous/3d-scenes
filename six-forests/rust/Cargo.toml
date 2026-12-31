@@ -9,6 +9,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+canvas = { path = "../../shared/canvas" }
 controls = { path = "../../controls" }
 grow = { path = "crates/grow" }
 forest = { path = "crates/forest" }
