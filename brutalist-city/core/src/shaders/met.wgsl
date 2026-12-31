@@ -1,42 +1,17 @@
 // What comes back along a ray from whatever it has met. A face has a single color here: its boards, joints and stains are too
 // fine to tell apart in a mirror or in the light that a wall throws back. Only windows and lamps are looked at more closely.
 
-// Materials that give light or shine, `M` in builder.rs.
-const M_GLASS = 5u;
-const M_WATER = 8u;
-const M_LAMP = 9u;
-const M_LEAF = 12u;
-const M_GLOW = 13u;
-const M_FAR = 14u;
-const M_BEACON = 17u;
-const M_PAINT = 19u;
-const M_CHROME = 20u;
-const M_CAR_GLASS = 22u;
-const M_HEAD_LAMP = 23u;
-const M_TAIL_LAMP = 24u;
-const M_LIT_WINDOW = 28u;
-const M_WORDS = 34u;
-const M_DOWNLIGHT = 36u;
-
-// The lights of a vehicle that are on, as in thing.wgsl.
-const BRAKES = 1u;
-const PARKED = 32u;
-
-/// For every part of the avenue, how many lamps shine there, then which. `LampsAlong` in render/rays.rs has the same numbers.
+/// For every part of the avenue, how many lamps shine there, then which. The numbers of it come from `LampsAlong` in
+/// render/rays.rs. The first part begins at LAMP_PARTS_FROM, relative to the camera.
 @group(1) @binding(28) var<storage, read> lamps_along: array<u32>;
-
-const PARTS_FROM = -96.0;       // where the first part begins, relative to the camera
-const PART_LONG = 8.0;
-const PARTS = 64;
-const IN_A_PART = 16u;
 
 /// What gets from the lamps nearby to a surface that faces n, whether anything stands in between or not.
 fn lamps_near(p: vec3f, n: vec3f) -> vec3f {
-    let part = i32(floor((p.z - PARTS_FROM) / PART_LONG));
-    if part < 0 || part >= PARTS {
+    let part = i32(floor((p.z - LAMP_PARTS_FROM) / LAMP_PART_LONG));
+    if part < 0 || part >= LAMP_PARTS {
         return vec3f(0.0);
     }
-    let first = u32(part) * IN_A_PART;
+    let first = u32(part) * IN_A_LAMP_PART;
     var sum = vec3f(0.0);
     for (var i = 1u; i <= lamps_along[first]; i++) {
         let number = lamps_along[first + i] * 2u;
@@ -134,10 +109,10 @@ fn lamp_shine(material: u32, number: u32, lights: u32) -> vec3f {
             let pulse = ease(0.55, 0.9, sin(frame.time * 2.2 + f32(number) * 0.16));
             return vec3f(1.0, 0.03, 0.015) * (1.0 + 44.0 * pulse) * frame.lamp;
         }
-        case M_HEAD_LAMP: {
+        case M_HEAD: {
             return vec3f(1.0, 0.90, 0.70) * 26.0 * frame.lamp * select(0.0, 1.0, (lights & PARKED) == 0u);
         }
-        case M_TAIL_LAMP: {
+        case M_TAIL: {
             if number != 0u || (lights & PARKED) != 0u {
                 return vec3f(0.0);
             }
@@ -175,7 +150,7 @@ fn light_from(met: Met, start: vec3f, way: vec3f, turn: f32, lamps_show: bool) -
     color *= color;
 
     var indoors = unpack2x16float(member.light);
-    if indoors.x < 0.0 && (flags & SIDE_INSIDE) != 0u && material != M_GLASS {
+    if indoors.x < 0.0 && (flags & FLAG_INSIDE) != 0u && material != M_GLASS {
         indoors = seen * seen * vec2f(1.0, SIDE_LAMPS);
     }
     let is_indoors = indoors.x >= 0.0;
@@ -207,7 +182,7 @@ fn light_from(met: Met, start: vec3f, way: vec3f, turn: f32, lamps_show: bool) -
             let size = vec2f(vec2u(side.size & 0xffffu, side.size >> 16u)) / 64.0;
             let uv = mix(side.uv.xy, side.uv.zw, met.at);
             if material == M_GLASS {
-                c += window_shine(uv, size, f32(number), flags & 7u, (flags & SIDE_INSIDE) != 0u);
+                c += window_shine(uv, size, f32(number), flags & 7u, (flags & FLAG_INSIDE) != 0u);
             } else if abs(n.y) < 0.5 {
                 let window = far_window(uv, f32(number));
                 c = mix(c, vec3f(0.03) * light + window.rgb, window.a);
@@ -215,17 +190,17 @@ fn light_from(met: Met, start: vec3f, way: vec3f, turn: f32, lamps_show: bool) -
         }
         case M_GLOW: { c += vec3f(1.0, 0.43, 0.13) * 0.62 * frame.glow; }
         case M_WORDS: { c += vec3f(1.0, 0.70, 0.42) * 0.45 * (0.25 + frame.lamp) * frame.window_glow * max(frame.shop, 0.35); }
-        case M_LIT_WINDOW: {
+        case M_BUS_WIN: {
             let on = select(frame.lamp, 1.0, is_indoors);
             c += vec3f(1.0, 0.74, 0.42) * 0.9 * (0.05 + 0.95 * on) * frame.window_glow;
         }
-        case M_LAMP, M_DOWNLIGHT, M_BEACON, M_HEAD_LAMP, M_TAIL_LAMP: {
+        case M_LAMP, M_DOWNLIGHT, M_BEACON, M_HEAD, M_TAIL: {
             if lamps_show {
                 c += lamp_shine(material, number, member.paint >> 24u);
             }
         }
         default: {
-            if (flags & SIDE_SPILL) != 0u && material < M_GLASS {
+            if (flags & FLAG_SPILL) != 0u && material < M_GLASS {
                 let seed = f32(number) / 256.0;
                 let pane = flags & 7u;
                 c += color * lamp_color(pane, rand1(room_seed(seed, 0.0) * 91.0)) * lamp_on(seed, 0.0, pane) * seen.y

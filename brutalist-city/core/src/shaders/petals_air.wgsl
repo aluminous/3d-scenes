@@ -34,7 +34,7 @@ fn falling_petal(tree: Tree, @builtin(vertex_index) vertex: u32) -> Petal {
     let at = frame.steady_view * vec4f(p, 1.0);
     let away = length(p);
     let shown = f32(loses_any(tree) && (cherry || i < 16.0) && at.w > 0.3) * ease(0.0, 0.5, time)
-        * ease(lasts, lasts - 0.5, time) * ease(50.0, 32.0, away) * saturate(tree.light.z);
+        * ease(lasts, lasts - 0.5, time) * ease(PETALS_SEEN, PETALS_SEEN * 0.64, away) * saturate(tree.light.z);
 
     // As it turns over it looks narrow and wide again. A pixel is the least it covers, and then the pixel shows less of it
     let size = select(vec2f(0.055, 0.045), vec2f(0.021, 0.016), cherry);

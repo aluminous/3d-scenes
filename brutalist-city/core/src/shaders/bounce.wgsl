@@ -10,7 +10,7 @@ struct Slice {
 }
 
 @group(1) @binding(30) var<storage, read_write> points: array<vec4f>;
-@group(1) @binding(31) var<uniform> slices: array<Slice, 64>;
+@group(1) @binding(31) var<uniform> slices: array<Slice, POINTS_ALONG>;
 @group(1) @binding(32) var grid: texture_storage_3d<rgba16float, write>;
 @group(1) @binding(33) var<storage, read> before: array<vec4f>; // `points` as they were when all this began
 
@@ -51,10 +51,10 @@ fn thrown_before(p: vec3f, n: vec3f) -> f32 {
 }
 
 fn number_of_point(at: vec3u) -> u32 {
-    return (at.x * u32(POINTS.y) + at.y) * u32(POINTS.z) + at.z;
+    return (at.x * POINTS_UP + at.y) * POINTS_ACROSS + at.z;
 }
 
-@compute @workgroup_size(4, 8)
+@compute @workgroup_size(POINTS_TO_A_JOB_UP, POINTS_TO_A_JOB_ACROSS)
 fn throw_back(@builtin(global_invocation_id) id: vec3u) {
     let slice = slices[id.z];
     let at = (vec2f(id.xy) + 0.5) * POINTS_APART + GRID_FROM;

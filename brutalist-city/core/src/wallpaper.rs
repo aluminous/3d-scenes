@@ -260,6 +260,7 @@ impl Wallpaper {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::limits_for_rays;
 
     #[test]
     fn settings_are_listed_in_order() {
@@ -273,13 +274,19 @@ mod tests {
     }
 
     /// A graphics device that does nothing.
-    fn device() -> (Device, Queue) {
+    fn device(required_features: Features) -> (Device, Queue) {
         let mut d = InstanceDescriptor::new_without_display_handle();
         d.backends = Backends::NOOP;
         d.backend_options.noop.enable = true;
         let adapter = pollster::block_on(Instance::new(d).request_adapter(&Default::default())).expect("no adapter");
-        let required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-        let wanted = DeviceDescriptor { required_limits, ..Default::default() };
+        let mut required_limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
+        if required_features.contains(Features::EXPERIMENTAL_RAY_QUERY) {
+            required_limits = limits_for_rays(required_limits);
+        }
+        // Safety: nothing is drawn, so nothing can go wrong with what is still being tried out.
+        let experimental_features = unsafe { ExperimentalFeatures::enabled() };
+        let wanted =
+            DeviceDescriptor { required_features, required_limits, experimental_features, ..Default::default() };
         pollster::block_on(adapter.request_device(&wanted)).expect("no device")
     }
 
@@ -320,11 +327,11 @@ mod tests {
                 let hand = (glance.yaw, glance.pitch);
                 (hand, (*z, *speed), (climate.clouds, climate.kind), people, life.movers().len())
             };
-            let (one, queue) = device();
+            let (one, queue) = device(Features::empty());
             let mut city = Wallpaper::new(one.clone(), queue, format, 1, &input);
             let was = draw(&mut city, &one, &input, 40);
             assert!(was.0.0 < -0.1 && was.1.0 > 97. && was.3.is_some() == (on_foot == 1.), "{was:?}");
-            let (two, queue) = device();
+            let (two, queue) = device(Features::empty());
             // the first frame has no time passed
             let still = Input { dt: 0., moves: Moves { on: 1, ..Moves::default() }, ..input };
             let mut city = Wallpaper::again(two.clone(), queue, format, 1, &still, city.leave());
@@ -333,10 +340,40 @@ mod tests {
             assert_eq!((now.0, now.1, now.2, now.3), (was.0, was.1, was.2, was.3));
             assert!(now.4.abs_diff(was.4) < 9, "{} and {}", now.4, was.4);
             // with fewer people it still stays there
-            let (three, queue) = device();
+            let (three, queue) = device(Features::empty());
             let mut city = Wallpaper::again(three.clone(), queue, format, 0, &still, city.leave());
             let then = draw(&mut city, &three, &still, 1);
             assert!((then.1.0 - was.1.0).abs() < 3., "{then:?}");
+        }
+    }
+
+    /// No device here can trace rays or shows GSR 2, but all of their shaders have to compile, and to fit what is bound to them.
+    #[test]
+    fn rays_and_gsr2_draw_without_complaints() {
+        for gsr2 in [false, true] {
+            let (device, queue) = device(Features::EXPERIMENTAL_RAY_QUERY);
+            // a device that does nothing builds no scenes for rays either, and wgpu notices: the only complaint that is all right
+            let complain = |e: Error| assert!(e.to_string().contains("is used before it is built"), "{e}");
+            device.on_uncaptured_error(std::sync::Arc::new(complain));
+            let input = Input { hour: 21., gsr2, traced: Traced::ALL, ..input(1. / 30.) };
+            let mut city = Wallpaper::new(device.clone(), queue, TextureFormat::Rgba16Float, 1, &input);
+            let (width, height) = city.resize(400, 800, 2., 1);
+            let texture = device.create_texture(&TextureDescriptor {
+                label: None,
+                size: Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: TextureFormat::Rgba16Float,
+                usage: TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            let view = texture.create_view(&Default::default());
+            for _ in 0..10 {
+                city.frame(&view, &input);
+                device.poll(PollType::Poll).expect("the device is gone");
+            }
         }
     }
 
@@ -352,7 +389,7 @@ mod tests {
 
     /// A city on a graphics card that draws nothing.
     fn city(quality: u32) -> Wallpaper {
-        let (device, queue) = device();
+        let (device, queue) = device(Features::empty());
         Wallpaper::new(device, queue, TextureFormat::Rgba8Unorm, quality, &input(0.))
     }
 
