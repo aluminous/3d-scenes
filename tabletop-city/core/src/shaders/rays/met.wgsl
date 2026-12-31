@@ -7,6 +7,12 @@ struct Coat {
     glow: vec3f,
 }
 
+// The four bytes of a number, lowest first. Not with unpack4xU8: if one of its bytes says which layer or entry to read, as the
+// first one does here, the compiler for the Adreno 830 leaves the bytes above on it (brutalist-city/PROGRESS.md).
+fn bytes_of(word: u32) -> vec4i {
+    return vec4i((vec4u(word) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(0xffu));
+}
+
 // Light from the sky in this direction.
 fn sky_from(way: vec3f, look: f32) -> vec3f {
     let above = mix(frame.sky_light[0].rgb, frame.sky_light[1].rgb, look);
@@ -73,7 +79,7 @@ fn coat_of(met: Met, p: vec3f, look: f32, wide: f32, lamps: bool) -> Coat {
         return Coat(leaves_of(paint.r, paint.g * 2., look), vec3f(0.));
     }
     let it = finishes[met.corners.x];
-    let mat = vec4i(unpack4xU8(it.mat));
+    let mat = bytes_of(it.mat);
     var col = unpack4x8unorm(it.col);
     if met.sort == POND {
         // it mirrors, too
