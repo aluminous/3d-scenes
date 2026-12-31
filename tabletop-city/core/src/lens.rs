@@ -34,7 +34,7 @@ pub struct Focus {
     pub shaded: u32,
     pub calm: u32,
     pub fresh: u32,
-    pub _pad: [u32; 3],
+    pub _pad: u32,
 }
 
 /// The pictures that the passes read and paint on.
@@ -368,5 +368,35 @@ impl Lens {
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::offset_of;
+
+    use wgpu::naga;
+
+    use super::{Focus, FLAT, RISE};
+
+    /// Name and offset of each field, in order.
+    macro_rules! layout {
+        ($($field:ident)*) => { [$((stringify!($field), offset_of!(Focus, $field))),*] };
+    }
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn layout_matches_the_shaders() {
+        let module = naga::front::wgsl::parse_str(&[RISE, FLAT, include_str!("shaders/lens/head.wgsl")].concat()).expect("head.wgsl");
+        let (_, theirs) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Lens")).expect("the struct");
+        let naga::TypeInner::Struct { members, span } = &theirs.inner else { panic!("Lens is not a struct") };
+        let theirs: Vec<_> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset as usize)).collect();
+        #[rustfmt::skip]
+        let ours = layout! {
+            to_world before spread shift near far sky reach focus band blur max_blur step threshold bloom
+            exposure saturation time map sparkle shaded calm fresh
+        };
+        assert_eq!(theirs, ours);
+        assert_eq!(*span as usize, size_of::<Focus>());
     }
 }

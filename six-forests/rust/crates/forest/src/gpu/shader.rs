@@ -117,6 +117,38 @@ mod tests {
         assert!(!s.contains('#'));
     }
 
+    /// Some shaders have a twin in Rust, which has to change with them: or trees float above the rim, and boughs vanish at the edge of
+    /// the picture. Whoever has changed the one named here and its twin puts in the number that the test tells. Comments and spaces
+    /// do not count.
+    #[test]
+    fn twins_in_rust_know_of_changes() {
+        let sum = |shader: &str, functions: &[&str]| {
+            let text = source(shader, &[]);
+            let lines = |name: &&str| {
+                let from =
+                    text.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("there is no {name} in {shader}"));
+                let whole = &text[from..];
+                let mut open = 0;
+                let last = whole.find(|c| {
+                    open += i32::from(c == '{') - i32::from(c == '}');
+                    c == '}' && open == 0
+                });
+                whole[..last.unwrap()].lines().map(|line| line.split("//").next().unwrap()).collect::<String>()
+            };
+            let all: String = functions.iter().map(lines).collect();
+            let bytes = all.bytes().filter(|b| !b.is_ascii_whitespace());
+            // FNV-1a
+            bytes.fold(0x811c_9dc5, |h: u32, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+        };
+        let gullies = sum("rim", &["gullies", "hash32", "fs_cut", "rise"]);
+        assert_eq!(gullies, 0xaee6_b711, "`raised`, `gullies` and `random` in grow/src/world/rim.rs");
+        let wind = sum(
+            "flora",
+            &["stand", "rooted", "varied", "stretch", "lean", "turned", "swayed", "struck", "sway_strength"],
+        );
+        assert_eq!(wind, 0x0f0a_c5cb, "`slack` and, in the tests, `place` in gpu/pieces.rs");
+    }
+
     #[test]
     fn every_shader_is_valid() {
         let mut bad = 0;

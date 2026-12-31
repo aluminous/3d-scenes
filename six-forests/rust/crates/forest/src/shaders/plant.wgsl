@@ -46,7 +46,8 @@ fn varied(p: vec3f, look: vec4f) -> vec3f {
   return vec3f(p.x + lean(look) * max(y, 0.0), y, p.z);
 }
 
-// How the wind and the rain move a vertex. p: where it is, seen from the foot of the plant
+// How the wind and the rain move a vertex. p: where it is, seen from the foot of the plant. gpu/pieces.rs allows for all of it when
+// it leaves out what is not in view (`slack`), and its test has a copy (`place`)
 fn swayed(dat: vec4f, uv: vec2f, plant: Plant, p: vec3f, N: vec3f) -> vec3f {
   let leaf = dat.x > -0.5;
   let own = plant.look.y;

@@ -312,3 +312,37 @@ impl Frame {
         (frame, Lie { eye, view: clip, near, cast, sunk })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::mem::offset_of;
+
+    use wgpu::naga;
+
+    use super::Frame;
+
+    /// Name and offset of each field, in order.
+    macro_rules! layout {
+        ($($field:ident)*) => { [$((stringify!($field), offset_of!(Frame, $field))),*] };
+    }
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn layout_matches_the_shaders() {
+        let module = naga::front::wgsl::parse_str(include_str!("common.wgsl")).expect("common.wgsl");
+        let (_, theirs) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Frame")).expect("the struct");
+        let naga::TypeInner::Struct { members, span } = &theirs.inner else { panic!("Frame is not a struct") };
+        let theirs: Vec<_> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset as usize)).collect();
+        #[rustfmt::skip]
+        let ours = layout! {
+            view back near to_boat from_boat to_shadow to_cast to_sunk to_world apart eye aspect sun dt
+            sun_world ahead up floor_at ray base ray_x seam beam wash beam_x hull_foam field_min chop
+            field_size fine sunlight focus sky_up sides sky_side break_at sky_down ripple horizon side_drift
+            zenith stuff ground things glow splash_count absorb bounces scatter haze bounce land pool search
+            pool_far shell back_light grid back_mid texel back_dark froth shadow_tint share bed drift gust
+            churn wavelets wavelets_across flag sway begin splashes
+        };
+        assert_eq!(theirs, ours);
+        assert_eq!(*span as usize, size_of::<Frame>());
+    }
+}
