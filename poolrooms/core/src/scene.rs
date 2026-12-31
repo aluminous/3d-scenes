@@ -7,6 +7,7 @@ use crate::math::*;
 use crate::mesh::Corner;
 use crate::near::{Chunk, Maze, Near};
 use crate::post::{Develop, Film, Post};
+use crate::rings::{Rings, RINGS};
 use crate::shade::Shade;
 use crate::waves::Waves;
 use wgpu::*;
@@ -117,6 +118,7 @@ pub struct Scene {
     pub damp: f64,
     pub nets: f64,
     pub exposure: f64,
+    pub rings: Rings,
     /// Whether glazed walls mirror the room. That takes a ray through it for every pixel of them.
     pub mirrors: bool,
     /// How much of the picture from before [`Scene::turn_over`] is still to be seen, and how bright all is, 0 for black.
@@ -125,6 +127,7 @@ pub struct Scene {
     canvases: Canvases,
     views: Buffer,
     places: Buffer,
+    ring_list: Buffer,
     shade: Shade,
     post: Post,
     /// How far the light meter gets with this frame.
@@ -172,6 +175,7 @@ impl Scene {
                 Kind::Sampler,
                 Kind::Sampler,
                 Kind::Compare,
+                Kind::Uniform,
             ],
         );
         let water_layout =
@@ -179,6 +183,7 @@ impl Scene {
 
         let views = gpu.buffer("views", BufferUsages::UNIFORM, 3 * SLOT);
         let places = gpu.buffer("places", BufferUsages::UNIFORM, 64 * 16);
+        let ring_list = gpu.buffer("rings", BufferUsages::UNIFORM, (RINGS as u64 + 1) * 16);
         let shade = Shade::new(&gpu, &baker.tables, &places, quality.shade);
         let post = Post::new(&gpu, format);
         let (smooth, again) = (gpu.sampler("smooth", false, 1), gpu.sampler("again", true, 1));
@@ -205,6 +210,7 @@ impl Scene {
                 sampler(&smooth),
                 sampler(&again),
                 sampler(&compare),
+                ring_list.as_entire_binding(),
             ],
         );
         let surfaces = |label, fragment, layouts, samples| {
@@ -258,12 +264,14 @@ impl Scene {
             damp: 1.,
             nets: 1.,
             exposure: 1.,
+            rings: Rings::default(),
             mirrors: quality.mirrors,
             before: 0.,
             shown: 1.,
             canvases,
             views,
             places,
+            ring_list,
             shade,
             post,
             ease: 1.,
@@ -290,6 +298,9 @@ impl Scene {
             next.stay(Some((eye, aspect)));
         }
     }
+    pub fn whole(&self) -> &Texture {
+        &self.canvases.whole
+    }
     /// How many pixels are drawn.
     pub fn size(&self) -> [u32; 2] {
         self.canvases.size
@@ -304,6 +315,7 @@ impl Scene {
         self.eye = eye;
         self.near.go([eye.at[0], eye.at[2]]);
         self.shade.forget();
+        self.rings.forget();
         self.ease = 1.;
     }
 
@@ -334,6 +346,7 @@ impl Scene {
         std::mem::swap(&mut self.eye, eye);
         self.near.wake(1.);
         self.shade.forget();
+        self.rings.forget();
         (self.before, self.ease) = (1., 1.);
     }
     /// Somebody begins to walk where they only looked, or the other way round.
@@ -366,6 +379,7 @@ impl Scene {
                 [f64::from(x) - base[0], f64::from(z) - base[1], layer, own + 0.998 * c.awake].map(|v| v as f32);
         }
         gpu.write(&self.places, 0, &places);
+        gpu.write(&self.ring_list, 0, &self.rings.list(base, self.time));
 
         let [w, h] = self.canvases.size.map(f64::from);
         let ahead = ahead(self.eye.turn, self.eye.up);

@@ -33,6 +33,13 @@ pub struct Picks {
     moods: Vec<Mood>,
 }
 
+/// What kind of room a place is in, and how light it is there.
+fn room(maze: &Maze, spot: &Spot) -> Option<(Kind, Mood)> {
+    let (block, id) = maze.room_at([spot.eye[0], spot.eye[2]])?;
+    let room = &maze.plan(block).rooms[id];
+    Some((room.kind, room.mood))
+}
+
 impl Picks {
     pub fn new(seed: u64, luck: u64) -> Self {
         let chance = Chance::at(luck, &[17]);
@@ -67,35 +74,35 @@ impl Picks {
             if maze.level.landmark(block) != hall {
                 continue;
             }
-            let of = |spot: &Spot| {
-                let (block, id) = maze.room_at([spot.eye[0], spot.eye[2]])?;
-                Some(maze.plan(block).rooms[id].kind)
-            };
-            if let Some(spot) = maze.spots(block).into_iter().find(|s| of(s) == Some(hall)) {
+            if let Some(spot) = maze.spots(block).into_iter().find(|s| room(&maze, s).is_some_and(|r| r.0 == hall)) {
                 return Some((maze, Eye::looking(spot.eye, spot.to, spot.fov)));
             }
         }
         None
     }
-    /// A good place to begin: always the same.
+    /// A good place to begin, always the same: columns in a pool that the sun shines into.
     pub fn first(&mut self) -> (Maze, Eye) {
         let maze = Maze::new(Level { seed: self.seed, deep: 0 });
-        let spot = maze.spots([0, 0])[0];
-        (maze, Eye::looking(spot.eye, spot.to, spot.fov))
+        let mut blocks: Vec<_> = (0..49).map(|i| [i % 7 - 3, i / 7 - 3]).collect();
+        blocks.sort_by_key(|[x, z]| x * x + z * z);
+        let sunny = |spot: &Spot| room(&maze, spot) == Some((Kind::Columns, Mood::Sun));
+        let found = blocks.iter().find_map(|b| maze.spots(*b).into_iter().rev().find(sunny));
+        let Spot { eye, to, fov, .. } = found.unwrap_or_else(|| maze.spots([0, 0])[0]);
+        (maze, Eye::looking(eye, to, fov))
     }
 
     fn look(&mut self, deep: i32) -> Option<(Maze, Eye)> {
         let level = Level { seed: self.seed, deep };
         let maze = self.maze.get_or_insert_with(|| Maze::new(level));
         let block = [0; 2].map(|_: i32| self.chance.whole(-FAR, FAR));
-        let spots = maze.spots(block).into_iter().take(EACH);
-        self.found.extend(spots.filter_map(|spot| {
-            let (block, id) = maze.room_at([spot.eye[0], spot.eye[2]])?;
-            let room = &maze.plan(block).rooms[id];
-            Some(Found { spot, kind: room.kind, mood: room.mood })
-        }));
+        let spots = maze.spots(block).into_iter().filter_map(|spot| {
+            let (kind, mood) = room(maze, &spot)?;
+            Some(Found { spot, kind, mood })
+        });
+        let light = self.light;
+        self.found.extend(spots.filter(|f| light.likes(f.mood) == 1.).take(EACH));
         self.looked += 1;
-        if self.looked < BLOCKS || self.found.is_empty() {
+        if self.looked < BLOCKS || self.found.len() < EACH {
             return None;
         }
         // the longer ago one has seen the like, the better
@@ -105,7 +112,7 @@ impl Picks {
                 let f = &self.found[i];
                 let kind = new(self.kinds.iter().rev().position(|k| *k == f.kind), 12);
                 let mood = new(self.moods.iter().rev().position(|m| *m == f.mood), 3);
-                (i, f.spot.worth.powi(2) * kind * mood * self.light.likes(f.mood))
+                (i, f.spot.worth.powi(2) * kind * mood)
             })
             .collect();
         let best = self.found.swap_remove(self.chance.weigh(&weights));
@@ -150,7 +157,7 @@ mod tests {
                 let (block, id) = maze.room_at([eye.at[0], eye.at[2]]).expect("in a room");
                 dark(maze.plan(block).rooms[id].mood) == wanted
             });
-            assert!(fits.count() > 24, "{light:?}");
+            assert_eq!(fits.count(), 30, "{light:?}");
         }
     }
 

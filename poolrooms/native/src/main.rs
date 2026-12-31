@@ -106,9 +106,15 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     }
     scene.go(eye);
     scene.resize(shot.size());
-    let radius = shot.number("radius", 70.);
+    // all the light around, or only that of what is in the picture
+    let radius = shot.number("radius", 0.);
     let mut steps = 0;
-    while scene.near.ready([eye.at[0], eye.at[2]], radius) < 1. && scene.prepare(&maze, 4e6) {
+    while (radius == 0. && !scene.near.stays() || scene.near.ready([eye.at[0], eye.at[2]], radius) < 1.)
+        && scene.prepare(&maze, 4e6)
+    {
+        if radius == 0. && !scene.near.stays() && scene.near.built() {
+            scene.stay(true);
+        }
         wait(&scene.gpu.device);
         steps += 1;
     }
@@ -127,6 +133,9 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     };
     let first = frame(scene)[1];
     save(path, &scene.gpu, &target);
+    if shot.number("raw", 0.) > 0. {
+        std::fs::write(format!("{path}.raw"), pixels(&scene.gpu, scene.whole())).expect("written");
+    }
     let at = eye.at.map(|v| v.round());
     let mut report = format!("at {at:?}, light in {lit:.1} s and {steps} steps, first frame {first:.0} ms");
     let count = shot.number("frames", 0.) as usize;

@@ -40,7 +40,7 @@ impl Maze {
         let mut c = Chance::at(level.seed, &[level.deep, 77]);
         let up = c.between(48., 66.).to_radians();
         let turn = c.between(0.12, 0.38) * PI + f64::from(c.whole(0, 3)) * PI / 2.;
-        let sun = Sun { to: ahead(turn, up), light: [7.4, 6.6, 5.5] };
+        let sun = Sun { to: ahead(turn, up), light: [5.4, 4.8, 3.95] };
         Self { level, plans: RefCell::default(), sun }
     }
 

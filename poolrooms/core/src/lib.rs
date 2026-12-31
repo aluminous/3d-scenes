@@ -14,6 +14,7 @@ pub mod near;
 pub mod path;
 pub mod picks;
 pub mod post;
+pub mod rings;
 pub mod rooms;
 pub mod scene;
 pub mod shade;

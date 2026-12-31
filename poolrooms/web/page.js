@@ -209,7 +209,7 @@ async function open(at = []) {
   if (window.__OPT) window.__pool = pool;
   resize();
   hand.size();
-  controls.restore();
+  controls.restore(['hall']); // that would send them off to one
 }
 
 async function start() {

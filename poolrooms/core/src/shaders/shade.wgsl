@@ -45,5 +45,7 @@ fn shadow(in: Corner, @builtin(instance_index) which: u32) -> @builtin(position)
 }
 @fragment
 fn below(@builtin(position) at: vec4f) {
-    if (at.z > textureLoad(heights, vec2i(at.xy) / 2, 0)) { discard; }
+    // this picture is only half as fine: where it has missed the edge of a pane, nothing may let the sun through
+    let pane = textureLoad(heights, vec2i(at.xy) / 2, 0);
+    if (pane > 0.0 && at.z > pane) { discard; }
 }

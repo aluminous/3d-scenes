@@ -12,6 +12,7 @@
 //!     each=12                    seconds for each picture of the slideshow
 //!     walk=0/1  look=0/0  from=5 what a hand does, from this second on: see `controls::Moves`
 //!     deep=6                     in this second one goes to another level
+//!     touch=0.5/0.7              where a finger rests on the picture, from its upper left
 use controls::Moves;
 use native::*;
 use poolrooms::scene::QUALITIES;
@@ -52,6 +53,7 @@ fn main() {
     let (rate, keep) = (number("rate", "15"), number("keep", "4"));
     let (from, deep) = (number("from", "5"), number("deep", "-1"));
     let steps = (number("seconds", "40") * rate) as usize;
+    let touch = keys.contains_key("touch").then(|| two("touch", '/', "0/0").map(f64::from));
     let (mut kept, mut longest) = (0, 0f64);
     for i in 0..=steps {
         let time = i as f64 / rate;
@@ -64,7 +66,7 @@ fn main() {
             stage.elsewhere(1);
         }
         let start = Instant::now();
-        stage.pass(&Now { dt: 1. / rate, moves: &moves, aside: [0.; 2] });
+        stage.pass(&Now { dt: 1. / rate, moves: &moves, aside: [0.; 2], touch });
         let took = start.elapsed().as_secs_f64() * 1e3;
         if took > longest {
             println!("{time:.1} s: a step of {took:.0} ms");

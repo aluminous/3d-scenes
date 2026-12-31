@@ -79,8 +79,12 @@ fn measure(in: Whole) -> @location(0) vec4f {
 // The eye gets used to the dark, but not all the way: dark rooms stay darker than others.
 fn exposure(measured_: f32) -> f32 { return post_.how.y * exp2(-0.62 * (measured_ + 0.7)); }
 
-// From light to what a screen shows, like film: bright things grow pale and never quite white.
-fn film(x: vec3f) -> vec3f { return 1.0 - exp(-x * (1.0 + 0.35 * x / (0.25 + x))); }
+// From light to what a screen shows: some contrast in the middle, and from there a long way up to white, so that nets of light can
+// still be seen where the sun shines on them.
+fn film(x: vec3f) -> vec3f {
+    let v = 0.198 * pow(max(x, vec3f(1e-6)) / 0.18, vec3f(1.25));
+    return min(v * (1.0 + v / 81.0) / (1.0 + v), vec3f(1.0));
+}
 fn srgb(c: vec3f) -> vec3f {
     return select(1.055 * pow(max(c, vec3f(0.0031308)), vec3f(1.0 / 2.4)) - 0.055, 12.92 * c, c < vec3f(0.0031308));
 }
@@ -103,7 +107,7 @@ fn post(in: Whole) -> @location(0) vec4f {
     c /= by;
     // a colour of its own for each channel, but some of it stays as it was: so water keeps its hue where it is bright
     let y = max(bright(c), 1e-5);
-    c = mix(film(c), c / y * film(vec3f(y)), 0.35);
+    c = mix(film(c), c / y * film(vec3f(y)), 0.4);
     c = srgb(saturate(c));
     let grain = hash(in.clip.xy + post_.how.z * 61.0) + hash(in.clip.yx + post_.how.z * 47.0 + 11.0) - 1.0;
     return vec4f(brighter(c, by) + grain * 0.0065, 1.0);

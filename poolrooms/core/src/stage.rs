@@ -1,6 +1,7 @@
 //! What goes on in the scene, the same for the page and the wallpaper: somebody strolls through the maze, or it is shown in one
 //! picture after the other, or a hand leads the way.
 
+use crate::chance::Chance;
 use crate::gpu::Gpu;
 use crate::math::*;
 use crate::maze::{Kind, Level, Maze, Mood, LANDMARKS};
@@ -8,6 +9,7 @@ use crate::near::Maze as _;
 use crate::path::{find, footing, Route, Taste};
 use crate::picks::Picks;
 use crate::scene::{Eye, Quality, Scene};
+use crate::solid::stack;
 use crate::walk::{march, Body};
 use crate::wander::{Gaze, Wander};
 use controls::Moves;
@@ -95,6 +97,8 @@ pub struct Now<'a> {
     pub moves: &'a Moves,
     /// How far to look aside, to the right and up, in radians.
     pub aside: [f64; 2],
+    /// Where a finger touches the picture, from 0 to 1 from the upper left: that makes rings on the water.
+    pub touch: Option<[f64; 2]>,
 }
 
 /// Somewhere else, to be shown as soon as it has its light.
@@ -137,6 +141,10 @@ pub struct Stage {
     since: f64,
     soft: f64,
     loaded: bool,
+    /// Tiles waded since the last ring, where a finger made one last and when, and when the next drop falls.
+    waded: f64,
+    touched: Option<([f64; 2], f64)>,
+    drops: (Chance, f64),
     pub wishes: Wishes,
     /// How far everything has come that moves by itself, in seconds.
     time: f64,
@@ -171,6 +179,9 @@ impl Stage {
             since: 0.,
             soft: 1.6,
             loaded: false,
+            waded: 0.,
+            touched: None,
+            drops: (Chance::at(luck, &[91]), 6.),
             wishes: Wishes::default(),
             time: 0.,
             scene,
@@ -319,14 +330,65 @@ impl Stage {
                 Show::Hand => self.walk(now.moves, now.dt),
             }
             self.since += time;
+            self.time += time;
+            self.scene.time = self.time;
+            self.stir(now, time);
         }
-        self.time += time;
         self.scene.wind += (0.1 + 2.25 * self.wishes.waves - self.scene.wind) * soon;
         self.scene.damp += (2.5 * self.wishes.haze - self.scene.damp) * soon;
         self.travel(now.dt);
         self.develop(now.dt);
-        self.scene.time = self.time;
         self.scene.eye = self.seen();
+    }
+
+    /// Whatever moves the water: whoever wades through it, fingers, and drops from the ceilings.
+    fn stir(&mut self, now: &Now, dt: f64) {
+        let body = &self.body;
+        let here = [body.at[0], body.at[2]];
+        if self.show != Show::Pictures && dt > 0. {
+            if body.splash > 0. {
+                self.scene.rings.add(here, 0.35 + 0.5 * body.splash, self.time);
+            }
+            let pace = body.speed[0].hypot(body.speed[1]);
+            self.waded += if body.at[1] < 0. { pace * dt } else { 0. };
+            if self.waded > 2.6 {
+                self.waded = 0.;
+                self.scene.rings.add(here, 0.12 + 0.02 * pace, self.time);
+            }
+        }
+        let tap = (now.moves.tap[2] == 1.).then(|| [now.moves.tap[0], now.moves.tap[1]].map(f64::from));
+        match now.touch.or(tap).and_then(|at| self.wet(at)) {
+            Some(at) => {
+                let new = self.touched.is_none_or(|(was, when)| {
+                    (at[0] - was[0]).hypot(at[1] - was[1]) > 1.6 || !(0. ..0.7).contains(&(self.time - when))
+                });
+                if new {
+                    self.scene.rings.add(at, 0.3, self.time);
+                    self.touched = Some((at, self.time));
+                }
+            }
+            None => self.touched = None,
+        }
+        self.drops.1 -= dt;
+        if self.drops.1 < 0. {
+            let chance = &mut self.drops.0;
+            self.drops.1 = chance.between(3., 11.);
+            // somewhere ahead, if there is water
+            let (turn, far) = (self.eye.turn + chance.between(-0.7, 0.7), chance.between(8., 34.));
+            let at = [self.eye.at[0] + turn.sin() * far, self.eye.at[2] - turn.cos() * far];
+            if self.scene.near.column(at[0].floor() as i32, at[1].floor() as i32) & stack(-1, 2) == 0 {
+                self.scene.rings.add(at, 0.1, self.time);
+            }
+        }
+    }
+    /// The place on the water that one sees at a point of the picture, if that is water.
+    fn wet(&self, at: [f64; 2]) -> Option<[f64; 2]> {
+        let (from, way) = (self.eye.at, self.towards(at));
+        let far = -from[1] / way[1];
+        if !(0. ..110.).contains(&far) || march(&self.scene.near, from, way, far, |_| {}).is_some() {
+            return None;
+        }
+        Some([from[0] + way[0] * far, from[2] + way[2] * far])
     }
     /// Where the eyes are.
     pub fn eye(&self) -> Eye {

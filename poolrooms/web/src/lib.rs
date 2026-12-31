@@ -147,7 +147,7 @@ impl Pool {
         }
         let moves = self.hands.next(seconds);
         self.tapped |= moves.tap[2] == 1.;
-        self.stage.pass(&Now { dt: seconds.into(), moves: &moves, aside: [0.; 2] });
+        self.stage.pass(&Now { dt: seconds.into(), moves: &moves, aside: [0.; 2], touch: None });
         if let Success(t) | Suboptimal(t) = self.surface.get_current_texture() {
             self.stage.draw(&t.texture.create_view(&Default::default()));
             self.stage.scene.gpu.queue.present(t);

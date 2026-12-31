@@ -22,6 +22,8 @@ struct View {
 }
 // of each chunk: where it is (x, z), the layer of its light, and a number of its own with, behind the point, how bright it is yet
 struct Places { all: array<vec4f, 64> }
+// of each ring on the water: where it is (x, z), how many seconds old, and how strong. How many there are comes first in `count`.
+struct Rings { all: array<vec4f, 12>, count: vec4f }
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<uniform> tables: Tables;
@@ -35,6 +37,7 @@ struct Places { all: array<vec4f, 64> }
 @group(0) @binding(9) var smooth_: sampler;
 @group(0) @binding(10) var again: sampler;
 @group(0) @binding(11) var compare_: sampler_comparison;
+@group(0) @binding(12) var<uniform> rings: Rings;
 
 // what is known about the part of the maze that is shown
 @group(1) @binding(0) var light_: texture_2d_array<f32>;
@@ -79,6 +82,41 @@ fn seems(p: vec3f) -> vec3f {
     let q = seen_through(p);
     return q + normalize(q - view.eye.xyz) * distance(p, q);
 }
+// A ring on the water `r` tiles from its middle: how steep it is there, outwards, and how much steeper it gets with every tile.
+// Its crests run through it from the back to the front, twice as fast as the ring itself grows, as they do on real water.
+// `blur`: what is smaller than that does not count.
+fn ring(r: f32, age: f32, much: f32, blur: f32) -> vec2f {
+    let long = 0.55 + 1.5 * much;
+    let k = 6.2832 / long;
+    let pace = sqrt(65.4 / k);
+    let wide = long * (0.7 + 0.5 * age);
+    let off = (r - 0.5 * pace * age) / wide;
+    if (abs(off) > 2.6) { return vec2f(0.0); }
+    let high = (0.10 + 0.25 * much) * exp(-off * off - age * 0.7) / sqrt(1.0 + r * 0.6) * smoothstep(0.0, long * 0.4, r)
+        * saturate(1.5 - 2.0 * blur / long);
+    let course = k * (r - pace * age);
+    return high * vec2f(cos(course), -k * sin(course));
+}
+fn ring_slope(p: vec2f, pixel: f32) -> vec2f {
+    var sum = vec2f(0.0);
+    for (var i = 0; i < i32(rings.count.x); i++) {
+        let one = rings.all[i];
+        let way = p - one.xy;
+        let r = length(way);
+        sum += way / max(r, 1e-3) * ring(r, one.z, one.w, pixel).x;
+    }
+    return sum;
+}
+// How much light comes together under them: they are lenses, too.
+fn ring_light(q: vec2f, lens: f32, blur: f32) -> f32 {
+    var bulge = 0.0;
+    for (var i = 0; i < i32(rings.count.x); i++) {
+        let one = rings.all[i];
+        bulge += ring(distance(q, one.xy), one.z, one.w, blur).y;
+    }
+    return 1.0 / clamp(1.0 + min(lens, 3.0) * bulge, 0.3, 2.5);
+}
+
 // The net of light that waves throw. `q`: where the light passes the water. `lens`: how strong a lens they are, see `waves.rs`.
 // `blur`: how far the light of one source is spread there. 1 on average.
 fn water_light(q: vec2f, lens: f32, blur: f32) -> f32 {
@@ -90,7 +128,8 @@ fn water_light(q: vec2f, lens: f32, blur: f32) -> f32 {
     let level = log2(max(blur * pixels, 1.0));
     let uv = q / 32.0;
     let net = dot(textureSampleLevel(net_a, again, uv, level), a) + dot(textureSampleLevel(net_b, again, uv, level), b);
-    return max(mix(1.0, net, smoothstep(-2.5, 0.0, k) * view.ways.z), 0.0);
+    // a little more than there is: on a screen the brightest lines cannot be as bright as they are
+    return max(mix(1.0, net, smoothstep(-2.5, 0.0, k) * view.ways.z * 1.35), 0.0) * ring_light(q, lens, blur);
 }
 
 // ---- sun ----
@@ -222,7 +261,8 @@ fn light_on(in: Surface, up: vec3f, pixel: f32) -> vec3f {
                 let q = in.at + view.sun_under.xyz * long;
                 let s = sunny(vec3f(q.x, 0.03, q.z));
                 if (s > 0.0) {
-                    let net = water_light(q.xz, 0.25 * long, max(0.02 + long * 0.010, pixel));
+                    // even shallow water has small waves that are strong enough for it
+                    let net = water_light(q.xz, 0.7 + 0.3 * long, max(0.02 + long * 0.008, pixel));
                     light += view.sunlight.xyz * exp(-ABSORB * long) * (0.97 * c * view.sun.y / view.sun_under.y * s * net);
                 }
             }
@@ -272,7 +312,7 @@ fn coat(in: Surface) -> vec3f {
 // Damp air: far things grow pale in the light that is there, and what is farther away than anything is lit yet lies in the dark.
 fn haze(c: vec3f, light: vec3f, far: f32) -> vec3f {
     let veil = 1.0 - exp(-far * view.ways.y);
-    return mix(c, light * vec3f(0.27, 0.31, 0.32), veil) * (1.0 - smoothstep(108.0, 145.0, far));
+    return mix(c, light * vec3f(0.27, 0.31, 0.32), veil) * (1.0 - smoothstep(124.0, 146.0, far));
 }
 // A little noise hides the steps between the shades that ten bits can tell apart.
 fn finish(c: vec3f, a: f32, at: vec2f) -> vec4f { return vec4f(squeeze(c) + (hash(at) - 0.5) / 1023.0, a); }
@@ -445,7 +485,7 @@ fn slope_at(p: vec2f, pixel: f32) -> vec2f {
     let seen = saturate(1.3 - pixel * vec4f(0.10, 0.28, 0.6, 1.2));
     let a = textureSampleLevel(coarse_, again, uv, 0.0);
     let b = textureSampleLevel(fine_, again, uv, 0.0);
-    return a.xy * seen.x + a.zw * seen.y + b.xy * seen.z + b.zw * seen.w;
+    return a.xy * seen.x + a.zw * seen.y + b.xy * seen.z + b.zw * seen.w + ring_slope(p, pixel);
 }
 
 @fragment
@@ -477,6 +517,6 @@ fn water(in: Water) -> @location(0) vec4f {
     if (below_.w < 0.9) { below_ = textureSampleLevel(under, smooth_, uv, 0.0); }
 
     let share = fresnel(max(dot(-v, n), 0.0));
-    let c = mix(unsqueeze(below_.xyz), above, share) * (1.0 - smoothstep(108.0, 145.0, far));
+    let c = mix(unsqueeze(below_.xyz), above, share) * (1.0 - smoothstep(124.0, 146.0, far));
     return finish(c, 1.0, in.clip.xy);
 }
