@@ -275,16 +275,16 @@ function touch() {
 
   // ahead, right, turn, back, up, fast
   const ways = {
-    w: [1, 0, 0, 0, 0, 0], arrowup: [1, 0, 0, 0, 0, 0], s: [-1, 0, 0, 0, 0, 0], arrowdown: [-1, 0, 0, 0, 0, 0],
-    d: [0, 1, 0, 0, 0, 0], a: [0, -1, 0, 0, 0, 0], arrowright: [0, 0, 1, 0, 0, 0], arrowleft: [0, 0, -1, 0, 0, 0],
+    KeyW: [1, 0, 0, 0, 0, 0], ArrowUp: [1, 0, 0, 0, 0, 0], KeyS: [-1, 0, 0, 0, 0, 0], ArrowDown: [-1, 0, 0, 0, 0, 0],
+    KeyD: [0, 1, 0, 0, 0, 0], KeyA: [0, -1, 0, 0, 0, 0], ArrowRight: [0, 0, 1, 0, 0, 0], ArrowLeft: [0, 0, -1, 0, 0, 0],
     '-': [0, 0, 0, 1, 0, 0], '+': [0, 0, 0, -1, 0, 0], '=': [0, 0, 0, -1, 0, 0],
-    e: [0, 0, 0, 0, 1, 0], q: [0, 0, 0, 0, -1, 0], shift: [0, 0, 0, 0, 0, 1],
+    KeyE: [0, 0, 0, 0, 1, 0], KeyQ: [0, 0, 0, 0, -1, 0], ShiftLeft: [0, 0, 0, 0, 0, 1], ShiftRight: [0, 0, 0, 0, 0, 1],
   };
-  // by key, not by what it types: that may differ when it is let go
+  // by key, not by what it types: that depends on the layout, and may differ when it is let go
   const held = new Map();
   const steer = () => city.steer(...[0, 1, 2, 3, 4, 5].map(i => limit([...held.values()].reduce((sum, way) => sum + way[i], 0), -1, 1)));
   addEventListener('keydown', e => {
-    const way = ways[e.key.toLowerCase()];
+    const way = ways[e.code] || ways[e.key];
     if (!way || e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input') && e.code.startsWith('Arrow')) return;
     held.set(e.code, way);
     steer();
