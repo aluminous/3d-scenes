@@ -81,6 +81,30 @@ pub fn worths(land: impl Fn(&Place) -> Land) -> Vec<u8> {
     PLACES.iter().flat_map(row).collect()
 }
 
+/// An hour that is worth seeing. `place`: where somebody is, or nothing if they go where it is best then; `luck`: from 0 to 1, left
+/// to chance. Most of them are close to sunrise and sunset, and the others mostly by moonlight, as noon is flat and pale.
+pub fn lucky(place: Option<usize>, luck: f32) -> f32 {
+    /// What light counts that is not golden.
+    const PLAIN: f32 = 0.03;
+    let long = 24. / OFTEN as f32;
+    let good = |p: usize, k: usize| f32::from(WORTHS[p * OFTEN + k]) / 100.;
+    let weight = |k: usize| {
+        let good = place.map_or_else(|| (0..PLACES.len()).map(|p| good(p, k)).fold(0., f32::max), |p| good(p, k));
+        // the sun stands as high at that hour wherever it is at noon
+        good * good * (PLAIN + Lamp::new(k as f32 * long, 0.).gold)
+    };
+    let all: [f32; OFTEN] = std::array::from_fn(weight);
+    let mut left = luck.clamp(0., 1.) * all.iter().sum::<f32>();
+    for (k, w) in all.into_iter().enumerate() {
+        if left < w {
+            // anywhere in the half hour round it
+            return ((k as f32 - 0.5 + left / w) * long).rem_euclid(24.);
+        }
+        left -= w;
+    }
+    PLACES[place.unwrap_or(0)].hour
+}
+
 /// Goes from one place to another.
 pub struct Round {
     /// How many there were, and when each was there for the last time.
@@ -231,5 +255,21 @@ mod tests {
         }
         println!("{cut} of {all}");
         assert!(cut * 50 < all);
+    }
+
+    /// Wherever somebody is, most hours left to chance have a low sun, some are at night, and few are around noon.
+    #[test]
+    fn chance_likes_a_low_sun() {
+        const MANY: usize = 2000;
+        for place in (0..PLACES.len()).map(Some).chain([None]) {
+            let hours: Vec<f32> = (0..MANY).map(|i| lucky(place, (i as f32 + 0.5) / MANY as f32)).collect();
+            assert!(hours.iter().all(|h| (0. ..24.).contains(h)));
+            let share = |fits: &dyn Fn(f32) -> bool| hours.iter().filter(|h| fits(**h)).count() as f32 / MANY as f32;
+            let (low, noon) = (share(&|h| Lamp::new(h, 0.).gold > 0.1), share(&|h| (10. ..14.).contains(&h)));
+            let (morning, night) = (share(&|h| (5. ..10.).contains(&h)), share(&|h| !(5. ..19.).contains(&h)));
+            let name = place.map_or("Another each time", |p| PLACES[p].name);
+            println!("{name}: low sun {low:.2}, in the morning {morning:.2}; night {night:.2}, noon {noon:.2}");
+            assert!(low > 0.6 && noon < 0.15, "{name}: low sun {low}, noon {noon}");
+        }
     }
 }

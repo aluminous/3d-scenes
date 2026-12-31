@@ -53,6 +53,7 @@ pub mod walls;
 pub mod wind;
 pub mod work;
 
+pub use day::lucky;
 pub use gpu::{Gpu, Timer};
 pub use scene::{load, Effort, Now, Scene, PAUSE};
 

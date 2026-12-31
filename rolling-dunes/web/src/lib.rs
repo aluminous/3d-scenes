@@ -32,6 +32,17 @@ fn fail(e: impl Display) -> JsValue {
     JsError::new(&e.to_string()).into()
 }
 
+/// The hour by the clock of whoever looks.
+fn clock() -> f32 {
+    let now = js_sys::Date::new_0();
+    now.get_hours() as f32 + now.get_minutes() as f32 / 60. + now.get_seconds() as f32 / 3600.
+}
+
+/// One left to chance that is worth seeing at a place.
+fn lucky(place: usize) -> f32 {
+    rolling_dunes::lucky(Some(place), js_sys::Math::random() as f32)
+}
+
 #[wasm_bindgen]
 pub struct Dunes {
     scene: Scene,
@@ -62,14 +73,26 @@ pub struct Dunes {
     there: bool,
 }
 
+/// Where the hour comes from.
+#[derive(Clone, Copy, PartialEq)]
+enum Day {
+    /// The clock of whoever looks.
+    Real,
+    /// Somebody has chosen it, or the place has.
+    Fixed,
+    /// The day passes in two minutes.
+    Fast,
+    /// It is left to chance, once for each place.
+    Random,
+}
+
 /// How the controls stand.
 struct Asked {
     hour: f32,
     wind: f32,
     dust: f32,
     photo: f32,
-    /// The day passes by itself.
-    passes: bool,
+    day: Day,
     /// The number of the land, 0 is the one that the scene came with; and how much sand lies there: 0 hides all ground.
     seed: u32,
     sand: usize,
@@ -162,7 +185,7 @@ impl Dunes {
             wind: now.wind,
             dust: now.dust,
             photo: now.photo,
-            passes: false,
+            day: Day::Fixed,
             seed: 0,
             sand: 0,
             land: false,
@@ -305,8 +328,13 @@ impl Panel for Dunes {
         let a = &mut self.asked;
         match id {
             "place" => self.go(value as usize, !self.calm),
-            "hour" => (a.hour, a.passes) = (value.rem_euclid(24.), false),
-            "passes" => a.passes = value > 0.5,
+            "hour" => (a.hour, a.day) = (value.rem_euclid(24.), Day::Fixed),
+            "day" => {
+                a.day = [Day::Real, Day::Fixed, Day::Fast, Day::Random][(value as usize).min(3)];
+                if a.day == Day::Random {
+                    a.hour = lucky(self.scene.wanted());
+                }
+            }
             "wind" => a.wind = value.clamp(0., 1.),
             "dust" => a.dust = value.clamp(0., 1.),
             // 1: as a photo shows it, 0: colors as they are
@@ -345,7 +373,7 @@ impl Panel for Dunes {
         Some(match id {
             "place" => self.scene.wanted() as f32,
             "hour" => a.hour,
-            "passes" => a.passes as u32 as f32,
+            "day" => a.day as u32 as f32,
             "wind" => a.wind,
             "dust" => a.dust,
             "look" => 1. - a.photo,
@@ -423,9 +451,11 @@ impl Dunes {
             return;
         }
         let elsewhere = self.scene.visit(place);
-        if !self.asked.passes {
+        match self.asked.day {
             // the hour that suits it best
-            self.asked.hour = PLACES[place].hour;
+            Day::Fixed => self.asked.hour = PLACES[place].hour,
+            Day::Random => self.asked.hour = lucky(place),
+            Day::Real | Day::Fast => {}
         }
         self.pace.rest(REST);
         if elsewhere || self.scene.making().is_none() {
@@ -436,8 +466,10 @@ impl Dunes {
     /// Brings what is shown closer to what is asked for.
     fn follow(&mut self, dt: f32, still: bool) {
         let a = &mut self.asked;
-        if a.passes && !still {
-            a.hour = (a.hour + dt * 0.2) % 24.;
+        match a.day {
+            Day::Real => a.hour = clock(),
+            Day::Fast if !still => a.hour = (a.hour + dt * 0.2) % 24.,
+            _ => {}
         }
         let share = |rate: f32| if self.begun { 1. - (-dt * rate).exp() } else { 1. };
         // the short way round the clock
