@@ -220,11 +220,13 @@ impl Terrain {
         Some(match &self.work.as_ref()?.stage {
             Stage::All(m) => {
                 let (land, cell, floor) = m.land()?;
-                Sight { land: land.clone(), cell, to: None, share, floor: floor.seen() }
+                let tall = m.recipe.bed.tall;
+                Sight { land: land.clone(), cell, to: None, share, floor: floor.seen(), tall }
             }
             Stage::Finer(errand, known) => {
-                let ground = &self.bases[kind(which) as usize].as_ref()?.ground;
-                Sight { land: errand.land()?, cell: ground.cell, to: known.to.get(), share, floor: ground.floor.seen() }
+                let base = self.bases[kind(which) as usize].as_ref()?;
+                let (cell, floor, tall) = (base.ground.cell, base.ground.floor, base.recipe.bed.tall);
+                Sight { land: errand.land()?, cell, to: known.to.get(), share, floor: floor.seen(), tall }
             }
         })
     }

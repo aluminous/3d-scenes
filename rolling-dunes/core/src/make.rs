@@ -447,16 +447,24 @@ pub(crate) async fn stand(
     for (number, o) in all {
         let k = 100 + number as u32 * 31;
         let far = match &o.mesa {
-            None => o.half[0].max(o.half[1]) * 2.2,
-            Some(m) => m.corners.iter().flatten().fold(0f32, |far, c| far.max(c.abs())),
+            None => [o.half[0].max(o.half[1]) * 2.2; 2],
+            Some(m) => m.aside(),
         };
-        // as the land goes round, each may come in from the other side, too
-        let by = side.map_or(vec![0.], |s| vec![-s, 0., s]);
-        for (bx, by) in by.iter().flat_map(|a| by.iter().map(move |b| (*a, *b))) {
+        // As the land goes round, each may come in from the other side, too. Where the tableland goes round more than once, some
+        // of its pieces are counted from as far as two lands away
+        let [across, along] = [0, 1].map(|k| match side {
+            None => vec![0.],
+            Some(side) => {
+                let least = (to.corner[k] - far[k] - o.at[k]) / side;
+                let most = (to.corner[k] + to.size[k] as f32 * cell + far[k] - o.at[k]) / side;
+                (least.ceil() as i32..=most.floor() as i32).map(|n| n as f32 * side).collect()
+            }
+        });
+        for (bx, by) in across.iter().flat_map(|a| along.iter().map(move |b| (*a, *b))) {
             let at = [o.at[0] + bx, o.at[1] + by];
             let ends = [0, 1].map(|k| {
                 let on = |v: f32| ((v - to.corner[k]) / cell).clamp(0., to.size[k] as f32) as usize;
-                on(at[k] - far)..on(at[k] + far + cell)
+                on(at[k] - far[k])..on(at[k] + far[k] + cell)
             });
             work.step(1).await;
             if ends[0].is_empty() {
@@ -1285,6 +1293,31 @@ mod tests {
                     );
                     assert!(most < 0.15 && mean < 0.01, "{most} m off, {mean} m in the mean");
                 }
+            }
+        }
+    }
+
+    /// The wind meets each wall there is, also those that stand across the edge where the land goes round.
+    #[test]
+    fn no_wall_is_missing() {
+        for seed in 1..=12 {
+            let r = Recipe::new(Kind::Pan, seed);
+            let (n, side) = (256, r.bed.side);
+            let cell = side / n as f32;
+            for corner in [[0.; 2], [0.8 * side, 0.7 * side]] {
+                let ground = r.lay([n; 2], cell, corner, true, &vec![0.; n * n], Floor::DEEP, 0.);
+                let there = |i: usize| {
+                    let p = [corner[0] + (i % n) as f32 * cell, corner[1] + (i / n) as f32 * cell];
+                    let high = r.rocks.iter().filter_map(|o| {
+                        let near = [0, 1].map(|k| (p[k] - o.at[k]) - ((p[k] - o.at[k]) / side).round() * side);
+                        o.mesa.as_ref().filter(|m| m.nearest(near) == 0.).map(|m| m.bulk(o.at, near, cell))
+                    });
+                    high.fold(f32::MIN, f32::max)
+                };
+                // right at an edge a point may be in or out
+                let low = (0..n * n).filter(|i| ground.rock[*i] < there(*i) - 1.).count();
+                println!("land {seed}, turns {:?}, from {corner:.0?}: {low} points without their wall", r.bed.turns);
+                assert!(low < 4, "land {seed}: {low} points without their wall");
             }
         }
     }

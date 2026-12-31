@@ -261,6 +261,12 @@ impl Mesa {
         (-self.quad().inside(p).0).max(0.)
     }
 
+    /// How far from its middle it reaches to the right and up, seen from above.
+    pub fn aside(&self) -> [f32; 2] {
+        let corners = self.quad().0;
+        [0, 1].map(|k| corners.iter().map(|c| c[k].abs()).fold(0., f32::max))
+    }
+
     /// How far from its middle it reaches.
     pub fn reach(&self) -> f32 {
         self.quad().0.iter().map(|c| c[0].hypot(c[1])).fold(0., f32::max)
@@ -295,7 +301,7 @@ pub(crate) async fn beside(o: &Outcrop, round: [i32; 2], land: &Land, like: &Ras
         let layers = layers.get_or_insert_with(|| m.layers());
         let own = by[0].hypot(by[1]) < 1.;
         let quad = m.quad();
-        let reach = [0, 1].map(|k| quad.0.iter().map(|c| c[k].abs()).fold(0., f32::max));
+        let reach = m.aside();
         if own || (0..2).any(|k| by[k].abs() > reach[k] + long[k] / 2.) {
             continue;
         }

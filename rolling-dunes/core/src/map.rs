@@ -12,7 +12,8 @@ struct Params {
     cell: f32,
     share: f32,
     light: f32,
-    floor: [f32; 4],
+    floor: f32,
+    tall: f32,
 }
 
 /// How somebody looks down on a land, who gets under way gently and comes to rest gently. What they are after moves straight to
@@ -95,6 +96,8 @@ pub struct Sight {
     pub share: f32,
     /// How high the flat ground between the dunes lies, if it shows.
     pub floor: Option<f32>,
+    /// How high the walls of its tableland are.
+    pub tall: f32,
 }
 
 impl Map {
@@ -188,7 +191,8 @@ impl Map {
             cell: s.cell,
             share: s.share,
             light,
-            floor: [s.floor.unwrap_or(f32::MIN); 4],
+            floor: s.floor.unwrap_or(f32::MIN),
+            tall: s.tall,
         };
         gpu.queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
         let view = s.land.create_view(&Default::default());
