@@ -1,5 +1,5 @@
 //! What a visitor does with their hands, on the page as in the app.
-use crate::{camera::Key, engine::Engine};
+use crate::engine::Engine;
 use controls::Moves;
 use glam::dvec2;
 
@@ -18,9 +18,8 @@ pub fn steer(engine: &mut Engine, moves: &Moves, side: f64) {
     }
     let [right, ahead] = moves.walk.map(f64::from);
     rig.stick = dvec2(right, -ahead);
-    rig.press(Key::Up, moves.rise > 0.0);
-    rig.press(Key::Down, moves.rise < 0.0);
-    rig.press(Key::Fast, moves.run != 0);
+    rig.climb(f64::from(moves.rise));
+    rig.fast = moves.run != 0;
     if moves.travels() {
         rig.manual_focus = None; // what was in focus is left behind
     }

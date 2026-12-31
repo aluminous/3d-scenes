@@ -280,42 +280,14 @@ impl Forest {
         self.world().map_or_else(Vec::new, |w| w.trail.iter().flat_map(|p| [p.x as f32, p.z as f32]).collect())
     }
 
-    // ---- time and weather
+    // ---- as it was left, such as before a reload. The rest goes through `set_control`
 
-    pub fn set_hour(&mut self, hour: f64) {
-        self.change(|scene| scene.engine.s.hour = hour);
-    }
-
-    pub fn toggle_time(&mut self) {
-        self.change(|scene| scene.engine.s.play = !scene.engine.s.play);
-    }
-
-    /// Hours that pass in a minute.
-    pub fn set_rate(&mut self, rate: f64) {
-        self.change(|scene| scene.engine.s.rate = rate);
-    }
-
-    /// Choose a weather by its place in `weather_names`.
-    pub fn set_weather(&mut self, index: usize) {
-        self.change(|scene| {
-            scene.engine.s.weather = Weather::ALL[index.min(Weather::ALL.len() - 1)];
-            scene.engine.s.auto = false;
-        });
-    }
-
-    /// Have the chosen weather at once, not blowing in slowly, such as after a reload.
+    /// Have the chosen weather at once, not blowing in slowly.
     pub fn settle(&mut self) {
         self.change(|scene| scene.engine.s.air = scene.engine.s.weather.air());
     }
 
-    /// Let the weather change by itself, or stop that.
-    pub fn toggle_changeable(&mut self) {
-        self.change(|scene| scene.engine.s.auto = !scene.engine.s.auto);
-    }
-
-    // ---- camera
-
-    /// Walk or fly on from an exact place, such as the one before a reload.
+    /// Walk or fly on from an exact place.
     pub fn resume(&mut self, mode: &str, x: f64, y: f64, z: f64, yaw: f64, pitch: f64) {
         let mode = status::mode_from(mode);
         self.change(|scene| {
@@ -324,6 +296,8 @@ impl Forest {
             rig.take(mode);
         });
     }
+
+    // ---- camera
 
     /// Go to a place on the map.
     pub fn jump(&mut self, x: f64, z: f64) {
@@ -336,11 +310,6 @@ impl Forest {
     /// Focus on a point of the picture, -1 to 1 with y up. Returns whether the lens took it.
     pub fn focus_at(&mut self, x: f64, y: f64) -> bool {
         self.scene_mut().is_some_and(|scene| scene.engine.focus_at(x, y).is_some())
-    }
-
-    /// Exposure in stops.
-    pub fn set_exposure(&mut self, ev: f64) {
-        self.change(|scene| scene.engine.s.ev = ev);
     }
 
     /// Whether the picture could show light brighter than white, on a screen that can.

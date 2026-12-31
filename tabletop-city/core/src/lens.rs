@@ -73,11 +73,19 @@ enum Pic {
 use Pic::*;
 
 impl Pic {
-    /// Those that a canvas brings along; the last four only for GSR 2, and the very last for MetalFX.
+    /// Those that a canvas brings along, in the order from above.
     const OWN: [Pic; 19] = [
         Colour, Depth, Distances, Occlusion, Soft, Resolved, Steady, Half, Coarse, Blurred, Smooth, Bloom, Aside,
         FarBloom, FarAside, Moves, Ways, Before, Whole,
     ];
+    /// Whether a canvas needs it. What not every canvas needs comes last, or the others would lie elsewhere.
+    fn is_needed(self, gsr2: bool, metalfx: bool) -> bool {
+        match self {
+            Moves | Ways | Before => gsr2,
+            Whole => metalfx,
+            _ => true,
+        }
+    }
     /// Whether it has as many pixels as are drawn, not as many as are shown.
     fn is_drawn(self) -> bool {
         matches!(self, Colour | Depth | Distances | Occlusion | Soft | Resolved | Moves | Ways)
@@ -302,7 +310,7 @@ impl Lens {
         let samples = (self.samples > 1).then(|| picture("samples", Colour, self.samples, passing));
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let mut own: Vec<TextureView> = Vec::new();
-        for pic in &Pic::OWN[..15 + if self.gsr2 { 3 } else { 0 } + usize::from(self.metalfx)] {
+        for pic in Pic::OWN.iter().filter(|pic| pic.is_needed(self.gsr2, self.metalfx)) {
             let taken = if pic.is_drawn() { None } else { kept.next() };
             own.push(taken.unwrap_or_else(|| match pic {
                 Steady if !self.gsr2 => own[Resolved as usize].clone(),

@@ -20,13 +20,13 @@ pub struct Status {
     /// Whether time runs, and how many hours pass in a minute.
     pub running: bool,
     pub rate: f64,
-    /// Place in `weather_names`; and whether it changes by itself.
+    /// Place in `Weather::ALL`; and whether it changes by itself.
     pub weather: usize,
     pub changeable: bool,
     /// It rains here in the valley, but where the camera is it snows.
     pub freezing: bool,
     pub mode: String,
-    /// Country and shot, and the country's place in `biome_names`.
+    /// Country and shot, and the country's place in `BIOMES`.
     pub place: String,
     pub biome: usize,
     pub x: f64,

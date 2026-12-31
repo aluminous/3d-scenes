@@ -14,12 +14,12 @@ pub struct Easel {
 impl Easel {
     pub const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
-    /// None if there is nothing to draw with.
-    pub fn new() -> Option<Self> {
+    /// Stops the program if there is nothing to draw with. `shared/headless/README.md` says how to draw without a graphics card.
+    pub fn new() -> Self {
         let limits = |_, _| Limits { max_texture_dimension_2d: 4096, ..Limits::downlevel_defaults() };
-        let card = headless::try_open(Features::empty(), Features::empty(), limits).ok()?;
+        let card = headless::open(Features::empty(), Features::empty(), limits);
         let page = headless::canvas(&card.device, [1, 1], Self::FORMAT);
-        Some(Easel { device: card.device, queue: card.queue, name: card.name, page })
+        Easel { device: card.device, queue: card.queue, name: card.name, page }
     }
     /// Puts up a new page.
     pub fn page(&mut self, size: [u32; 2]) -> TextureView {
