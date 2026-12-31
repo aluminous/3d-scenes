@@ -1,8 +1,8 @@
 //! Makes the calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check hands`,
-//! `check sharp`, `check days`, `check gusts`, `check places` and `check slides` do a part of it each, and `check days 0 3` only
-//! every third place, from place 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on
+//! `check light`, `check sharp`, `check days`, `check gusts`, `check places` and `check slides` do a part of it each, and
+//! `check days 0 3` only every third place, from place 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on
 //! over 4 lands, of the land with the number 5. `check zoom 5 3` waits for the land with the number 5 and comes down to place 3.
 
 use controls::Moves;
@@ -10,6 +10,7 @@ use native::{canvas, FORMAT};
 use rolling_dunes::make::{Origin, Sand};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::wallpaper::{Input, Wallpaper};
+use rolling_dunes::wind::{Bench, Wind, Works};
 use rolling_dunes::{Effort, Gpu, Now, Scene};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -123,6 +124,56 @@ fn slides() {
     assert!(dust[0] > 0.2 && dust[1] > 0.2, "the dust ends in the middle of the sky");
 }
 
+/// Between walls the wind and the slides leave even sand. The slope that lets it slide is taken between four points, and points
+/// that are high and low by turns have none there: rows of them once stood 4 m high beside walls.
+fn between_walls() {
+    const N: usize = 256;
+    let (gpu, _) = native::open();
+    let works = Works::new(&gpu);
+    // aslant to the grid, as the land goes round
+    let rock: Vec<f32> = (0..N * N).map(|i| if (i % N + 2 * (i / N)) % 128 < 40 { 40. } else { 0. }).collect();
+    let wave = |v: usize, many: f32| (v as f32 / N as f32 * many * std::f32::consts::TAU).sin();
+    let sand = |i: usize| if rock[i] > 0. { 0. } else { 8. + 3. * wave(i % N, 5.) * wave(i / N, 7.) };
+    let sand: Vec<f32> = (0..N * N).map(sand).collect();
+    let mut bench = Bench::new(&gpu, &works, [N as u32; 2], 2., true, false);
+    bench.lay(&gpu, 0, &sand, &rock, &[1.; N * N], &[]);
+    let wind = |i: usize| {
+        let to = 20. + 20. * (i as f32 * 0.7).sin();
+        Wind { to, strength: 1.25, dt: 1.6, reach: 2., creep: 0.6, fade: 1. }
+    };
+    bench.calm(&gpu, &works, &wind(0), 12);
+    bench.blow(&gpu, &works, &(0..160).map(wind).collect::<Vec<_>>());
+    let number = |b: &[u8]| f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+    let look = |bench: &Bench| -> Vec<[f32; 2]> {
+        native::read(&gpu, bench.land()).chunks_exact(8).map(|b| [number(b), number(&b[4..])]).collect()
+    };
+    let all = |land: &[[f32; 2]]| land.iter().map(|l| f64::from(l[0])).sum::<f64>();
+    let before = all(&look(&bench));
+    bench.slide(&gpu, &works, &wind(0), 30);
+    let land = look(&bench);
+    let at = |x: usize, y: usize| land[y % N * N + x % N];
+    // how far a point stands above the four beside it, for every second one the other way round, in the mean of 4 x 4
+    let row = |x: usize, y: usize| {
+        let high = |x: usize, y: usize| at(x, y)[0] + at(x, y)[1];
+        let one = |x: usize, y: usize| {
+            let beside = high(x + 1, y) + high(x + N - 1, y) + high(x, y + 1) + high(x, y + N - 1);
+            (high(x, y) - 0.25 * beside) * if (x + y).is_multiple_of(2) { 0.5 } else { -0.5 }
+        };
+        let open = (0..36).all(|k| at(x + N - 1 + k % 6, y + N - 1 + k / 6)[0] > 0.05);
+        open.then(|| (0..16).map(|k| one(x + k % 4, y + k / 4)).sum::<f32>().abs() / 16.)
+    };
+    let rows: Vec<f32> = (0..N * N).filter_map(|i| row(i % N, i / N)).collect();
+    let most = rows.iter().fold(0f32, |a, b| a.max(*b));
+    let more = all(&land) / before - 1.;
+    println!(
+        "between walls: rows of single points up to {most:.3} m high, {:.4} % more sand after sliding",
+        100. * more
+    );
+    assert!(rows.len() > N * N / 4, "hardly any sand between the walls");
+    assert!(most < 0.05, "rows of points that are high and low by turns");
+    assert!(more.abs() < 1e-4, "sand came from nowhere, or went there");
+}
+
 /// The sand that runs over the ground: at any moment about as much as `running.wgsl` counts on, but not in the same places.
 fn streamers() {
     const MEAN: f32 = 0.0975;
@@ -181,6 +232,35 @@ fn quick_hands(device: &Device, queue: &Queue, plain: Input) {
         assert!(moved > 2. && back < 1.5, "{name}");
         let none = apart(&first, &look(Moves { on: 0, ..moves }));
         assert!(none < 1.5, "{name} on a home screen");
+    }
+}
+
+/// Whoever comes back to a place in the morning sees the sun come up, as they saw it set. But who has turned away by hand is not
+/// turned round.
+fn best_light(device: &Device, queue: &Queue, plain: Input) {
+    for place in [1, 2, 4, 5] {
+        let settings = [place as f32, 0., 0.25, 0.];
+        let plain = Input { settings: &settings, ..plain };
+        let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 0, &plain);
+        let t = picture(device, w.resize(64, 138, 1., 0));
+        // how many points of the picture are as bright as the sun
+        let mut sun = |hour: f32, back: bool, moves: Moves| {
+            for dt in [if back { 0. } else { 0.1 }, 0.1] {
+                w.frame(&t.create_view(&Default::default()), &Input { hour, dt, moves, ..plain });
+            }
+            headless::bytes(device, queue, &t, 0).chunks(4).filter(|p| p[0].min(p[1]) > 235).count()
+        };
+        let still = Moves::default();
+        let [evening, morning, day] = [17., 7., 12.].map(|hour| sun(hour, true, still));
+        sun(7., true, still);
+        let away = sun(7., false, Moves { on: 1, look: [4., 0.], ..still });
+        let later = sun(7.1, true, still);
+        println!(
+            "{}: the sun has {evening} points in the evening, {morning} in the morning and {day} at noon; {away} once \
+             somebody has turned away, and {later} when they come back",
+            PLACES[place].name
+        );
+        assert!(evening > 20 && morning > 20 && day == 0 && away == 0 && later == 0);
     }
 }
 
@@ -313,8 +393,13 @@ fn upscaled() {
 
 /// How many milliseconds this thread has worked by now. While it waits for a software driver that does not count.
 fn worked() -> f32 {
-    let all = std::fs::read_to_string("/proc/thread-self/schedstat").expect("only Linux tells that");
-    all.split(' ').next().and_then(|n| n.parse::<f64>().ok()).expect("a number") as f32 / 1e6
+    extern "C" {
+        fn clock_gettime(clock: i32, time: *mut [i64; 2]) -> i32;
+    }
+    let own = if cfg!(target_os = "macos") { 16 } else { 3 };
+    let mut time = [0; 2];
+    assert_eq!(unsafe { clock_gettime(own, &mut time) }, 0, "there is no such clock");
+    (time[0] as f64 * 1e3 + time[1] as f64 / 1e6) as f32
 }
 
 /// While somebody waits for a new land they see it from above, and then come down to the place. That has to look like one
@@ -397,7 +482,8 @@ fn flights(seed: u32, lands: usize) {
         }
         let from = scene.as_it_is().noon - (16.6 - 12.) / 6. * 100.;
         let off = ((from - track.at(track.heart).to + 540.).rem_euclid(360.) - 180.).abs();
-        println!("  {:?} at {:.0?}, the sun {off:.0} degrees to one side", track.kind.expect("a kind"), scene.at());
+        let (kind, long) = (track.kind.expect("a kind"), track.long());
+        println!("  {kind:?} at {:.0?} for {long:.0} s, the sun {off:.0} degrees to one side", scene.at());
         kinds.push(track.kind);
         lights.push(off);
         // two flights over each land
@@ -411,7 +497,10 @@ fn flights(seed: u32, lands: usize) {
                 assert!(start.elapsed().as_secs() < 1200, "the next land is never ready");
             }
             let pictures = times.len() - before_all;
-            println!("  the next land after {:.0} s, beside {pictures} pictures", start.elapsed().as_secs_f32());
+            println!(
+                "  the next land beside {pictures} pictures: {:.0} s if there are 30 a second",
+                pictures as f32 / 30.
+            );
         }
         scene.flying(Some(track.long()));
         while scene.flying(None).expect("nobody flies").1 > 0. {
@@ -538,6 +627,7 @@ fn main() {
     let places: Vec<usize> = (number(2).unwrap_or(0)..PLACES.len()).step_by(number(3).unwrap_or(1).max(1)).collect();
     if matches!(half.as_deref(), None | Some("slides")) {
         slides();
+        between_walls();
         streamers();
     }
     if matches!(half.as_deref(), None | Some("gusts")) {
@@ -582,7 +672,8 @@ fn main() {
         ("back again", Input { dt: 0., ..plain }),
         ("another place", Input { settings: &[4., 1., 1., 1.], ..plain }),
         ("sand up close", Input { settings: &[7., 0.5, 0.2, 0.], ..plain }),
-        ("another each time", Input { settings: &[10., 0., 0., 0.], dt: 0., ..plain }),
+        ("from the rocks", Input { settings: &[10., 0.5, 0.25, 0.], ..plain }),
+        ("another each time", Input { settings: &[11., 0., 0., 0.], dt: 0., ..plain }),
         ("another land", Input { settings: &[3., 0.5, 0.25, 0., 0., 1.], ..plain }),
         ("the day after", Input { settings: &[3., 0.5, 0.25, 0., 0., 1.], day: 20_001, dt: 0., ..plain }),
         ("the first land again", Input { settings: &[3., 0.5, 0.25, 0., 0., 0.], ..plain }),
@@ -625,7 +716,7 @@ fn main() {
         ("a finger at night", Input { hour: 1., moves: Moves { look: [0.5, 0.], ..one }, ..plain }),
         ("two taps", Input { moves: Moves { tap: [0.5, 0.8, 2.], ..hand }, ..plain }),
     ];
-    let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 7, &odd[8].1);
+    let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 7, &odd[9].1);
     if matches!(half.as_deref(), None | Some("days")) {
         days(&device, &queue, &mut w, plain, &places);
         assert_eq!(0, wrong.load(Ordering::Relaxed));
@@ -636,6 +727,9 @@ fn main() {
     if matches!(half.as_deref(), None | Some("hands")) {
         quick_hands(&device, &queue, plain);
     }
+    if matches!(half.as_deref(), None | Some("light")) {
+        best_light(&device, &queue, plain);
+    }
     if matches!(half.as_deref(), None | Some("places")) {
         chosen_places(&device, &queue, plain, number(2));
     }
@@ -643,7 +737,7 @@ fn main() {
         as_sharp_as_told(&device, &queue, plain);
     }
     assert_eq!(0, wrong.load(Ordering::Relaxed));
-    if matches!(half.as_deref(), Some("hands" | "sharp" | "places")) {
+    if matches!(half.as_deref(), Some("hands" | "light" | "sharp" | "places")) {
         return;
     }
     upscaled();
@@ -657,7 +751,7 @@ fn main() {
         }
         let mut size = w.resize(wide, high, density, quality);
         let mut t = picture(&device, size);
-        for (i, (name, input)) in odd.iter().enumerate().skip(if n > 1 { 5 } else { 0 }) {
+        for (i, (name, input)) in odd.iter().enumerate().skip(if n > 1 { 6 } else { 0 }) {
             let before = wrong.load(Ordering::Relaxed);
             if i % 4 == 3 {
                 // more or fewer pixels, between any two frames

@@ -8,7 +8,8 @@
 //!     fine=0.35  upscale=1.5  steps=10  drift=0  frames=0  blow=0
 //!
 //! and at=X/Y  to  up  pitch  view  noon  slides to stand elsewhere (`places.rs`), or go=X/Y/UP/TO/PITCH to walk there from the
-//! viewpoint, as a visitor of the page can (`camera.rs`), or film=SECONDS for where a film is by then (`film.rs`).
+//! viewpoint, as a visitor of the page can (`camera.rs`), or film=SECONDS for where a film is by then (`film.rs`). look=1: from
+//! where the place looks best at that hour (`day.rs`).
 //!
 //! `time`: seconds that pass before the picture is taken, in so many `steps`. `frames`: how many to time after that.
 //! `drift`: by how much `aside` grows during that. `blow`: so many seconds of wind before all that, without pictures.
@@ -31,17 +32,12 @@ use rolling_dunes::lens::Stand;
 use rolling_dunes::make;
 use rolling_dunes::pack;
 use rolling_dunes::places::{Which, PLACES};
-use rolling_dunes::sites::{self, Site};
+use rolling_dunes::sites::{self, Site, What};
 use rolling_dunes::track::Kind;
 use rolling_dunes::work::{now, Work};
 use rolling_dunes::{Effort, Gpu, Now, Scene};
 use std::collections::HashMap;
 use std::time::Instant;
-
-const KINDS: [Kind; 9] = {
-    use Kind::*;
-    [Far, Down, Up, Ripples, Crest, Over, Rocks, Round, High]
-};
 
 struct Shot<'a>(HashMap<&'a str, &'a str>);
 
@@ -80,10 +76,14 @@ fn main() {
 }
 
 /// A land to fly over, and the best site there: that of the scene, or one with finer squares that `blow` has made.
-fn land_for(stop: Option<&str>, rocky: bool) -> (Land, Site) {
+fn land_for(stop: Option<&str>, what: What) -> (Land, Site) {
     let work = &mut Work::default();
-    let (land, pan) = match stop {
-        None => (rolling_dunes::load(if rocky { Which::Pan } else { Which::Crest }), rocky),
+    let land = match stop {
+        None => rolling_dunes::load(match what {
+            What::Crest => Which::Crest,
+            What::Stones => Which::Pan,
+            What::Ridge => Which::Rocks,
+        }),
         Some(stop) => {
             let pan = stop.rsplit('/').next().is_some_and(|n| n.starts_with('p'));
             let mut land = rolling_dunes::load(if pan { Which::Pan } else { Which::Crest });
@@ -93,17 +93,15 @@ fn land_for(stop: Option<&str>, rocky: bool) -> (Land, Site) {
                 land.levels[0] = land::read(&all).into();
             }
             land.levels.extend(files.map(|f| land::read(&f).into()));
-            (Land::new(land.levels, land.outcrops, land.wind), pan)
+            Land::new(land.levels, land.outcrops, land.wind)
         }
     };
-    let kind = if pan { make::Kind::Pan } else { make::Kind::Erg };
-    let wind = land.wind[1].atan2(land.wind[0]).to_degrees();
-    let all = now(sites::find(kind, &land.levels[0], wind, &land.outcrops, work));
+    let all = now(sites::find(what, &land, work));
     let fine = land.levels.last().expect("a square");
     let far =
         |s: &Site| [0, 1].map(|k| s.at[k] - fine.corner[k] - fine.side() / 2.).iter().fold(0f32, |a, b| a.hypot(*b));
     let site = *all.iter().min_by(|a, b| far(a).total_cmp(&far(b))).expect("a site");
-    let site = if pan { site } else { sites::finer(site, &land) };
+    let site = sites::finer(site, &land);
     (land, site)
 }
 
@@ -145,29 +143,40 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         scene.work(9.);
         println!("land {seed}: {:.0} s until {}", start.elapsed().as_secs_f32(), PLACES[i].name);
     }
+    if seed > 0 {
+        let p = scene.as_it_is().as_known();
+        let [turned, noon] = [p.to - PLACES[i].to, p.noon - PLACES[i].noon];
+        println!("{}: at {:.0?}, turned by {turned:.0}, and the sun by {noon:.0}", p.name, p.at);
+    }
     if ["at", "to", "up", "pitch", "view", "noon", "slides"].iter().any(|k| shot.0.contains_key(k)) {
         let mut p = *scene.as_it_is();
         p.at = shot.pair("at", '/').unwrap_or(p.at);
         p.to = shot.number("to", p.to);
         p.up = shot.number("up", p.up);
+        p.on_rock = shot.number("rock", f32::from(u8::from(p.on_rock))) > 0.;
         p.grains &= !shot.0.contains_key("up");
         p.pitch = shot.number("pitch", p.pitch);
         p.view = shot.number("view", p.view);
         p.noon = shot.number("noon", p.noon);
         p.slides = p.slides.map(|(edge, down, every)| (edge, down, shot.number("slides", every)));
         match shot.0.get("stop").filter(|_| !shot.0.contains_key("flight")) {
-            Some(stop) => scene.try_land(i, p, land_for(Some(stop), false).0),
+            Some(stop) => scene.try_land(i, p, land_for(Some(stop), What::Crest).0),
             None => scene.try_out(i, p),
         }
+    }
+    if shot.0.contains_key("look") {
+        scene.look(shot.number("hour", 17.));
+        let p = scene.as_it_is();
+        println!("{}: from {:.0}/{:.0} to {:.0}", p.name, p.at[0], p.at[1], p.to);
     }
     let alone = shot.0.get("flight").map(|v| {
         // which kind, chance, and where the light comes from
         let mut v = v.split('/');
         let kind = v.next().expect("a kind");
-        let kind = KINDS.iter().find(|k| format!("{k:?}").to_lowercase() == kind).expect("such a kind");
+        let kind = Kind::ALL.iter().find(|k| format!("{k:?}").to_lowercase() == kind).expect("such a kind");
         let mut number = || v.next().map_or(0, |v| v.parse::<u32>().expect("a number"));
-        let rocky = matches!(kind, Kind::Rocks | Kind::Round | Kind::High);
-        let (land, site) = land_for(shot.0.get("stop").copied(), rocky);
+        let what = [What::Crest, What::Ridge, What::Stones].into_iter().find(|w| kind.suits(*w));
+        let (land, site) = land_for(shot.0.get("stop").copied(), what.expect("some site"));
         println!("{site:.0?}");
         let (chance, light) = (number(), number() as usize);
         assert!(scene.try_flight(land, site, *kind, chance, light, shot.number("hour", 16.4)), "no such way");
@@ -188,7 +197,8 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
                 let size = shot.size().map(|n| n as f32);
                 let mut film = Film::default();
                 film.start(Ride::Here, false);
-                let mut go = |dt| film.go_on(i, scene.as_it_is(), scene.land(), size, dt);
+                let hour = shot.number("hour", 17.);
+                let mut go = |dt| film.go_on(i, scene.as_it_is(), scene.land(), hour, size, dt);
                 let mut left: f32 = t.parse().expect("a number");
                 let mut last = go(0.);
                 while left > 0. {
@@ -241,10 +251,10 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     }
     let all = start.elapsed().as_secs_f32();
     let frames = shot.number("frames", 0.) as u32;
-    let [triangles, steps] = scene.rocks();
-    let squares = scene.squares();
+    let ([triangles, steps], dark, [room, used]) = scene.rocks();
+    let ([open, near, bare], runs) = scene.squares();
     let mut told = format!(
-        "{all:.2} s, {entered:.2} of them to get there, {squares} squares of ground, {triangles} triangles of rock in {steps} steps"
+        "{all:.2} s, {entered:.2} of them to get there, {open} squares of open sand, {near} near rock and {bare} with bare ground in {runs} steps, {triangles} triangles of rock in {steps} steps, {dark:?} for their shadows, {used} of {room} there"
     );
     if frames > 0 {
         now.dt = 1. / 60.;
@@ -339,7 +349,7 @@ fn passes(gpu: &Gpu, least: &mut Vec<(&'static str, f64)>) -> String {
         }
     }
     let mut told = String::new();
-    let counts = timer.counts(&gpu.device).into_iter().zip(["rock", "ground", "sky"]);
+    let counts = timer.counts(&gpu.device).into_iter().zip(["ground before them", "rock", "ground", "sky"]);
     for (c, name) in counts.filter(|(c, _)| c[1] > 0) {
         told += &format!("; {name}: {:.0} thousand points, {:.2} million pixels", c[0] as f64 / 1e3, c[1] as f64 / 1e6);
     }

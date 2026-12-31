@@ -1,7 +1,8 @@
 //! The scene as a live wallpaper: the calls that `wallpaper-app/INTERFACE.md` asks for.
 
 use crate::camera::Camera;
-use crate::film::{Film, Ride, Shot};
+use crate::day::Round;
+use crate::film::{self, Film, Ride, Shot};
 use crate::gpu::Gpu;
 use crate::make::{Origin, Sand};
 use crate::places::PLACES;
@@ -42,6 +43,8 @@ pub struct Wallpaper {
     resolution: Resolution,
     /// The choice of the place that was last obeyed.
     place: usize,
+    /// Knows which one is next, if there is to be another one each time.
+    round: Round,
     /// What is followed a little behind: page, tilt, wind, dust.
     page: f32,
     tilt: [f32; 2],
@@ -138,6 +141,7 @@ impl Wallpaper {
             scene,
             resolution: Resolution::new(1., first.gsr2 || first.metalfx),
             place,
+            round: Round::new(first.day),
             page: 0.5,
             tilt: [0.; 2],
             wind: share(1, 0.5),
@@ -197,7 +201,7 @@ impl Wallpaper {
     }
 
     /// Lets the film run, if one does.
-    fn run(&mut self, dt: f32) {
+    fn run(&mut self, hour: f32, dt: f32) {
         if self.film.ride == Ride::Not {
             return;
         }
@@ -208,7 +212,7 @@ impl Wallpaper {
         }
         let (land, size) = (self.scene.land(), self.scene.size().map(|n| n as f32));
         let (place, p) = (self.scene.place(), self.scene.as_it_is());
-        let mut shot = self.film.go_on(place, p, land, size, dt);
+        let mut shot = self.film.go_on(place, p, land, hour, size, dt);
         if let Shot::To(to) | Shot::At { stand: to, .. } = &mut shot {
             to.to -= (self.page * 2. - 1.) * p.page[1];
         }
@@ -221,12 +225,13 @@ impl Wallpaper {
         let dt = within(input.dt, 0., 0.1);
         self.scene.passed(std::mem::replace(&mut self.drawn, Instant::now()).elapsed().as_secs_f32());
         let place = setting(input.settings, 0, 0.).max(0.) as usize;
+        let hour = if input.hour.is_finite() { input.hour.rem_euclid(24.) } else { 17. };
         let mut comes = false;
         if place != self.place || back && place == ANOTHER_EACH_TIME {
             self.place = place;
-            let next = (self.scene.place() + 1) % PLACES.len();
+            let next = if place < PLACES.len() { place } else { self.round.next(self.scene.place(), hour) };
             // who chooses the place they are at gets back to where it is seen from
-            comes = self.scene.visit(if place < PLACES.len() { place } else { next }) || self.scene.making().is_none();
+            comes = self.scene.visit(next) || self.scene.making().is_none();
         }
         let asked = [5, 6].map(|k| setting(input.settings, k, 0.));
         let chosen = std::mem::replace(&mut self.asked, asked) != asked;
@@ -247,10 +252,18 @@ impl Wallpaper {
                 self.camera = self.camera.take().filter(|c| !c.led());
             }
         }
+        // who comes to see it gets the view with the best light, unless they have gone elsewhere by themselves. Wide shots of a
+        // film find that on their own
+        let free =
+            self.camera.as_ref().is_none_or(Camera::led) && !(ride != Ride::Not && film::flown(self.scene.place()));
+        if (comes || back) && free && self.scene.look(hour) {
+            self.camera = None;
+            self.film.start(ride, false);
+        }
         // while everything stands still one can look and walk around
         let time = if input.moves.pause > 0 && !back { PAUSE } else { dt };
         self.obey(&input.moves, dt);
-        self.run(time);
+        self.run(hour, time);
         let share = |rate: f32| if back { 1. } else { 1. - (-dt * rate).exp() };
         let follow = |is: &mut f32, to: f32, rate: f32| *is += (to - *is) * share(rate);
         follow(&mut self.page, within(input.page, 0., 1.), 10.);
@@ -261,7 +274,7 @@ impl Wallpaper {
         follow(&mut self.dust, setting(input.settings, 2, 0.25).clamp(0., 1.), 0.8);
         let now = Now {
             dt: time,
-            hour: if input.hour.is_finite() { input.hour.rem_euclid(24.) } else { 17. },
+            hour,
             wind: self.wind,
             dust: self.dust,
             photo: if setting(input.settings, 3, 0.) < 0.5 { 1. } else { 0. },

@@ -13,7 +13,7 @@ pub struct Haze {
 
 impl Haze {
     /// `common`: what all shaders know.
-    pub fn new(gpu: &Gpu, common: &str, sky: &Sky, frame: &Buffer, samplers: &[Sampler; 2]) -> Self {
+    pub fn new(gpu: &Gpu, common: &str, sky: &Sky, frame: &Buffer, samplers: &[Sampler; 3]) -> Self {
         use Kind::{Canvas, Layers, Sampler, Texture, Uniform};
         // the first of what `common.wgsl` reads
         let kinds = [Uniform, Uniform, Sampler, Sampler, Layers, Texture];

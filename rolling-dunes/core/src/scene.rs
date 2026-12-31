@@ -1,11 +1,12 @@
 //! The scene: loads the land of a place, and draws a frame.
 
+use crate::ahead::{Gaze, Way};
 use crate::camera::Camera;
 use crate::charts::{shrink, Atlas, Chart, Filling, Pictures};
 use crate::crests::Crests;
 use crate::flights::{self, Flights, Next, Plan};
 use crate::gpu::*;
-use crate::ground::{self, Ground, View};
+use crate::ground::{self, runs, Chosen, Ground, Needs, View};
 use crate::haze::Haze;
 use crate::hops::Hops;
 use crate::land::{self, Land, LEVELS};
@@ -13,20 +14,22 @@ use crate::lens::{fit, mix, Lens, Stand, V3};
 use crate::make::{Origin, Recipe};
 use crate::map::Map;
 use crate::marks::{self, Marks};
-use crate::outcrops::{self, Outcrops};
+use crate::outcrops::{self, Outcrops, Sight};
 use crate::places::{Place, Which, PLACES};
 use crate::plume::Plume;
+use crate::relief::Relief;
 use crate::shadows::Shadows;
 use crate::sites::Site;
 use crate::sky::{self, Lamps, Sky};
 use crate::slides::Slides;
 use crate::streamers::Streamers;
 use crate::terrain::{self, Rush, Terrain};
-use crate::track::{Kind as Sort, Track};
+use crate::track::{Kind as Sort, Track, LIGHTS};
 use crate::upscale::{Small, Upscale};
-use crate::work::{now, Work};
-use crate::{air, moon, pack, tile};
+use crate::work::{now, together, Work};
+use crate::{air, day, moon, pack, tile};
 use controls::Moves;
+use std::rc::Rc;
 use std::sync::Arc;
 use wgpu::*;
 
@@ -149,6 +152,8 @@ struct Flying {
     enough: bool,
     /// What comes after that. Nothing: it is the only one.
     flights: Option<Flights>,
+    /// How long all flights over this land took before this one, in seconds.
+    since: f32,
     /// How fast it goes, against how it is usually, and how fast it should.
     haste: f32,
     wanted_haste: f32,
@@ -156,7 +161,18 @@ struct Flying {
 
 impl Flying {
     fn new(plan: Plan, flights: Option<Flights>) -> Box<Self> {
-        Self { plan, time: 0., enough: false, flights, haste: 1., wanted_haste: 1. }.into()
+        Self { plan, time: 0., enough: false, flights, since: 0., haste: 1., wanted_haste: 1. }.into()
+    }
+
+    /// What somebody will see by this second of all flights over this land, as far as that is known. `at`: the middle of the
+    /// place; `size`: of the picture.
+    fn gaze(&self, time: f32, at: [f32; 2], size: [f32; 2]) -> Option<Gaze> {
+        let (time, long) = (time - self.since, self.plan.track.long());
+        if time < long {
+            return Some(self.plan.gaze(time, at, size));
+        }
+        let next = self.flights.as_ref()?.after(long - self.time)?;
+        (time < long + next.track.long()).then(|| next.gaze(time - long, at, size))
     }
 
     /// Whether it is time to let it go dark.
@@ -209,19 +225,19 @@ pub struct Scene {
     one: BindGroupLayout,
     two: BindGroupLayout,
     four: BindGroupLayout,
-    samplers: [Sampler; 2],
+    samplers: [Sampler; 3],
     /// The ripples, noise, single grains, and the face of the moon.
     patterns: [TextureView; 4],
-    /// The ground, the sky and rock, with several samples a pixel and with one. Each is made when it is needed.
+    /// The ground, by what it `Needs`, the sky and rock, with several samples a pixel and with one. Each is made when it is needed.
     modules: [ShaderModule; 4],
-    land: [Option<[RenderPipeline; 3]>; 2],
+    land: [Option<[RenderPipeline; 6]>; 2],
     up: Option<Upscale>,
     outcrops: Outcrops,
     /// The triangles of a square of ground, how many corners they have, and where the squares lie.
     corners: Buffer,
     corner_count: u32,
     squares: Buffer,
-    chosen: Vec<[f32; 4]>,
+    chosen: Vec<Chosen>,
     /// The smoke, and what takes the dots out of it.
     smoke: [RenderPipeline; 2],
     plume: Plume,
@@ -349,6 +365,7 @@ fn hollows(land: &Land) -> [f32; 2] {
 /// The squares of the land that was there from the beginning, from the widest on.
 pub(crate) fn files(which: Which) -> &'static [&'static [u8]] {
     const ERG: &[u8] = include_bytes!("../data/erg.bin");
+    const PAN: &[u8] = include_bytes!("../data/pan.bin");
     match which {
         Which::Crest => &[
             ERG,
@@ -357,7 +374,8 @@ pub(crate) fn files(which: Which) -> &'static [&'static [u8]] {
             include_bytes!("../data/erg-feet.bin"),
         ],
         Which::Star => &[ERG, include_bytes!("../data/erg-star.bin"), include_bytes!("../data/erg-star-fine.bin")],
-        Which::Pan => &[include_bytes!("../data/pan.bin"), include_bytes!("../data/pan-near.bin")],
+        Which::Pan => &[PAN, include_bytes!("../data/pan-near.bin")],
+        Which::Rocks => &[PAN, include_bytes!("../data/pan-rocks.bin")],
     }
 }
 
@@ -369,7 +387,7 @@ pub fn load(which: Which) -> Land {
 }
 
 /// What every land needs for its pictures.
-type Shared<'a> = (&'a BindGroupLayout, &'a Sky, &'a Buffer, &'a [Sampler; 2], &'a [TextureView; 4]);
+type Shared<'a> = (&'a BindGroupLayout, &'a Sky, &'a Buffer, &'a [Sampler; 3], &'a [TextureView; 4]);
 
 impl Scene {
     pub fn new(gpu: Gpu, format: TextureFormat, effort: Effort, size: [u32; 2], place: usize) -> Self {
@@ -383,23 +401,27 @@ impl Scene {
             both,
             &[
                 Uniform, Uniform, sampler, sampler, Layers, Texture, Layers, Layers, Layers, Layers, Texture, Texture,
-                Exact, Texture, Texture, Texture,
+                Exact, Texture, Texture, Texture, sampler,
             ],
         );
         let one = gpu.layout("one", ShaderStages::FRAGMENT, &[Texture]);
         let two = gpu.layout("two", ShaderStages::FRAGMENT, &[Texture; 2]);
         let four = gpu.layout("four", ShaderStages::FRAGMENT, &[Texture; 4]);
-        let samplers = [AddressMode::ClampToEdge, AddressMode::Repeat].map(|mode| {
-            gpu.device.create_sampler(&SamplerDescriptor {
-                address_mode_u: mode,
-                address_mode_v: mode,
-                mag_filter: FilterMode::Linear,
-                min_filter: FilterMode::Linear,
-                mipmap_filter: MipmapFilterMode::Linear,
-                anisotropy_clamp: if mode == AddressMode::Repeat { 8 } else { 1 },
-                ..Default::default()
-            })
-        });
+        let linear = SamplerDescriptor {
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            mipmap_filter: MipmapFilterMode::Linear,
+            ..Default::default()
+        };
+        let mode = AddressMode::Repeat;
+        let round = SamplerDescriptor { address_mode_u: mode, address_mode_v: mode, ..linear };
+        // the last one is for `textureGather`: not all graphics cards leave the smaller pictures alone there by themselves
+        let samplers = [
+            linear,
+            SamplerDescriptor { anisotropy_clamp: 8, ..round.clone() },
+            SamplerDescriptor { lod_max_clamp: 0., mipmap_filter: MipmapFilterMode::Nearest, ..round },
+        ]
+        .map(|s| gpu.device.create_sampler(&s));
         let common = metalfx::brighter(format) + COMMON;
         let haze = Haze::new(&gpu, &common, &sky, &frame, &samplers);
         let module = |name: &str, text: &str| gpu.module(name, &format!("{common}{text}"));
@@ -473,7 +495,8 @@ impl Scene {
         let finish = Look { label: "last", module: &last, layouts: &[&layout, &four], target: format, ..plain };
         let hops = Hops::new(&gpu, &common, &layout, finish);
         let last = gpu.pipeline(&finish);
-        let patterns = [ripples(&gpu), noise(&gpu), tile::tile(&gpu), moon::picture(&gpu)];
+        let patterns: [fn(&Gpu) -> TextureView; 4] = [ripples, noise, tile::tile, moon::picture];
+        let patterns = together(patterns, |make| make(&gpu)).try_into().expect("as many");
         let corners = ground::corners();
         let corner_count = corners.len() as u32;
         let corners = gpu.filled("corners", BufferUsages::INDEX, &corners);
@@ -484,8 +507,9 @@ impl Scene {
         let shared = (&layout, &sky, &frame, &samplers, &patterns);
         let mut here = Self::go(&gpu, shared, (Origin::default(), place), p, land);
         here.flight = flight;
-        let mut outcrops = Outcrops::new(&gpu, &rock);
+        let mut outcrops = Outcrops::new(&gpu, &rock, (&patterns[1], &samplers[2]));
         outcrops.enter(&gpu, p.at, &mut here.land);
+        here.eyes = Self::eyes(&here.land, &p).into();
         let terrain = Terrain::new(Origin::default());
         let mut land = [None, None];
         let mut up = None;
@@ -495,7 +519,7 @@ impl Scene {
         let screen = Self::screen(&gpu, [&one, &two, &four], effort, up.as_ref(), size);
         let plume = Plume::new(&gpu, &two, &samplers);
         let streamers = Streamers::new(&gpu, &one, &patterns[1], &samplers[1]);
-        Self {
+        let mut scene = Self {
             gpu,
             effort,
             sky,
@@ -539,7 +563,9 @@ impl Scene {
             hour: PLACES[place].hour,
             eye: [0.; 3],
             lamp: [0.; 3],
-        }
+        };
+        scene.look_ahead();
+        scene
     }
 
     /// Begins to fly, if that is what one does at this place. Returns the place as it is then.
@@ -575,6 +601,7 @@ impl Scene {
             pitch: fit(q.pitch, size) + pitch - fit(p.pitch, size),
         };
         if let Some(flights) = &mut flying.flights {
+            flights.size = size;
             let there = (&here.land, &here.charts[..]);
             flights.go_on(&self.gpu, &self.outcrops.own, (self.passed.unwrap_or(now.dt), now.hour), there, terrain);
         }
@@ -586,6 +613,7 @@ impl Scene {
         let Some(mut flying) = self.here.flight.take() else { return };
         let hour = self.hour;
         let next = flying.flights.as_mut().map(|f| f.next(&self.here.land, hour));
+        flying.since += flying.plan.track.long();
         (flying.time, flying.enough) = (0., false);
         match next {
             None => {}
@@ -601,7 +629,7 @@ impl Scene {
                 let p = plan.place(&site, hour);
                 self.here = Self::arrive(&self.gpu, shared, (old.origin, old.place), p, land, atlas, pictures);
                 self.outcrops.take(&self.gpu, rocks, &mut self.here.land);
-                flying.plan = plan;
+                (flying.plan, flying.since) = (plan, 0.);
             }
         }
         self.here.flight = Some(flying);
@@ -642,6 +670,11 @@ impl Scene {
 
     /// How a flight goes on: which way it is, and how many seconds have passed. `skip`: goes to this second first. For tests.
     pub fn flying(&mut self, skip: Option<f32>) -> Option<(&Track, f32)> {
+        let flying = self.here.flight.as_ref()?;
+        // whoever takes one picture after the other hardly leaps
+        if skip.is_some_and(|to| (to - flying.time).abs() > 0.05) {
+            self.forget();
+        }
         let flying = self.here.flight.as_mut()?;
         flying.time = skip.unwrap_or(flying.time);
         Some((&flying.plan.track, flying.time))
@@ -653,7 +686,7 @@ impl Scene {
         [layout, one, beside, own]: [&BindGroupLayout; 4],
         [ground, behind, upscale, rock]: &[ShaderModule; 4],
         effort: Effort,
-        land: &mut [Option<[RenderPipeline; 3]>; 2],
+        land: &mut [Option<[RenderPipeline; 6]>; 2],
         up: &mut Option<Upscale>,
     ) {
         let small = effort.upscale > 1.;
@@ -683,7 +716,12 @@ impl Scene {
             let sky = Look { label: "sky", module: behind, layouts: &[layout], buffers: &[], depth, ..ground };
             let layouts: &[_] = &[layout, own, beside];
             let rock = Look { label: "rock", module: rock, layouts, buffers: &outcrops::LAYOUT, ..ground };
-            [gpu.pipeline(&ground), gpu.pipeline(&sky), gpu.pipeline(&rock)]
+            let change = Look { vertex: "vs_change", fragment: "fs_change", ..rock };
+            // the first three as `Needs` has them
+            let ground =
+                [[0., 0.], [1., 0.], [1., 1.]].map(|[rocks, bare]| (ground, vec![("ROCKS", rocks), ("BARE", bare)]));
+            let all = ground.into_iter().chain([sky, rock, change].map(|l| (l, vec![])));
+            together(all, |(look, open)| gpu.pipeline_with(&look, &open)).try_into().expect("as many")
         });
     }
 
@@ -776,8 +814,9 @@ impl Scene {
         self.screen.small.as_ref().map_or(self.screen.size, |s| s.size)
     }
 
-    /// How many triangles of rock were drawn last, and in how many steps.
-    pub fn rocks(&self) -> [usize; 2] {
+    /// How many triangles of rock were drawn last, in how many steps, how many of them for their shadows, near to far, and for
+    /// how many there is room and how many there are.
+    pub fn rocks(&self) -> ([usize; 2], [usize; 4], [usize; 2]) {
         self.outcrops.count()
     }
 
@@ -800,6 +839,7 @@ impl Scene {
         if let Some(up) = &mut self.up {
             up.forget();
         }
+        self.outcrops.leap();
     }
 
     /// How many times larger each way the picture is than the land is drawn (`Effort::upscale`).
@@ -848,9 +888,10 @@ impl Scene {
         self.wanted
     }
 
-    /// How many squares of ground were drawn last.
-    pub fn squares(&self) -> usize {
-        self.chosen.len()
+    /// How many squares of ground were drawn last, by what they need, and in how many steps.
+    pub fn squares(&self) -> ([usize; 3], usize) {
+        let of = |n: Needs| self.chosen.iter().filter(|c| c.needs == n).count();
+        ([Needs::Sand, Needs::Rock, Needs::Bare].map(of), runs(&self.chosen).count())
     }
 
     /// Where the middle of everything lies on the land: the viewpoint of the place.
@@ -981,6 +1022,29 @@ impl Scene {
         true
     }
 
+    /// Somebody comes to see the place at this hour, and it is shown from where it looks best then (`day.rs`). Returns whether
+    /// that is somewhere else than before.
+    pub fn look(&mut self, hour: f32) -> bool {
+        let first = self.here.as_it_is.as_known();
+        if first.others.is_empty() {
+            return false;
+        }
+        let (to, _) = day::seen(&first, &self.here.land, hour, self.screen.size.map(|n| n as f32));
+        let is = &mut self.here.as_it_is;
+        if to.at != is.at {
+            let (origin, place, land) = (self.here.origin, self.here.place, self.here.land.bare());
+            self.enter(origin, place, to, land);
+        } else if to.to != is.to {
+            *is = to;
+            self.here.eyes = Self::eyes(&self.here.land, &to).into();
+            self.focus = None;
+            self.forget();
+        } else {
+            return false;
+        }
+        true
+    }
+
     /// Whether it is this land that is here. Flights go over other parts of it.
     fn stands_on(&self, origin: Origin, which: Which) -> bool {
         (self.here.origin, self.here.as_it_is.land) == (origin, which) && self.here.flight.is_none()
@@ -999,7 +1063,22 @@ impl Scene {
         let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
         self.here = Self::go(&self.gpu, shared, (origin, place), p, land);
         self.here.flight = flight;
+        self.settle(&p);
+        self.look_ahead();
+    }
+
+    /// Whoever begins to fly here finds the first rocks on the way broken.
+    fn look_ahead(&mut self) {
+        let Some(flying) = &self.here.flight else { return };
+        let (at, size) = (self.here.as_it_is.at, self.screen.size.map(|n| n as f32));
+        let way = (0..flights::READY).map(|t| flying.plan.gaze(t as f32, at, size));
+        self.outcrops.ahead(&self.gpu, &mut self.here.land, way);
+    }
+
+    /// The rocks come as well.
+    fn settle(&mut self, p: &Place) {
         self.outcrops.enter(&self.gpu, p.at, &mut self.here.land);
+        self.here.eyes = Self::eyes(&self.here.land, p).into();
         self.focus = None;
         self.forget();
     }
@@ -1023,11 +1102,6 @@ impl Scene {
         pictures: Pictures,
     ) -> Here {
         let (_, _, _, samplers, patterns) = shared;
-        // one may stand anywhere on the way from the first page to the last
-        let (s, c) = p.to.to_radians().sin_cos();
-        let first = land.exact(p.at.map(f64::from)) + f64::from(p.up);
-        let eyes = [-1., -0.5, 0., 0.5, 1.]
-            .map(|k: f32| Self::eye(&land, &p, [s * p.page[0] * k, -c * p.page[0] * k], first).map(|v| v as f32));
         let slides = p.slides.map(|(edge, down, _)| Slides::new(gpu, &land, edge, down, &patterns[1], samplers));
         let group = Self::group(gpu, shared, &pictures, slides.as_ref());
         Here {
@@ -1035,7 +1109,7 @@ impl Scene {
             place,
             as_it_is: p,
             ground: Ground::new(atlas.charts.iter().map(|c| c.blocks.clone()).collect(), p.at),
-            eyes: eyes.into(),
+            eyes: Self::eyes(&land, &p).into(),
             crest_pieces: gpu.filled("crests", BufferUsages::VERTEX, &atlas.crests.all),
             crests: atlas.crests,
             charts: atlas.charts,
@@ -1051,13 +1125,19 @@ impl Scene {
         }
     }
 
-    /// Flies over this land near a site once. `light`: from ahead, across or from behind. For tests.
+    /// Flies over this land near a site once. `light`: from ahead, across or from behind, or as it is best. For tests.
     pub fn try_flight(&mut self, land: Land, site: Site, sort: Sort, chance: u32, light: usize, hour: f32) -> bool {
-        let Some(plan) = now(Plan::new(land.bare(), site, sort, light, hour, chance, (160, f32::MAX))) else {
-            return false;
-        };
+        let mut land = land;
+        self.outcrops.enter(&self.gpu, site.flat, &mut land);
+        let relief = Rc::new(now(Relief::new(&land, site.at, &mut Work::default())));
+        let mut fresh = [0.; LIGHTS.len()];
+        fresh.iter_mut().skip(light).take(1).for_each(|f| *f = 9.);
+        let then = (hour, self.screen.size.map(|n| n as f32));
+        let plan = now(Plan::new(land.bare(), relief, site, sort, fresh, then, chance, (160, f32::MAX)));
+        let Some(plan) = plan else { return false };
         self.try_land(flights::PLACE, plan.place(&site, hour), land);
         self.here.flight = Some(Flying::new(plan, None));
+        self.look_ahead();
         true
     }
 
@@ -1065,9 +1145,7 @@ impl Scene {
     pub fn try_land(&mut self, place: usize, p: Place, land: Land) {
         let shared = (&self.layout, &self.sky, &self.frame, &self.samplers, &self.patterns);
         self.here = Self::go(&self.gpu, shared, (Origin::default(), place), p, land);
-        self.outcrops.enter(&self.gpu, p.at, &mut self.here.land);
-        self.focus = None;
-        self.forget();
+        self.settle(&p);
     }
 
     /// What the shaders read.
@@ -1098,15 +1176,23 @@ impl Scene {
                 seen(moon),
                 // or anything, where nothing slides
                 seen(slides.map_or(noise, Slides::look)),
+                BindingResource::Sampler(&samplers[2]),
             ],
         )
     }
 
-    /// The eye of somebody who has gone aside from the viewpoint, where it is `first` high: as high, but not in the sand.
-    fn eye(land: &Land, p: &Place, aside: [f32; 2], first: f64) -> [f64; 3] {
+    /// The eye of somebody who has gone aside from the viewpoint: as high as there, but not in the ground.
+    fn eye(land: &Land, p: &Place, aside: [f32; 2]) -> [f64; 3] {
         let [x, y] = aside.map(f64::from);
         let ground = land.exact_floor([f64::from(p.at[0]) + x, f64::from(p.at[1]) + y]);
-        [x, y, first.max(ground + f64::from(p.up) * 0.7)]
+        [x, y, (p.foot(land) + f64::from(p.up)).max(ground + f64::from(p.up) * 0.7)]
+    }
+
+    /// One may stand anywhere on the way from the first page to the last.
+    fn eyes(land: &Land, p: &Place) -> [V3; 5] {
+        let (s, c) = p.to.to_radians().sin_cos();
+        [-1., -0.5, 0., 0.5, 1.]
+            .map(|k: f32| Self::eye(land, p, [s * p.page[0] * k, -c * p.page[0] * k]).map(|v| v as f32))
     }
 
     /// The picture of soft noise that the gusts are made of.
@@ -1186,8 +1272,7 @@ impl Scene {
                 let to = p.to.to_radians();
                 let gone = [to.sin() * now.aside * p.page[0], -to.cos() * now.aside * p.page[0]];
                 p.up = p.high(size);
-                let eye =
-                    Self::eye(&self.here.land, &p, gone, self.here.land.exact(p.at.map(f64::from)) + f64::from(p.up));
+                let eye = Self::eye(&self.here.land, &p, gone);
                 let to = p.to - now.aside * p.page[1] - now.lean[0];
                 (Lens::new(eye, to, fit(p.pitch, size) + now.lean[1], p.view, size), p.up)
             }
@@ -1259,11 +1344,16 @@ impl Scene {
             here.ground.move_on();
         }
         self.eye = eye;
-        here.ground.choose(&here.land, &view(eye), &mut self.chosen);
+        let sight = Sight { gaze: Gaze { eye, planes: lens.planes() }, high: up_, pixel, lamp, dt: now.dt };
+        let flying = here.flight.as_ref();
+        let at = |time: f32| flying?.gaze(time, p.at, size);
+        let way = flying.map(|f| Way { now: f.since + f.time, at: &at });
+        self.outcrops.choose(&self.gpu, &mut here.land, &sight, way);
+        let rocky = |middle: V3, half: V3| self.outcrops.reach(middle, half);
+        here.ground.choose(&here.land, &view(eye), self.outcrops.clear(), rocky, &mut self.chosen);
         self.chosen.truncate(SQUARES);
-        self.gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&self.chosen));
-
-        self.outcrops.choose(&self.gpu, &mut self.here.land, eye, &lens.planes(), pixel, lamp);
+        let squares: Vec<_> = self.chosen.iter().map(|c| c.square).collect();
+        self.gpu.queue.write_buffer(&self.squares, 0, bytemuck::cast_slice(&squares));
 
         let here = &self.here;
         let land = &here.land;
@@ -1346,21 +1436,27 @@ impl Scene {
         self.outcrops.shade(gpu, &mut encoder);
         let up = self.up.as_ref().zip(screen.small.as_ref());
         let side = &screen.sides[up.map_or(0, |(up, _)| up.side())];
-        if let Some([ground, behind, rock]) = &self.land[usize::from(up.is_some())] {
+        if let Some([open, some, bare, behind, rock, change]) = &self.land[usize::from(up.is_some())] {
             let to = up.map_or(&side.light, |(_, small)| &small.light);
             let mut pass = gpu.draw(&mut encoder, "land", to, screen.many.as_ref(), Some(&screen.depth));
             pass.set_bind_group(0, &here.group, &[]);
             pass.set_bind_group(2, self.outcrops.group(), &[]);
-            // rocks first: they hide much of the ground
+            let ground = |pass: &mut RenderPass, behind: bool| {
+                pass.set_bind_group(1, self.streamers.group(), &[]);
+                pass.set_vertex_buffer(0, self.squares.slice(..));
+                pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);
+                for (like, squares) in runs(&self.chosen).filter(|(c, _)| c.behind == behind) {
+                    pass.set_pipeline([open, some, bare][like.needs as usize]);
+                    pass.draw_indexed(0..self.corner_count, 0, squares);
+                }
+            };
+            // a dune may hide rocks, and what rocks hide is much of the ground
+            gpu.count(&mut pass, 0, |pass| ground(pass, false));
             pass.set_pipeline(rock);
-            gpu.count(&mut pass, 0, |pass| self.outcrops.draw(pass));
-            pass.set_pipeline(ground);
-            pass.set_bind_group(1, self.streamers.group(), &[]);
-            pass.set_vertex_buffer(0, self.squares.slice(..));
-            pass.set_index_buffer(self.corners.slice(..), IndexFormat::Uint16);
-            gpu.count(&mut pass, 1, |pass| pass.draw_indexed(0..self.corner_count, 0, 0..self.chosen.len() as u32));
+            gpu.count(&mut pass, 1, |pass| self.outcrops.draw(pass, change));
+            gpu.count(&mut pass, 2, |pass| ground(pass, true));
             pass.set_pipeline(behind);
-            gpu.count(&mut pass, 2, |pass| pass.draw(0..3, 0..1));
+            gpu.count(&mut pass, 3, |pass| pass.draw(0..3, 0..1));
         }
         if let Some((up, small)) = up {
             up.draw(gpu, &mut encoder, &here.group, small, &side.light);
@@ -1406,7 +1502,9 @@ impl Scene {
             pass.set_pipeline(&self.glare[way]);
             pass.draw(0..3, 0..1);
         }
-        let hop = up_ < 5. && now.wind > 0.05;
+        // none of them gets up to somebody on a rock
+        let sand = here.land.exact([0, 1].map(|k| f64::from(p.at[k]) + exact[k]));
+        let hop = exact[2] - sand < 5. && now.wind > 0.05;
         if hop {
             self.hops.step(gpu, &mut encoder, &here.group);
         }

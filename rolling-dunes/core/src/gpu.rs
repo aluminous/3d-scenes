@@ -25,9 +25,9 @@ pub enum Kind {
     /// Layers of numbers that are read one by one, never blended.
     Exact,
     Sampler,
-    /// Layers of depths, and what compares them with another depth.
+    /// Layers of depths, and what finds the nearest four of them.
     Depths,
-    Compare,
+    Nearest,
     /// Layers that a compute shader writes.
     Canvas,
 }
@@ -58,7 +58,7 @@ impl Kind {
                 view_dimension: D2Array,
                 multisampled: false,
             },
-            Kind::Compare => BindingType::Sampler(SamplerBindingType::Comparison),
+            Kind::Nearest => BindingType::Sampler(SamplerBindingType::NonFiltering),
             Kind::Canvas => BindingType::StorageTexture {
                 access: StorageTextureAccess::WriteOnly,
                 format: LIGHT,
@@ -166,16 +166,33 @@ impl Gpu {
     }
 
     pub fn layout(&self, label: &str, visibility: ShaderStages, kinds: &[Kind]) -> BindGroupLayout {
-        let entries: Vec<_> = (0..)
-            .zip(kinds)
+        self.layout_of(label, visibility, (0..).zip(kinds.iter().copied()))
+    }
+
+    /// With the number that each has in the shader.
+    pub fn layout_of(
+        &self,
+        label: &str,
+        visibility: ShaderStages,
+        kinds: impl Iterator<Item = (u32, Kind)>,
+    ) -> BindGroupLayout {
+        let entries: Vec<_> = kinds
             .map(|(binding, kind)| BindGroupLayoutEntry { binding, visibility, ty: kind.ty(), count: None })
             .collect();
         self.device.create_bind_group_layout(&BindGroupLayoutDescriptor { label: Some(label), entries: &entries })
     }
 
     pub fn bind(&self, label: &str, layout: &BindGroupLayout, resources: &[BindingResource]) -> BindGroup {
-        let entries: Vec<_> =
-            (0..).zip(resources).map(|(binding, r)| BindGroupEntry { binding, resource: r.clone() }).collect();
+        self.bind_of(label, layout, (0..).zip(resources.iter().cloned()))
+    }
+
+    pub fn bind_of<'a>(
+        &self,
+        label: &str,
+        layout: &BindGroupLayout,
+        resources: impl Iterator<Item = (u32, BindingResource<'a>)>,
+    ) -> BindGroup {
+        let entries: Vec<_> = resources.map(|(binding, resource)| BindGroupEntry { binding, resource }).collect();
         self.device.create_bind_group(&BindGroupDescriptor { label: Some(label), layout, entries: &entries })
     }
 
@@ -187,6 +204,11 @@ impl Gpu {
     }
 
     pub fn pipeline(&self, look: &Look) -> RenderPipeline {
+        self.pipeline_with(look, &[])
+    }
+
+    /// `constants`: what the shader leaves open (`override`) for what is seen.
+    pub fn pipeline_with(&self, look: &Look, constants: &[(&str, f64)]) -> RenderPipeline {
         let module = look.module;
         let buffers: Vec<_> = look.buffers.iter().cloned().map(Some).collect();
         self.device.create_render_pipeline(&RenderPipelineDescriptor {
@@ -214,7 +236,7 @@ impl Gpu {
             fragment: Some(FragmentState {
                 module,
                 entry_point: Some(look.fragment),
-                compilation_options: Default::default(),
+                compilation_options: PipelineCompilationOptions { constants, ..Default::default() },
                 targets: &[Some(ColorTargetState {
                     format: look.target,
                     blend: look.blend,
@@ -329,7 +351,7 @@ pub struct Timer {
     counter: Option<Counter>,
 }
 
-/// How many points and pixels were worked out for each part of the land: rock, ground and sky.
+/// How many points and pixels were worked out for each part of the land: ground before all rock, rock, other ground and sky.
 struct Counter {
     set: QuerySet,
     counts: Buffer,
@@ -339,7 +361,7 @@ struct Counter {
 
 impl Timer {
     /// How many things are counted.
-    const PARTS: u32 = 3;
+    const PARTS: u32 = 4;
 
     pub fn new(device: &Device) -> Self {
         let counter = device.features().contains(Features::PIPELINE_STATISTICS_QUERY).then(|| {
@@ -376,7 +398,7 @@ impl Timer {
         }
     }
 
-    /// Waits for the frame, and tells how many points and pixels were worked out for rock, ground and sky. Nothing if the
+    /// Waits for the frame, and tells how many points and pixels were worked out for each part of the land. Nothing if the
     /// graphics card cannot count.
     pub fn counts(&self, device: &Device) -> Vec<[u64; 2]> {
         let Some(c) = &self.counter else { return vec![] };

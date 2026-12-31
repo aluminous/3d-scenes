@@ -6,7 +6,7 @@
 
 use crate::gpu::half;
 use crate::land::Land;
-use crate::rocks::{noise, Raster, Sky, NONE};
+use crate::rocks::{noise, Raster, NONE};
 use crate::work::Work;
 
 /// Rock that stands so much higher than the sand, in meters, is a wall to it; what is lower it can cover.
@@ -22,6 +22,11 @@ pub const MOST: f32 = 2.8;
 pub const DUG: f32 = 0.15;
 /// Points along the side of the picture for the graphics card, at most.
 pub const SIDE: usize = 512;
+/// That picture goes so much farther than a rock, and than a wall, in meters. So far away they hide some of the sky, too.
+pub const BY_ROCK: f32 = 14.;
+pub const BY_WALL: f32 = 24.;
+/// Single blocks may lie nearer to its edge than that: over so many meters they hide less and less.
+const EDGE: f32 = 6.;
 
 /// What a rock does to the sand round it.
 #[derive(Clone)]
@@ -205,6 +210,56 @@ pub async fn pile(tops: &Raster, sand: &Raster, wind: [f32; 2], seed: u32, work:
     more
 }
 
+/// How much of the sky rock hides from sand beside it.
+struct Sky<'a> {
+    tops: &'a Raster,
+    /// Points along so many ways: how many columns and rows farther on, how far away in meters, and how much rock there counts.
+    ways: [Vec<([i32; 2], f32, f32)>; 16],
+}
+
+impl<'a> Sky<'a> {
+    /// What stands `far` away does not count any more, and what stands nearer less and less, so that nobody sees where that ends.
+    fn new(tops: &'a Raster, far: f32) -> Self {
+        let mut fars = vec![1f32];
+        while let Some(last) = fars.last().filter(|v| **v * tops.cell < far) {
+            fars.push(last + (0.15 * last).max(1.));
+        }
+        let ways = std::array::from_fn(|k| {
+            let (s, c) = ((k as f32 + 0.5) / 16. * std::f32::consts::TAU).sin_cos();
+            let to = |v: &f32| {
+                let much = 1. - step(0.25 * far, far, v * tops.cell);
+                ([c * v, s * v].map(|k| k.round() as i32), v * tops.cell, much)
+            };
+            fars.iter().map(to).filter(|p| p.2 > 0.).collect()
+        });
+        Self { tops, ways }
+    }
+
+    /// For the point with that number, `high` above everything: 0 none of it to 1 all.
+    fn hidden(&self, i: usize, high: f32) -> f32 {
+        let [w, h] = self.tops.n.map(|n| n as i32);
+        let (x, y) = (i as i32 % w, i as i32 / w);
+        let mut sum = 0.;
+        for way in &self.ways {
+            // whatever stands behind something else has to be higher to hide more
+            let mut most = 0f32;
+            for ([dx, dy], far, much) in way {
+                let (x, y) = (x + dx, y + dy);
+                if x < 0 || y < 0 || x >= w || y >= h {
+                    break;
+                }
+                let up = self.tops.v[(y * w + x) as usize] - high;
+                if up > 0. {
+                    let steep = up / far;
+                    most = most.max(much * steep * steep / (1. + steep * steep));
+                }
+            }
+            sum += most;
+        }
+        sum / self.ways.len() as f32
+    }
+}
+
 /// Takes the edges off, without looking at what is under the rock.
 async fn even(more: &mut Raster, some: &[usize], wall: &impl Fn(usize) -> bool, work: &mut Work) {
     let w = more.n[0];
@@ -237,38 +292,51 @@ async fn even(more: &mut Raster, some: &[usize], wall: &impl Fn(usize) -> bool, 
 }
 
 impl Drifts {
-    pub(crate) async fn new(more: Raster, tops: &Raster, sand: &Raster, work: &mut Work) -> Self {
+    /// `tops`: how high the rock is, and only this one: for sand between two of them both pictures count.
+    /// `sand`: how high it lies with what has come to the rock. `far`: so far the picture goes beyond it.
+    pub(crate) async fn new(more: Raster, tops: &Raster, sand: &Raster, far: f32, work: &mut Work) -> Self {
         let near = away(tops, |i| tops.v[i] > NONE, work).await;
-        let sky = Sky { tops };
+        let sky = Sky::new(tops, far);
         let [w, h] = more.n;
         let every = w.max(h).div_ceil(SIDE);
         let n = (w.min(h) / every).min(SIDE);
         // the middle of so many
         let mut few = Raster { cell: more.cell * every as f32, n: [n, n], v: vec![0.; n * n], ..more };
+        let mut open = Raster { v: vec![1.; n * n], ..few };
         for (i, few) in few.v.iter_mut().enumerate() {
-            work.step(1).await;
+            if i % 16 == 0 {
+                work.step(1).await;
+            }
             let first = i / n * every * w + i % n * every;
             let all = (0..every * every).map(|k| more.v[first + k / every * w + k % every]);
             *few = all.sum::<f32>() / (every * every) as f32;
+            let (x, y) = (i % n, i / n);
+            let there = (y * every + every / 2) * w + x * every + every / 2;
+            if near[there] * more.cell < far {
+                // two of them take about as long as one step
+                work.step(i as u32 % 2).await;
+                let last = [x, y].map(|k| k.min(n - 1 - k)).into_iter().min().unwrap_or(0);
+                let hides = sky.hidden(there, sand.v[there] - more.v[there] + *few);
+                open.v[i] = 1. - hides * step(0., EDGE, last as f32 * open.cell);
+            }
+        }
+        // where one of the ways goes just past a corner of the rock, there is a step
+        let inner: Vec<usize> =
+            (0..n * n).filter(|i| (1..n - 1).contains(&(i % n)) && (1..n - 1).contains(&(i / n))).collect();
+        for _ in 0..2 {
+            even(&mut open, &inner, &|_| false, work).await;
         }
         let mut map = Vec::with_capacity(n * n);
         for (i, v) in few.v.iter().enumerate() {
-            let (x, y) = (i % n, i / n);
+            if i % 64 == 0 {
+                work.step(1).await;
+            }
             let rise = |k: usize, step: usize| match k {
                 0 => 0.,
                 k if k + 1 == n => 0.,
                 _ => (few.v[i + step] - few.v[i - step]) / (2. * few.cell),
             };
-            let mut open = 1.;
-            let there = (y * every + every / 2) * w + x * every + every / 2;
-            if near[there] < 16. {
-                work.step(1).await;
-                let p = few.point(i);
-                open = sky.seen([p[0], p[1], sand.v[there] + v], [0, 0, 127, 0]);
-            } else if x % 64 == 0 {
-                work.step(1).await;
-            }
-            map.push([*v, rise(x, 1), rise(y, n), open].map(|v| half(v) as u16));
+            map.push([*v, rise(i % n, 1), rise(i / n, n), open.v[i]].map(|v| half(v) as u16));
         }
         Self { cell: few.cell, more, map, n }
     }
@@ -284,7 +352,7 @@ pub async fn sand(like: &Raster, land: &Land, middle: [f32; 2], work: &mut Work)
     let mut sand = like.clone();
     for i in 0..sand.v.len() {
         if i % 64 == 0 {
-            work.step(24).await;
+            work.step(8).await;
         }
         let p = sand.point(i);
         sand.v[i] = land.height(p[0] + middle[0], p[1] + middle[1]);
@@ -295,6 +363,7 @@ pub async fn sand(like: &Raster, land: &Land, middle: [f32; 2], work: &mut Work)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::work::now;
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
 
@@ -335,6 +404,40 @@ mod tests {
             for j in [i - 1, i - N] {
                 let steep = (more.v[i] - more.v[j]).abs() / cell;
                 assert!(!open(j) || steep < STEEP * 1.1, "{steep} at {:?}", more.point(i));
+            }
+        }
+    }
+
+    /// Beside a wall 40 m high, and a block that lies near the edge of the picture: how much of the sky one sees from the sand.
+    #[test]
+    fn rock_hides_the_sky_softly() {
+        const N: usize = 140;
+        let level = Raster { from: [0.; 2], cell: 1.1, n: [N, N], v: vec![0.; N * N] };
+        let mut tops = Raster { v: vec![NONE; N * N], ..level.clone() };
+        for i in 0..N * N {
+            let [x, y] = tops.point(i);
+            if (70. ..80.).contains(&x) && (30. ..124.).contains(&y) {
+                tops.v[i] = 40.;
+            } else if (20. ..24.).contains(&x) && y < 3. {
+                tops.v[i] = 2.;
+            }
+        }
+        let made = now(Drifts::new(level.clone(), &tops, &level, BY_WALL, &mut Work::default()));
+        // numbers of 16 bits between 0 and 1
+        let open = made.map.iter().map(|m| f32::from(m[3] & 1023 | 1024) * 2f32.powi(i32::from(m[3] >> 10) - 25));
+        let open = Raster { v: open.collect(), ..level };
+        let at = |x: f32, y: f32| open.v[open.on([x, y]).unwrap()];
+        assert!((0.42..0.62).contains(&at(83., 77.)), "a wall takes half of the sky, and not {}", 1. - at(83., 77.));
+        assert!(at(83., 77.) < at(88., 77.) && at(88., 77.) < at(96., 77.) && at(105., 77.) > 0.995);
+        let rock = now(away(&tops, |i| tops.v[i] > NONE, &mut Work::default()));
+        for i in 0..N * N {
+            let (x, y) = (i % N, i / N);
+            if x.min(y).min(N - 1 - x).min(N - 1 - y) == 0 && rock[i] > 0. {
+                assert!(open.v[i] > 0.995, "one sees where the picture ends: {} at {:?}", open.v[i], open.point(i));
+            }
+            for j in [(x > 0).then(|| i - 1), (y > 0).then(|| i - N)].into_iter().flatten() {
+                let by = (open.v[i] - open.v[j]).abs();
+                assert!(rock[i].min(rock[j]) < 3. || by < 0.08, "a step of {by} at {:?}", open.point(i));
             }
         }
     }
