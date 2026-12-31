@@ -20,7 +20,14 @@ fn traced(args: &[String]) -> Traced {
     let Some(what) = args.iter().find_map(|a| a.strip_prefix("rays")) else { return Traced::NONE };
     let Some(some) = what.strip_prefix('=') else { return Traced::ALL };
     let is = |what: &str| some.split(',').any(|s| s == what);
-    Traced { mirrors: is("mirrors"), lamps: is("lamps"), sky: is("sky"), bounce: is("bounce"), ..Traced::ALL }
+    Traced {
+        mirrors: is("mirrors"),
+        lamps: is("lamps"),
+        sky: is("sky"),
+        bounce: is("bounce"),
+        baked: is("baked"),
+        ..Traced::ALL
+    }
 }
 
 /// Everything as good as it gets, but for what the arguments say: `rays`, see above, and `gsr2`.
@@ -63,6 +70,21 @@ fn go(scene: &mut Scene, pose: &Pose, share: f64) {
     fill(scene);
 }
 
+/// Lets time stand still until all light that stays has been found, if there shall be any.
+fn bake(scene: &mut Scene, view: &TextureView) {
+    // more at once, as nobody waits for the next frame
+    let texels = std::mem::replace(&mut scene.renderer.quality.baked, 1 << 14);
+    loop {
+        scene.frame(view, 0.);
+        device::wait(&scene.renderer.gpu.device);
+        if !scene.renderer.is_baking() {
+            break;
+        }
+    }
+    scene.renderer.quality.baked = texels;
+    scene.renderer.show_all();
+}
+
 /// native shots LIST DIR [all] [rays] [gsr2] [SHARE]: with `all`, every picture on the way to the finished one is written, too,
 /// as numbers.
 pub fn take(args: &[String]) {
@@ -75,6 +97,7 @@ pub fn take(args: &[String]) {
         go(&mut scene, &pose, share);
         let paper = paper(&scene.renderer.gpu, pose.size);
         let view = paper.create_view(&Default::default());
+        bake(&mut scene, &view);
         for _ in 0..pose.ticks {
             scene.frame(&view, 1. / 30.);
             device::wait(&scene.renderer.gpu.device);
@@ -112,6 +135,7 @@ pub fn time(args: &[String]) {
     for pose in read(&args[0]) {
         go(&mut scene, &pose, share);
         let view = paper(&scene.renderer.gpu, pose.size).create_view(&Default::default());
+        bake(&mut scene, &view);
         let mut whole = Vec::new();
         let mut parts: Vec<(&str, f64)> = Vec::new();
         let mut before = 0.;

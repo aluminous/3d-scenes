@@ -17,11 +17,18 @@ pub const CORNER: VertexBufferLayout = VertexBufferLayout {
 };
 
 /// Which stretch of the city it belongs to: its offset from the camera, how far it has appeared, where along the avenue it
-/// begins.
+/// begins, and where its baked light is, see `baked::Tiles::about`.
 pub const STRETCH: VertexBufferLayout = VertexBufferLayout {
-    array_stride: 20,
+    array_stride: 24,
     step_mode: VertexStepMode::Instance,
-    attributes: &vertex_attr_array![5 => Float32x4, 6 => Float32],
+    attributes: &vertex_attr_array![5 => Float32x4, 6 => Float32, 7 => Float32],
+};
+
+/// Where in the picture of baked light a corner is, see baked.rs.
+const BAKED: VertexBufferLayout = VertexBufferLayout {
+    array_stride: 4,
+    step_mode: VertexStepMode::Vertex,
+    attributes: &vertex_attr_array![8 => Unorm16x2],
 };
 
 /// Which of many it is, see `things::Instance`.
@@ -79,15 +86,14 @@ pub struct DepthOnly {
 }
 
 impl Solids {
-    /// `layouts`: the groups for the frame, for the surfaces and for the view.
-    pub fn new(gpu: &Gpu, layouts: &[&BindGroupLayout; 3]) -> Self {
-        let city = gpu.module(
-            "city",
-            wgsl!(
-                "common" "frame" "noise" "surface" "graphic" "place" "concrete" "stains" "paving" "road" "ground" "hall"
-                "fallen" "fittings" "panes" "skyline" "window" "rooms" "city" "lawn_map"
-            ),
+    /// `layouts`: the groups for the frame, for the surfaces and for the view. `baked`: whether the city looks up its light.
+    pub fn new(gpu: &Gpu, layouts: &[&BindGroupLayout; 3], baked: bool) -> Self {
+        let city = wgsl!(
+            "common" "frame" "noise" "surface" "graphic" "place" "concrete" "stains" "paving" "road" "ground" "hall"
+            "fallen" "fittings" "panes" "skyline" "window" "rooms" "city" "lawn_map"
         );
+        let light = if baked { wgsl!("baked_share" "baked_find") } else { wgsl!("baked_none") };
+        let city = gpu.module("city", &[city, light].concat());
         let city_depth = gpu.module("city depth", wgsl!("common" "frame" "noise" "surface" "city_depth"));
         let thing = gpu.module(
             "things",
@@ -113,8 +119,10 @@ impl Solids {
             draw(Look { buffers, bias, ..Look::new(label, module, vertex, fragment) })
         };
         let paint_city = |entry| {
-            let look = Look::new(entry, &city, "city_vertex", Some(entry));
-            draw(Look { buffers: stretch, targets: &still, cull: Some(Face::Back), ..look })
+            let vertex = if baked { "city_vertex_baked" } else { "city_vertex" };
+            let buffers: &[_] = if baked { &[CORNER, STRETCH, BAKED] } else { stretch };
+            let look = Look::new(entry, &city, vertex, Some(entry));
+            draw(Look { buffers, targets: &still, cull: Some(Face::Back), ..look })
         };
         Self {
             city: ["paint_concrete", "paint_window", "paint_ground", "paint_fitting"].map(paint_city),

@@ -38,6 +38,9 @@ pub struct Traced {
     pub people: bool,
     /// Rays pass between leaves. Without this, a twig is as solid as the sheet that its leaves are cut out of.
     pub leaves: bool,
+    /// Light from all sides, but only for what stands still, and found out only once until the sun has moved on: see baked.rs. Only
+    /// where the first four are left out, as it takes the place of all of them.
+    pub baked: bool,
 }
 
 impl Traced {
@@ -57,7 +60,12 @@ impl Traced {
             things: has(parts, 4),
             people: has(parts, 5),
             leaves: has(parts, 6),
+            baked: has(parts, 7),
         }
+    }
+
+    pub const fn bakes(self) -> bool {
+        self.baked && !(self.mirrors || self.lamps || self.sky || self.bounce)
     }
 }
 

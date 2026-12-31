@@ -31,6 +31,7 @@ struct Corner {
     @location(5) @interpolate(flat, either) size: vec2f,
     @location(6) @interpolate(flat, either) about: vec4f,   // seed, tone, how much has appeared, place of the camera in the city
     @location(7) @interpolate(flat, either) kinds: vec3u,   // material, flags, kind of window
+    @location(8) baked: vec3f,          // see baked_find.wgsl
 }
 
 /// The kind of window: on glass its own, on a reveal that of the window beside it.
@@ -41,8 +42,7 @@ fn pane_at(built: Built) -> u32 {
     return min(built.what.z / 42u, PANE_CAFE);
 }
 
-@vertex
-fn city_vertex(built: Built) -> Corner {
+fn corner_of(built: Built) -> Corner {
     let material = built.what.x;
     let flags = built.more.y;
     let run = f32(built.what.z);
@@ -66,6 +66,11 @@ fn city_vertex(built: Built) -> Corner {
     corner.about = vec4f(f32(built.what.y), f32(built.what.w) / 255.0, built.offset_fade.w, camera_z);
     corner.kinds = vec3u(material, flags, pane_at(built));
     return corner;
+}
+
+@vertex
+fn city_vertex(built: Built) -> Corner {
+    return corner_of(built);
 }
 
 /// Has to be called where every pixel passes, as it looks at the next ones.
@@ -176,6 +181,17 @@ fn painted(corner: Corner, material: u32, p: Place, surface: Surface) -> Paint {
     }
 
     let normal = normalize(p.normal - p.right * s.slope.x - p.up * s.slope.y);
+    let found = baked_light(corner);
+    if found.x >= 0.0 {
+        // there is room for that beside what light.wgsl has to know anyway. It tells by the pores, which are below 0 then, and
+        // of which eight steps are left, mixed from pixel to pixel
+        let steps = floor(saturate(s.pores) * 7.0 + 0.999 * dither(corner.clip.xy, wrap(frame.number, 8.0)));
+        return Paint(
+            vec4f(sqrt(saturate(s.color)), saturate(s.pores * p.open)),
+            vec4f(fold(normal), s.roughness, s.kind + min(found.y, 0.97)),
+            vec4f(s.glow, -1.0 - steps - min(found.x, 0.99)),
+        );
+    }
     return Paint(
         vec4f(sqrt(saturate(s.color)), saturate(s.pores * p.open)),
         vec4f(fold(normal), s.roughness, s.kind),

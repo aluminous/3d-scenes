@@ -12,7 +12,7 @@ struct City { scene: Wallpaper, told: bool }
 fn input(i: &Input) -> wallpaper::Input<'_> { wallpaper::Input { dt: i.dt, hour: i.hour, settings: &i.settings, page: i.page, tilt: i.tilt, gsr2: i.extras & GSR2 != 0, metalfx: i.extras & METALFX != 0, traced: Traced::without(i.extras >> PARTS), moves: i.moves } }
 
 impl Core for City {
-    const EXTRAS: u32 = RAYS | GSR2 | METALFX | HDR | 0x7f << PARTS; // the parts are the fields of Traced, as in wallpaper/scene.json
+    const EXTRAS: u32 = RAYS | GSR2 | METALFX | HDR | 0xff << PARTS; // the parts are the fields of Traced, as in wallpaper/scene.json
     fn limits_for_rays(usual: Limits) -> Limits { brutalist_city::render::limits_for_rays(usual) }
     async fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, i: &Input) -> Self { City { scene: Wallpaper::new(device, queue, format, quality, &input(i)), told: false } }
     fn leave(self) -> Option<Moment> { Some(Box::new(self.scene.leave())) }
