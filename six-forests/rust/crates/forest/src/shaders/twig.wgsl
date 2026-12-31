@@ -44,13 +44,13 @@ fn single(spray: i32, r: f32) -> Single {
   switch (spray) {
     case 2: { return cell(MAPLES, FROM_MAPLES[i32(r * 5.99)], 0.072, 1.0); }
     case 3: { return cell(SMALL, FROM_BIRCHES[i32(r * 4.99)], 0.042, 1.15); }
-    case BLOSSOM: {
+    case LEAF_BLOSSOM: {
       let flower = FLOWERS[i32(r * 5.99)];
-      return Single(BLOSSOM, flower.xy, flower.zz, 0.021, 1.0);
+      return Single(LEAF_BLOSSOM, flower.xy, flower.zz, 0.021, 1.0);
     }
-    case SHRUB, 18, 20: { return cell(SMALL, select(13, 12, r < 0.3), 0.048, 1.0); } // and beech, aspen
+    case LEAF_SHRUB, 18, 20: { return cell(SMALL, select(13, 12, r < 0.3), 0.048, 1.0); } // and beech, aspen
     case 17: { return cell(MIXED, i32(r * 7.99), 0.066, 1.0); } // oak
-    case WILLOW: { return cell(SMALL, FROM_BIRCHES[i32(r * 4.99)], 0.052, 0.55); }
+    case LEAF_WILLOW: { return cell(SMALL, FROM_BIRCHES[i32(r * 4.99)], 0.052, 0.55); }
     default: { return cell(SMALL, FROM_BIRCHES[i32(r * 4.99)], 0.032, 1.0); } // rowan, whose leaves are feathered
   }
 }
@@ -80,7 +80,7 @@ fn as_stored(phase: f32) -> f32 { return bitcast<f32>(bitcast<u32>(phase) & 0xff
   let long = length(twig.along);
   let canopy = biome_b(plant.place.xz).b;
   let picture = dress(vec4f(twig.code), own).layer;
-  let blossom = picture == BLOSSOM;
+  let blossom = picture == LEAF_BLOSSOM;
   let number = select(20, 44, blossom);
   let whole_leaf = log2(f32(textureDimensions(t_leaf).x) / 32.0); // the smaller copy in which a texel is about as large
   for (var i = 0; i < number; i++) {
@@ -203,7 +203,7 @@ struct Twig {
   N = normalize(mix(N0, N, exp(-leaf_lod(ux, uy) * 0.2)));
   if (dot(N, V) < 0.0) { N = normalize(N - 1.4 * dot(N, V) * V); }
 
-  let blossom = v.layer == BLOSSOM;
+  let blossom = v.layer == LEAF_BLOSSOM;
   var alb = v.tint * luminance(pow(t.rgb, vec3f(2.2)));
   if (blossom) {
     alb = mix(v.tint * vec3f(1.12, 1.02, 1.22) * (0.42 + 1.05 * t.r), vec3f(0.5, 0.12, 0.16), 0.5 * step(0.2, t.g));

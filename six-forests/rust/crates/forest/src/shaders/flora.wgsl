@@ -11,15 +11,6 @@ diagnostic(off, derivative_uniformity);
 
 @group(2) @binding(0) var<uniform> FADE: vec4f;  // distances: starts to appear, is all there, starts to go, is gone
 
-// Kinds of bark, and of other hard things
-const BIRCH = 2;
-const ROCK = 4;
-const WOOD = 5;
-const GLOW = 7;
-const STUMP = 10;
-const LOG = 11;
-const BOULDER = 16;
-
 struct Vertex {
   @location(0) position: vec3f,
   @location(1) normal: vec3f,
@@ -145,11 +136,11 @@ fn upper_side(s: Slopes, V: vec3f) -> f32 {
 }
 
 // Blossom, and everything from moss to the fallen leaves: loose shapes that thin out in the smaller copies
-fn loose(layer: i32) -> bool { return layer == BLOSSOM || (layer >= MOSS && layer < PINE); }
+fn loose(layer: i32) -> bool { return layer == LEAF_BLOSSOM || (layer >= LEAF_MOSS && layer < LEAF_PINE); }
 fn leaf_picture(uv: vec2f, layer: i32) -> vec4f {
   return textureSampleBias(t_leaf, s_leaf, uv, layer, leaf_bias(layer) + F.bias);
 }
-fn leaf_bias(layer: i32) -> f32 { return select(-0.7, -1.1, layer == PINE); }
+fn leaf_bias(layer: i32) -> f32 { return select(-0.7, -1.1, layer == LEAF_PINE); }
 fn leaf_cover(alpha: f32, slope: f32, layer: i32, lod: f32) -> f32 {
   return spray_cover(alpha, slope, select(1.35, 1.6, loose(layer)), lod);
 }
@@ -158,10 +149,10 @@ fn leaf_cover(alpha: f32, slope: f32, layer: i32, lod: f32) -> f32 {
 fn outward(uv: vec2f) -> vec2f {
   let blurred = log2(f32(textureDimensions(t_leaf).x)) - 5.3;
   let e = vec2f(0.022, 0.0);
-  let x = textureSampleLevel(t_leaf, s_leaf, uv - e.xy, BLOSSOM, blurred).a
-    - textureSampleLevel(t_leaf, s_leaf, uv + e.xy, BLOSSOM, blurred).a;
-  let y = textureSampleLevel(t_leaf, s_leaf, uv - e.yx, BLOSSOM, blurred).a
-    - textureSampleLevel(t_leaf, s_leaf, uv + e.yx, BLOSSOM, blurred).a;
+  let x = textureSampleLevel(t_leaf, s_leaf, uv - e.xy, LEAF_BLOSSOM, blurred).a
+    - textureSampleLevel(t_leaf, s_leaf, uv + e.xy, LEAF_BLOSSOM, blurred).a;
+  let y = textureSampleLevel(t_leaf, s_leaf, uv - e.yx, LEAF_BLOSSOM, blurred).a
+    - textureSampleLevel(t_leaf, s_leaf, uv + e.yx, LEAF_BLOSSOM, blurred).a;
   return vec2f(x, y) * 2.2;
 }
 
@@ -175,7 +166,7 @@ struct Leaf {
 fn leaf(v: Flora, s: Slopes, V: vec3f, t: vec4f, lod: f32) -> Leaf {
   let L = v.layer;
   let own = v.own.x;
-  let photo = L < BLOSSOM || L == FERN || L == SHRUB || L >= PINE;
+  let photo = L < LEAF_BLOSSOM || L == LEAF_FERN || L == LEAF_SHRUB || L >= LEAF_PINE;
   let detail = textureSampleBias(t_leaf_n, s_leaf, v.uv, L, F.bias);
   let k = fract(own * 2.999) - 0.5;
   var alb: vec3f;
@@ -194,17 +185,17 @@ fn leaf(v: Flora, s: Slopes, V: vec3f, t: vec4f, lod: f32) -> Leaf {
   let bumpy = bump(N0, s.px, s.py, s.ux, s.uy, (detail.rg * 2.0 - 1.0) * 1.1);
   var N = normalize(mix(N0, bumpy, exp(-lod * 0.22)));
   // ...and what light there is among them comes from above
-  if (L == BLOSSOM) { N = normalize(bump(N, s.px, s.py, s.ux, s.uy, outward(v.uv)) + vec3f(0.0, 0.35, 0.0)); }
+  if (L == LEAF_BLOSSOM) { N = normalize(bump(N, s.px, s.py, s.ux, s.uy, outward(v.uv)) + vec3f(0.0, 0.35, 0.0)); }
   // Light struggles to reach leaves low in the pile
   let gap = smoothstep(0.10, 0.55, light);
   let open = mix(0.12, 1.0, smoothstep(0.22, 0.62, light + detail.g * 0.5 - 0.25));
-  let ao = v.at.y * mix(select(0.45, 0.75, L == BLOSSOM), 1.0, gap);
-  let vein = (1.0 - detail.b) * step(0.2, detail.b) * select(0.7, 0.0, photo || L == BLOSSOM);
+  let ao = v.at.y * mix(select(0.45, 0.75, L == LEAF_BLOSSOM), 1.0, gap);
+  let vein = (1.0 - detail.b) * step(0.2, detail.b) * select(0.7, 0.0, photo || L == LEAF_BLOSSOM);
   alb = mix(alb, alb * vec3f(1.16, 1.05, 0.72) + vec3f(0.012, 0.012, 0.0), vein);
-  if (L == BLOSSOM) { alb *= vec3f(1.12, 1.02, 1.22); }
-  if (from_below && L != BLOSSOM) { alb = mix(alb, alb * 0.75 + dot(alb, vec3f(0.33)) * 0.35, 0.6); }
+  if (L == LEAF_BLOSSOM) { alb *= vec3f(1.12, 1.02, 1.22); }
+  if (from_below && L != LEAF_BLOSSOM) { alb = mix(alb, alb * 0.75 + dot(alb, vec3f(0.33)) * 0.35, 0.6); }
   let trans = leaf_trans(L) * mix(0.35, 1.12, detail.b) * mix(0.6, 1.0, gap);
-  let through = pow(alb, vec3f(0.8)) * select(vec3f(1.05, 1.1, 0.55), vec3f(1.05, 0.84, 0.9), L == BLOSSOM);
+  let through = pow(alb, vec3f(0.8)) * select(vec3f(1.05, 1.1, 0.55), vec3f(1.05, 0.84, 0.9), L == LEAF_BLOSSOM);
   // A crown seen from afar scatters light every way
   let rough = mix(leaf_rough(L, photo, fract(own * 13.0)), 0.95, smoothstep(0.5, 5.0, lod) * 0.75);
   if (dot(N, V) < 0.0) { N = normalize(N - 1.4 * dot(N, V) * V); }
@@ -214,29 +205,29 @@ fn leaf(v: Flora, s: Slopes, V: vec3f, t: vec4f, lod: f32) -> Leaf {
 fn drawn_leaf(L: i32, t: vec4f, colour: vec3f) -> vec3f {
   let wood = step(0.75, t.g);
   var alb = colour * (0.42 + 1.05 * t.r);
-  if (L != FLOWER) { alb = mix(alb, vec3f(0.055, 0.038, 0.026), wood); }
-  if (L == FLOWER) { alb = mix(alb, vec3f(0.80, 0.54, 0.04), wood); }
-  if (L == BLOSSOM && t.g > 0.2 && t.g < 0.75) { alb = mix(alb, vec3f(0.5, 0.12, 0.16), 0.5); }
-  if (L == REED) { alb = mix(alb, vec3f(0.09, 0.04, 0.018), wood * step(0.5, t.b)); }
+  if (L != LEAF_FLOWER) { alb = mix(alb, vec3f(0.055, 0.038, 0.026), wood); }
+  if (L == LEAF_FLOWER) { alb = mix(alb, vec3f(0.80, 0.54, 0.04), wood); }
+  if (L == LEAF_BLOSSOM && t.g > 0.2 && t.g < 0.75) { alb = mix(alb, vec3f(0.5, 0.12, 0.16), 0.5); }
+  if (L == LEAF_REED) { alb = mix(alb, vec3f(0.09, 0.04, 0.018), wood * step(0.5, t.b)); }
   return alb;
 }
-fn needles(L: i32) -> bool { return L < 2 || L == CYPRESS || L == PINE; }
+fn needles(L: i32) -> bool { return L <= LEAF_SPRUCE || L == LEAF_CYPRESS || L == LEAF_PINE; }
 fn leaf_rough(L: i32, photo: bool, own: f32) -> f32 {
-  if (L == LILY) { return 0.32; }
-  if (L == BLOSSOM) { return 0.7; }
+  if (L == LEAF_LILY) { return 0.32; }
+  if (L == LEAF_BLOSSOM) { return 0.7; }
   if (needles(L)) { return 0.82; }
   return select(mix(0.42, 0.6, own), mix(0.62, 0.78, own), photo);
 }
 fn leaf_trans(L: i32) -> f32 {
-  if (L == 1 || L == PINE) { return 0.38; }
-  if (L == LILY) { return 0.15; }
-  return select(0.9, 0.75, L == BLOSSOM);
+  if (L == LEAF_SPRUCE || L == LEAF_PINE) { return 0.38; }
+  if (L == LEAF_LILY) { return 0.15; }
+  return select(0.9, 0.75, L == LEAF_BLOSSOM);
 }
 
 // Whole scanned objects, whose pictures already hold their shading
-fn scanned(kind: i32) -> bool { return (kind > 8 && kind < 13) || kind == ROCK || kind == BOULDER; }
-fn stone(kind: i32) -> bool { return scanned(kind) && kind != LOG; }
-fn bark_layer(kind: i32) -> i32 { return select(kind, kind - 1, kind > GLOW); }
+fn scanned(kind: i32) -> bool { return (kind > BARK_MAPLE && kind < BARK_PINE) || kind == BARK_ROCK || kind == BARK_BOULDER; }
+fn stone(kind: i32) -> bool { return scanned(kind) && kind != BARK_LOG; }
+fn bark_layer(kind: i32) -> i32 { return select(kind, kind - 1, kind > BARK_GLOW); }
 
 struct Bark { alb: vec3f, rough: f32, N: vec3f, ao: f32, height: f32 }
 fn bark(kind: i32, uv: vec2f, v: Flora, s: Slopes) -> Bark {
@@ -248,9 +239,9 @@ fn bark(kind: i32, uv: vec2f, v: Flora, s: Slopes) -> Bark {
   let far = 1.0 - exp(-max(distance(v.P, F.cam) - 3.0, 0.0) * 0.07);
   cavity = mix(cavity, 0.8, far * 0.6);
   var gain = 0.8 + 0.4 * v.own.x;
-  if (kind == STUMP) { gain *= 1.35; }
-  if (kind == LOG) { gain *= 2.3; }
-  let N = bump(normalize(v.N), s.px, s.py, s.ux, s.uy, (detail.rg * 2.0 - 1.0) * select(1.3, 1.0, kind == WOOD));
+  if (kind == BARK_STUMP) { gain *= 1.35; }
+  if (kind == BARK_LOG) { gain *= 2.3; }
+  let N = bump(normalize(v.N), s.px, s.py, s.ux, s.uy, (detail.rg * 2.0 - 1.0) * select(1.3, 1.0, kind == BARK_WOOD));
   let ao = v.at.y * mix(0.4, 1.0, cavity) * mix(1.0, detail.a, 0.8);
   return Bark(pow(t.rgb, vec3f(2.2)) * v.a * mix(0.5, 1.12, cavity) * gain, mix(0.45, 1.0, detail.b), N, ao, t.a);
 }
@@ -268,7 +259,7 @@ fn furrow_depth(kind: i32) -> f32 {
 // Close by, the furrows in the bark have real depth
 fn furrows(kind: i32, v: Flora, s: Slopes, N: vec3f, V: vec3f) -> Relief {
   let near = 1.0 - smoothstep(7.0, 15.0, distance(v.P, F.cam));
-  if (F.parallax < 0.5 || near <= 0.0 || kind == WOOD || scanned(kind)) { return Relief(v.uv, 1.0); }
+  if (F.parallax < 0.5 || near <= 0.0 || kind == BARK_WOOD || scanned(kind)) { return Relief(v.uv, 1.0); }
   // How the texture coordinates change per metre along the surface
   let q = cross(s.py, N);
   let r = cross(N, s.px);
@@ -301,12 +292,12 @@ fn weathered(clean: Bark, kind: i32, P: vec3f, above_root: f32) -> Bark {
   var up = 0.0;
   if (rock) {
     up = b.N.y * 0.9 + 0.05;
-  } else if (kind != WOOD) {
+  } else if (kind != BARK_WOOD) {
     up = b.N.y * 0.5 + 0.35 * exp(-max(above_root, 0.0) * 0.7) + 0.12 * dot(b.N.xz, vec2f(-0.6, -0.8));
   }
   let damp = up + patches * 0.55 - 0.28 + A.r * 0.12 + B.r * 0.1 - A.a * 0.25;
   let moss = smoothstep(0.5, 0.72, damp) * smoothstep(-0.1, 0.5, fine + b.height * 0.6 - 0.35)
-    * select(1.0, 0.5, kind == BIRCH) * select(0.85, 0.38, scanned(kind));
+    * select(1.0, 0.5, kind == BARK_BIRCH) * select(0.85, 0.38, scanned(kind));
   if (moss > 0.0) {
     let green = mix(vec3f(0.03, 0.052, 0.01), vec3f(0.13, 0.175, 0.032), b.height * 0.5 + fine * 0.6);
     b.alb = mix(b.alb, green, moss * 0.9);
@@ -341,7 +332,7 @@ fn seen_flat(layer: i32, P: vec3f) -> f32 {
   let n = cross(dpdx(P), dpdy(P));
   let V = F.cam - P;
   let facing = abs(dot(n, V)) / sqrt(max(dot(n, n) * dot(V, V), 1e-20));
-  let flat = layer < 2 || layer == CYPRESS || layer == FERN || (layer >= MOSS && layer < PINE);
+  let flat = layer < 2 || layer == LEAF_CYPRESS || layer == LEAF_FERN || (layer >= LEAF_MOSS && layer < LEAF_PINE);
   return select(smoothstep(0.06, 0.32, facing), 1.0, flat);
 }
 @fragment fn fs_leaf_shape(v: Shape) -> @location(0) vec4f {
@@ -362,12 +353,12 @@ fn old_snow(v: Flora) -> f32 { return smoothstep(0.3, 0.95, v.own.y); }
   let V = normalize(F.cam - v.P);
   let lod = leaf_lod(s.ux, s.uy);
   var m = leaf(v, s, V, leaf_picture(v.uv, v.layer), lod);
-  let wet = F.wet * select(1.0, 0.5, v.layer == MOSS);
+  let wet = F.wet * select(1.0, 0.5, v.layer == LEAF_MOSS);
   m.alb *= 1.0 - 0.38 * wet * 0.6;
   m.rough = mix(m.rough, 0.47, wet * 0.75);
   var sky = under_canopy(v);
   let old = old_snow(v);
-  if (max(F.snow, old) >= 0.02 && v.layer != MOSS && v.layer != LILY) {
+  if (max(F.snow, old) >= 0.02 && v.layer != LEAF_MOSS && v.layer != LEAF_LILY) {
     let far = smoothstep(0.8, 3.0, lod);
     let snow = snow_leaf(v.P, normalize(v.N), upper_side(s, V), max(F.snow, old * 0.60), far) * mix(0.35, 1.0, m.open);
     m.alb = mix(m.alb, SNOW, snow);
@@ -390,7 +381,7 @@ fn old_snow(v: Flora) -> f32 { return smoothstep(0.3, 0.95, v.own.y); }
   let V = normalize(F.cam - v.P);
   let kind = -v.layer - 1;
   let N0 = normalize(v.N);
-  if (kind == GLOW) { // the glass of a lamp
+  if (kind == BARK_GLOW) { // the glass of a lamp
     return vec4f(vec3f(1.0, 0.5, 0.18) * F.lamp_on * 0.9 + vec3f(0.25, 0.2, 0.14) * ambient(N0), 1.0);
   }
   let f = furrows(kind, v, s, N0, V);

@@ -1,5 +1,10 @@
 //! Shader sources, put together from parts by `#include name`, `#ifdef NAME`, `#ifndef NAME`, `#else` and `#endif`.
 
+use crate::sky;
+use grow::species::{Bark, Leaf};
+use grow::world;
+use std::fmt::Debug;
+
 macro_rules! sources {
     ($($name:literal)*) => { &[$(($name, include_str!(concat!("../shaders/", $name, ".wgsl")))),*] };
 }
@@ -68,11 +73,24 @@ pub const VARIANTS: &[(&str, &[&str])] = &[
     ("birds", &[]),
 ];
 
-/// The full text of a shader: every part included once, only the branches chosen by `defines`.
+/// The full text of a shader: every part included once, only the branches chosen by `defines`, and the [`numbers`].
 pub fn source(name: &str, defines: &[&str]) -> String {
     let mut out = String::new();
     include(name, defines, &mut Vec::new(), &mut out);
-    out
+    out + &numbers()
+}
+
+/// What is numbered or measured in Rust and needed in shaders, too. It can stand anywhere in a shader.
+fn numbers() -> String {
+    let mut text = String::new();
+    let mut put = |name: String, number: &dyn Debug| text += &format!("const {name} = {number:?};\n");
+    let upper = |name: &dyn Debug| format!("{name:?}").to_uppercase();
+    Leaf::ALL.iter().for_each(|leaf| put(format!("LEAF_{}", upper(leaf)), &(*leaf as u32)));
+    Bark::ALL.iter().for_each(|bark| put(format!("BARK_{}", upper(bark)), &(*bark as u32)));
+    let measures =
+        [("HALF", world::HALF), ("CELL", world::CELL), ("EARTH_RADIUS", sky::GROUND), ("AIR_RADIUS", sky::TOP)];
+    measures.iter().for_each(|(name, measure)| put((*name).into(), measure));
+    text
 }
 
 fn include<'a>(name: &'a str, defines: &[&str], seen: &mut Vec<&'a str>, out: &mut String) {
