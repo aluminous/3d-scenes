@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// Round tunnels: how high above the water their middle is, and half of how wide they are. A walker fits under them.
+const MIDDLE: f64 = 4.6;
+const ROUND: f64 = 7.;
+
 impl Plot<'_> {
     pub(super) fn street(&mut self) {
         let style = self.style;
@@ -41,27 +45,36 @@ impl Plot<'_> {
                     |v: i32| v > LANE && v < d - LANE && self.clear(1, v - 6, v + 6) && self.clear(3, v - 6, v + 6);
                 let round: Vec<bool> = lanes.iter().map(|&v| round(v)).collect();
                 for (i, &v) in lanes.iter().enumerate() {
+                    let [a, b] = [v - 8, v + 8].map(|v| v.clamp(0, d));
                     if !round[i] {
-                        let [a, b] = [v - 8, v + 8].map(|v| v.clamp(0, d));
                         self.s.carve([0, WADE, a], [w, 14, b]);
                         self.tall = 14;
                         if self.mood != Mood::Glow {
                             self.above([3, v - 3, w - 3, v + 3]);
                         }
                     } else {
-                        self.s.tunnel(6., 5., 6.6, WADE, [v - 8, v + 8]);
+                        // it is wider than the street: a groove before either end shows all of the ring around it
+                        let ends = [i - 1, i + 1].map(|j| !round[j]);
+                        let [v0, v1] = [a + if ends[0] { 2 } else { 0 }, b - if ends[1] { 2 } else { 0 }];
+                        self.s.carve([-2, WADE, a], [w + 2, 14, v0]);
+                        self.s.carve([-2, WADE, v1], [w + 2, 14, b]);
+                        self.s.tunnel([6., MIDDLE], ROUND, WADE, [v0, v1], ends.map(|e| e.then_some(self.s.paint)));
                     }
-                    let side = if i % 2 == 1 { 1 } else { 3 };
-                    if self.mood == Mood::Glow && self.clear(side, v - 2, v + 2) {
-                        let (u, way) = match (side, round[i]) {
-                            (1, true) => (11.35, [-1., 0., 0.]),
-                            (1, _) => (f64::from(w), [-1., 0., 0.]),
-                            (_, true) => (0.65, [1., 0., 0.]),
-                            _ => (0., [1., 0., 0.]),
+                    let side = if i % 2 == 1 { 1. } else { -1. };
+                    // on the round wall, that high above the middle
+                    let on = |up: f64, side: f64| {
+                        let way = [side * (1. - up * up).sqrt(), up, 0.];
+                        (add([6., MIDDLE, f64::from(v)], mul(way, ROUND - 0.04)), mul(way, -1.))
+                    };
+                    if self.mood == Mood::Glow && self.clear(if side > 0. { 1 } else { 3 }, v - 2, v + 2) {
+                        let (at, way) = match round[i] {
+                            true => on((-1. - MIDDLE) / ROUND, side),
+                            false => ([6. + 6. * side, -1., f64::from(v)], [-side, 0., 0.]),
                         };
-                        self.s.lamp([u, -1., f64::from(v)], way, 0.6, self.wet_lamp);
+                        self.s.lamp(at, way, 0.6, self.wet_lamp);
                     } else if round[i] && self.mood == Mood::Dim && i % 2 == 0 {
-                        self.s.lamp([6., 11.4, f64::from(v)], [0., -1., 0.], 0.5, LAMP_WARM);
+                        let (at, way) = on(1., 0.);
+                        self.s.lamp(at, way, 0.5, LAMP_WARM);
                     }
                 }
             }

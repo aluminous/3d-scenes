@@ -92,6 +92,17 @@ impl Stand {
     }
 }
 
+/// Where everything stands, for a scene that is made again, with another quality for example.
+#[derive(Clone, Copy, Debug)]
+pub struct Moment {
+    deep: i32,
+    eye: Eye,
+    show: Show,
+    /// Of the clock that moves the water, and since this place came.
+    time: f64,
+    since: f64,
+}
+
 /// What can be new with every frame.
 #[derive(Clone, Copy, Debug)]
 pub struct Now<'a> {
@@ -188,10 +199,19 @@ fn suited(fov: f64, aspect: f64) -> f64 {
 }
 
 impl Stage {
-    /// `luck`: any number, to begin somewhere else each time. 0 for a good place to begin.
-    pub fn new(gpu: Gpu, format: TextureFormat, quality: Quality, size: [u32; 2], luck: u64, show: Show) -> Self {
+    /// `luck`: any number, to begin somewhere else each time, in a room with that `light`. 0 for a good place to begin.
+    pub fn new(
+        gpu: Gpu,
+        format: TextureFormat,
+        quality: Quality,
+        size: [u32; 2],
+        luck: u64,
+        light: Light,
+        show: Show,
+    ) -> Self {
         let seed = 7;
         let mut picks = Picks::new(seed, luck);
+        picks.light = light;
         let (maze, eye) = if luck == 0 { picks.first() } else { picks.any() };
         let scene = Scene::new(gpu, format, quality, size, eye);
         let mut stage = Self {
@@ -217,7 +237,7 @@ impl Stage {
             waded: 0.,
             touched: None,
             drops: (Chance::at(luck, &[91]), 6.),
-            wishes: Wishes::default(),
+            wishes: Wishes { light, ..Wishes::default() },
             time: 0.,
             scene,
         };
@@ -231,6 +251,21 @@ impl Stage {
         let Stand { deep, at, turn, up } = stand;
         self.maze = Maze::new(Level { seed: self.seed, deep });
         self.eye = Eye { at: [at[0], 1. + crate::walk::EYE, at[1]], turn, up, fov: VIEW };
+        self.scene.go(self.seen());
+    }
+    /// What another stage needs to go on from here, and how it does so. Also only before anything is shown.
+    pub fn leave(&self) -> Moment {
+        let (show, time, since) = (self.show, self.time, self.since);
+        if self.ride.is_none() {
+            return Moment { deep: self.maze.level.deep, eye: self.eye, show, time, since };
+        }
+        // nobody can begin in the middle of a slide
+        let Stand { deep, at, turn, up } = self.stand();
+        Moment { deep, eye: Eye { at: [at[0], 1. + crate::walk::EYE, at[1]], turn, up, fov: VIEW }, show, time, since }
+    }
+    pub fn go_on(&mut self, from: Moment) {
+        self.maze = Maze::new(Level { seed: self.seed, deep: from.deep });
+        (self.eye, self.show, self.time, self.since) = (from.eye, from.show, from.time, from.since);
         self.scene.go(self.seen());
     }
     /// Where one is, or where one gets to if one is on the way there.
@@ -287,6 +322,14 @@ impl Stage {
             Show::Pictures => (self.goal, self.since) = (None, self.wishes.every),
             _ if was == Show::Pictures => self.settle(),
             _ => self.lead(),
+        }
+    }
+    /// Somebody would rather see such rooms from now on. If this is none of them, off to one.
+    pub fn prefer(&mut self, light: Light) {
+        self.wishes.light = light;
+        let here = self.maze.room_at([self.eye.at[0], self.eye.at[2]]);
+        if here.is_some_and(|(block, id)| light.likes(self.maze.plan(block).rooms[id].mood) < 1.) {
+            self.elsewhere(0);
         }
     }
     /// Goes to some other place, rather soon. `deep`: so many levels farther down.
@@ -754,7 +797,8 @@ impl Stage {
         scene.wet = if dt == 0. { 0. } else { (scene.wet - dt / 1.6).max(0.) };
         scene.ease = if scene.shown < 1. { 1. } else { 1. - (-dt * 1.6).exp() };
         if self.loaded {
-            scene.shown = (scene.shown + dt / self.soft).min(1.);
+            // a wallpaper that is looked at again must not begin with a black picture
+            scene.shown = if dt == 0. { 1. } else { (scene.shown + dt / self.soft).min(1.) };
         }
         if scene.before > 0. {
             if self.since == 0. {

@@ -63,7 +63,7 @@ impl Pool {
         let Canvas { surface, config, device, queue, reports, .. } = canvas;
         let gpu = Gpu { device, queue, brief: canvas::brief(), timer: None };
         let quality = usize::try_from(quality).unwrap_or_else(|_| guess(&card, small)).min(QUALITIES.len() - 1);
-        let mut stage = Stage::new(gpu, config.format, QUALITIES[quality], window, 0, Show::Stroll);
+        let mut stage = Stage::new(gpu, config.format, QUALITIES[quality], window, 0, Light::Any, Show::Stroll);
         if let Some(stand) = Stand::read(&at) {
             stage.begin(stand);
         }
@@ -174,7 +174,7 @@ impl Panel for Pool {
         match id {
             "show" => stage.pick([Show::Stroll, Show::Pictures, Show::Hand][value.clamp(0., 2.) as usize]),
             "every" => stage.wishes.every = f64::from(value.max(5.)),
-            "light" => stage.wishes.light = Light::ALL[value.clamp(0., 2.) as usize],
+            "light" => stage.prefer(Light::ALL[value.clamp(0., 2.) as usize]),
             "waves" => stage.wishes.waves = f64::from(value.clamp(0., 1.)),
             "haze" => stage.wishes.haze = f64::from(value.clamp(0., 1.)),
             "hall" if (0. ..LANDMARKS.len() as f32).contains(&value) => stage.visit(LANDMARKS[value as usize]),
@@ -190,7 +190,7 @@ impl Panel for Pool {
     fn act(&mut self, id: &str, _luck: f32) {
         match id {
             "elsewhere" => self.stage.elsewhere(0),
-            "down" => self.stage.elsewhere(1),
+            "down" => self.stage.down(),
             _ => {}
         }
     }

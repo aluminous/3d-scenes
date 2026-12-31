@@ -3,6 +3,7 @@
 
 use crate::math::*;
 use crate::tiles::{CHUNK, HIGH, LOW};
+use crate::track::Step;
 use std::collections::HashMap;
 
 /// The chunk knows one tile more on each side, so that it can tell what its own ones touch.
@@ -32,11 +33,15 @@ pub enum Cut {
     /// It stays what it is.
     Same,
     Air,
+    /// Air that something bent closes in.
+    Hollow,
     /// Something bent stands there: what was air is solid now, but has no faces of its own.
     Stands,
-    /// It is solid, and something bent covers it. `none`: along which axes it has no faces of its own; `peek`: some of it lies on the
-    /// near side of the bend, so what it touches must not end here.
+    /// It is solid, and something bent covers it. `lined`: along which axes it shows no faces to what the bend closes in, only to
+    /// other air; `none`: along which it shows none at all; `peek`: some of it lies on the near side of the bend, so what it touches
+    /// must not end here.
     Behind {
+        lined: [bool; 3],
         none: [bool; 3],
         peek: bool,
     },
@@ -47,7 +52,9 @@ pub struct Solid {
     pub at: [i32; 2],
     /// One bit for each tile of a column, the lowest first.
     solid: Vec<u128>,
+    hollow: Vec<u128>,
     peek: Vec<u128>,
+    lined: [Vec<u128>; 3],
     none: [Vec<u128>; 3],
     /// The paint of the room there, for all that faces it.
     paint: Vec<u8>,
@@ -71,7 +78,9 @@ impl Solid {
         Self {
             at,
             solid: all(u128::MAX),
+            hollow: all(0),
             peek: all(0),
+            lined: [all(0), all(0), all(0)],
             none: [all(0), all(0), all(0)],
             paint: vec![0; SIDE * SIDE * TALL],
             cover: vec![0; SIDE * SIDE * TALL],
@@ -96,19 +105,21 @@ impl Solid {
     /// Some tiles of a column, one above the other. `coat`: the paint of the room and the covering of what is solid.
     fn set(&mut self, i: usize, [y0, y1]: [i32; 2], cut: Cut, coat: [Option<u8>; 2]) {
         let mut bits = stack(y0, y1);
-        let (solid, none, peek) = match cut {
+        let (solid, lined, none, peek) = match cut {
             Cut::Same => return,
-            Cut::Air => (false, [false; 3], false),
-            Cut::Behind { none, peek } => (true, none, peek),
+            Cut::Air | Cut::Hollow => (false, [false; 3], [false; 3], false),
+            Cut::Behind { lined, none, peek } => (true, lined, none, peek),
             Cut::Stands => {
                 bits &= !self.solid[i];
-                (true, [true; 3], true)
+                (true, [false; 3], [true; 3], true)
             }
         };
         let put = |to: &mut u128, on: bool| *to = if on { *to | bits } else { *to & !bits };
         put(&mut self.solid[i], solid);
+        put(&mut self.hollow[i], cut == Cut::Hollow);
         put(&mut self.peek[i], peek);
         for axis in 0..3 {
+            put(&mut self.lined[axis][i], lined[axis]);
             put(&mut self.none[axis][i], none[axis]);
         }
         if cut == Cut::Stands {
@@ -139,7 +150,7 @@ impl Solid {
     }
     /// Puts something solid there. `cover`: what it is covered with, 0 for the paint of the room it stands in.
     pub fn fill(&mut self, b: Cuboid, cover: u8) {
-        self.all(b, Cut::Behind { none: [false; 3], peek: false }, [None, Some(cover)]);
+        self.all(b, Cut::Behind { lined: [false; 3], none: [false; 3], peek: false }, [None, Some(cover)]);
     }
     /// Gives all that is solid there another covering.
     pub fn cover(&mut self, b: Cuboid, cover: u8) {
@@ -193,9 +204,9 @@ impl Solid {
         }
     }
 
-    /// The same for something round that winds its `way` through a box. `cut` is told how far the middle of a tile is from the way,
-    /// if it is no farther than `reach`.
-    pub fn along(&mut self, b: Cuboid, way: &[V3], reach: f64, paint: u8, cut: impl Fn(f64) -> Cut) {
+    /// The same for something round that winds its `way` through a box. `cut` is told how far the middle of a tile is from the way, if
+    /// it is no farther than `reach`, and how far beyond the nearer end of the way, which is less than 0 for all that lies beside it.
+    pub fn along(&mut self, b: Cuboid, way: &[Step], reach: f64, paint: u8, cut: impl Fn(f64, f64) -> Cut) {
         let around = |p: V3| {
             let near = cuboid(p.map(|v| (v - reach).floor() as i32), p.map(|v| (v + reach).ceil() as i32));
             Cuboid {
@@ -203,24 +214,32 @@ impl Solid {
                 hi: std::array::from_fn(|i| near.hi[i].min(b.hi[i])),
             }
         };
-        let mut near: HashMap<[i32; 3], f64> = HashMap::new();
-        for p in way {
-            let b = self.within(around(*p));
+        let mid = |n: i32| f64::from(n) + 0.5;
+        // how far away the nearest step is, and which one that is
+        let mut near: HashMap<[i32; 3], (f64, usize)> = HashMap::new();
+        for (i, p) in way.iter().map(|s| s.at).enumerate() {
+            let b = self.within(around(p));
             if b.empty() {
                 continue;
             }
             for z in b.lo[2]..b.hi[2] {
                 for y in b.lo[1]..b.hi[1] {
                     for x in b.lo[0]..b.hi[0] {
-                        let far = len(sub([x, y, z].map(|n| f64::from(n) + 0.5), *p));
-                        let least = near.entry([x, y, z]).or_insert(f64::MAX);
-                        *least = least.min(far);
+                        let far = len(sub([x, y, z].map(mid), p));
+                        let least = near.entry([x, y, z]).or_insert((f64::MAX, 0));
+                        if far < least.0 {
+                            *least = (far, i);
+                        }
                     }
                 }
             }
         }
-        for ([x, y, z], far) in near {
-            self.set(self.index(x, z), [y, y + 1], cut(far), [Some(paint), Some(0)]);
+        for ([x, y, z], (far, i)) in near {
+            // only near an end anything is beyond it: a way that goes round and round crosses the plane of its end again and again
+            let along = dot(sub([x, y, z].map(mid), way[i].at), way[i].way);
+            let beyond = if i == 0 { -along } else { f64::MIN };
+            let cut = cut(far, if i + 1 == way.len() { along.max(beyond) } else { beyond });
+            self.set(self.index(x, z), [y, y + 1], cut, [Some(paint), Some(0)]);
         }
     }
 
@@ -236,19 +255,21 @@ impl Solid {
     /// The solid tiles of a column that show a face to those of the column at `to`, along the x (0) or z (2) axis.
     pub fn beside(&self, axis: usize, [x, z]: [i32; 2], to: [i32; 2]) -> u128 {
         let (i, j) = (self.index(x, z), self.index(to[0], to[1]));
-        self.solid[i] & !self.none[axis][i] & self.show([self.solid[j], self.peek[j]], self.peek[i])
+        self.show(axis, i, [self.solid[j], self.hollow[j], self.peek[j]])
     }
     /// The same for the one above (`way` 1) or below (-1).
     pub fn stacked(&self, x: i32, z: i32, way: i32) -> u128 {
         let i = self.index(x, z);
         // beyond the ends all is solid
-        let next = |bits: u128, end: u128| if way > 0 { bits >> 1 | end << 127 } else { bits << 1 | end };
-        self.solid[i] & !self.none[1][i] & self.show([next(self.solid[i], 1), next(self.peek[i], 0)], self.peek[i])
+        let next = |bits: u128, end: u128| if way > 0 { (bits >> 1) | (end << 127) } else { (bits << 1) | end };
+        self.show(1, i, [next(self.solid[i], 1), next(self.hollow[i], 0), next(self.peek[i], 0)])
     }
-    /// Which faces are bare towards tiles that are solid and peek as given. Two that peek around the same bend lie behind the same
-    /// sheet: there is nothing to be seen between them.
-    fn show(&self, [solid, peek]: [u128; 2], own: u128) -> u128 {
-        !solid | peek & !own
+    /// Which solid tiles of a column show a face to others that are solid, hollow and peek as given. Two that peek around the same
+    /// bend lie behind the same sheet: there is nothing to be seen between them.
+    fn show(&self, axis: usize, i: usize, [solid, hollow, peek]: [u128; 3]) -> u128 {
+        let bare = !solid | (peek & !self.peek[i]);
+        let covered = self.none[axis][i] | (self.lined[axis][i] & (solid | hollow));
+        self.solid[i] & bare & !covered
     }
     fn tile(&self, [x, y, z]: [i32; 3]) -> usize {
         self.index(x, z) * TALL + (y.clamp(LOW, HIGH - 1) - LOW) as usize
@@ -267,14 +288,14 @@ pub fn hole(r: f64, trim: f64, [a, b]: [f64; 2], along: usize) -> Cut {
     let near = (a.abs() - 0.5).max(0.).hypot((b.abs() - 0.5).max(0.));
     let far = (a.abs() + 0.5).hypot(b.abs() + 0.5);
     if a.hypot(b) < r {
-        return Cut::Air;
+        return Cut::Hollow;
     }
     if near > r + 1.5 && far > r + trim {
         return Cut::Same;
     }
-    let mut none = [true; 3];
+    let mut none = [false; 3];
     none[along] = far <= r + trim;
-    Cut::Behind { none, peek: near < r }
+    Cut::Behind { lined: [0, 1, 2].map(|axis| axis != along), none, peek: near < r }
 }
 /// The same for something solid.
 pub fn post(r: f64, [a, b]: [f64; 2]) -> Cut {

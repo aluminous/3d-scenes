@@ -192,7 +192,7 @@ mod tests {
     #[test]
     #[ignore]
     fn crowds() {
-        for (side, spacing) in [(192, 1.), (96, 2.)] {
+        for (side, spacing) in [(192, 1.), (128, 2.), (112, 2.)] {
             let maze = Maze::new(Level { seed: 7, deep: 0 });
             let mut all = Vec::new();
             for i in 0..64 {

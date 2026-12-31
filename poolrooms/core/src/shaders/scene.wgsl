@@ -251,6 +251,12 @@ fn tile_at(p: vec2f, wide: vec2f, plan: vec4f, seed: f32) {
     joint = 1.0 - (1.0 - j.x) * (1.0 - j.y);
     own = hash3(floor(q) + seed * vec2f(157.0, 311.0));
     clear_ = saturate(1.6 - max(w.x, w.y) * 2.2);
+    if (plan.w == 0.0) {
+        // plaster and plastic have no tiles
+        clear_ = 0.0;
+        lean = vec2f(0.0);
+        return;
+    }
     // the glaze runs down towards the edges
     let to = (fract(q) - 0.5) * size;
     let edge = size * 0.5 - plan.w * 0.5 - abs(to);
@@ -420,8 +426,15 @@ fn mirrored(p: vec3f, r: vec3f) -> vec3f {
     let far = far_away(textureLoad(mirror_depth, vec2i(to * there), 0), normalize(ray)) - length(ray);
     var long = clamp(far, 0.0, 210.0);
     if (past_the_wall(at, at + down * long)) { long = 0.0; }
-    let c = textureSampleLevel(mirror, smooth_, on_screen(at + down * long), 0.0);
-    if (c.w > 0.9) { return unsqueeze(c.xyz); }
+    // that picture is a coarse one: four looks at it let its edges run straight
+    let uv = on_screen(at + down * long);
+    var c = vec4f(0.0);
+    for (var k = 0; k < 4; k++) {
+        let side = vec2f(f32(k & 1), f32(k >> 1u)) - 0.5;
+        // each a little farther along one of the axes, so that no two are in the same row
+        c += textureSampleLevel(mirror, smooth_, uv + (side * 1.1 + vec2f(-side.y, side.x) * 0.55) / there, 0.0);
+    }
+    if (c.w > 2.0) { return unsqueeze(c.xyz / c.w); }
     return unsqueeze(textureSampleLevel(mirror, smooth_, on_screen(at), 0.0).xyz);
 }
 
@@ -475,13 +488,16 @@ fn glaze(in: Surface, rays: bool) -> vec4f {
     let right = dpdx(in.at);
     let down = dpdy(in.at);
     let across = vec2f(dpdx(in.tile.y), dpdy(in.tile.y));
+    let bend = length(fwidth(in.up));
     var c = coat(in);
     let v = normalize(in.at - view.eye.xyz);
     let far = distance(in.at, view.eye.xyz);
     if (glows) { return finish(haze(c, c * 3.2, far), 1.0, in.clip.xy); }
-    // every tile on a bend is flat, so each mirrors something else
+    // every tile on a bend is flat, so each mirrors something else; plastic is as round as it looks
+    let plastic_ = tables.layouts[in.marks.y].w == 0.0;
     var up = normalize(cross(down, right));
     up *= select(-1.0, 1.0, dot(up, in.up) > 0.0);
+    if (plastic_) { up = normalize(in.up); }
     let along = normalize(in.along);
     var side = cross(up, along);
     // which way the tiles are counted across
@@ -494,13 +510,22 @@ fn glaze(in: Surface, rays: bool) -> vec4f {
         n = normalize(mix(n, up, film));
         let gloss = mix(shine * 0.5 * (1.0 - 0.8 * joint), 1.0, film);
         let share = gloss * (0.03 + 0.97 * grows(dot(n, -v)));
-        c *= 1.0 - 0.14 * film;
+        c *= 1.0 - 0.08 * film;
         let r = reflect(v, n);
         c = mix(c, mirrored(in.at, vec3f(r.x, max(r.y, 0.01), r.z)), share);
     } else {
         let share = shine * (1.0 - 0.85 * joint) * (0.042 + 0.958 * grows(dot(n, -v)));
-        if (rays) {
-            if (share > 0.004) { c = mix(c, met(in.at, reflect(v, n), up, view.eye.w * 2.0), min(share, 0.9)); }
+        if (rays && share > 0.004) {
+            let r = reflect(v, n);
+            var seen = vec3f(0.0);
+            if ((in.marks.w & 8u) != 0u) {
+                // inside a tube rays would meet the rough pile of tiles that they take it for
+                seen = light_near(in.at, r) * 0.5;
+            } else {
+                let spread = view.eye.w * 2.0 + select(0.0, bend * 2.0, plastic_);
+                seen = min(met(in.at, r, up, spread), vec3f(0.7 / max(spread, 0.01)));
+            }
+            c = mix(c, seen, min(share, 0.9));
         } else {
             c = mix(c, lies * 0.35, min(share, 0.6));
         }

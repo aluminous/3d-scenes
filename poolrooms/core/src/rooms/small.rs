@@ -113,10 +113,10 @@ impl Plot<'_> {
         let deep = self.chance.whole(6, 14);
         self.round_pool([u, v], r, deep);
         match self.mood {
-            Mood::Sun => self.s.oculus([u, v], r * 0.62, tall, 7, SKY),
-            Mood::Day => self.s.oculus([u, v], r * 0.7, tall, 3, DAY),
-            Mood::Dull => self.s.oculus([u, v], r * 0.7, tall, 3, DULL),
-            Mood::Bright => self.s.oculus([u, v], r * 0.5, tall, 2, self.electric),
+            Mood::Sun => self.s.oculus([u, v], r * 0.62, [tall, tall + 7], 2., SKY),
+            Mood::Day => self.s.oculus([u, v], r * 0.7, [tall, tall + 3], 2., DAY),
+            Mood::Dull => self.s.oculus([u, v], r * 0.7, [tall, tall + 3], 2., DULL),
+            Mood::Bright => self.s.oculus([u, v], r * 0.5, [tall, tall + 2], 2., self.electric),
             _ => {}
         }
         let glow = self.wet_lamp;
@@ -163,8 +163,11 @@ impl Plot<'_> {
                     _ => self.s.from(thick, lane),
                 };
                 let mut s = s.turned([2, 1, 0, 3][side]);
-                if door {
-                    s.arch([-5, 5], [floor, 10], [0, thick], [Some(paint), None]);
+                if door && corner {
+                    // two of these may cross here, and what is round does not go through each other
+                    s.carve([-5, floor, 0], [5, 14, thick]);
+                } else if door {
+                    s.arch([-5, 5], [floor, 10], [0, thick], [Some(paint); 2]);
                 } else {
                     let end = thick - 1;
                     s.arch([-4, 4], [floor, 8], [0, end], [Some(paint), None]);

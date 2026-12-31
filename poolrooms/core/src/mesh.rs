@@ -50,6 +50,9 @@ pub struct Mesh {
 
 /// Light is measured this far inside the edge of a sheet, so that it is clear on which side of a corner it is.
 const INSIDE: f64 = 0.03;
+/// Rays know what is bent only tile by tile, and those tiles stand out from it by up to this much. So its light is measured in front
+/// of them, and that of a ring as far from the wall it may end at.
+const CLEAR: f64 = 0.72;
 /// Flat sheets reach this much farther than they should, so that nothing shines through where many small ones end at a large one.
 const LAP: f64 = 1. / 256.;
 /// Water bends what is under it, so there sheets are made of pieces no larger than this.
@@ -70,12 +73,12 @@ pub fn mesh(at: [i32; 2], sheets: &[Sheet], lamps: &[Lamp], side: u32, spacing: 
             break places;
         }
         assert!(spacing < 1e3, "{} sheets do not fit into a picture {side} pixels wide", lit.len());
-        spacing *= 1.25;
+        spacing += 1.;
     };
     let mut mesh = Mesh { spacing, ..Mesh::default() };
     let corner = [f64::from(at[0]), 0., f64::from(at[1])];
     for (sheet, place) in lit.into_iter().zip(places) {
-        measure(&mut mesh, corner, sheet, grid(sheet, spacing), place);
+        measure(&mut mesh, corner, sheet, marks_on(sheet, spacing), place);
     }
     for sheet in sheets.iter().filter(|s| s.marks[3] & GLOW != 0) {
         glow(&mut mesh, corner, sheet);
@@ -86,9 +89,35 @@ pub fn mesh(at: [i32; 2], sheets: &[Sheet], lamps: &[Lamp], side: u32, spacing: 
     mesh
 }
 
-/// How many places to measure light at, along either side of a sheet. One in the middle is enough where it is narrow.
+/// Where to measure light along either side of a sheet. The places on flat ones lie on a grid that all of them share, and at their
+/// ends: where two of them meet both find the same light, and no edge shows on a smooth ceiling. Where one that is bent is narrow,
+/// its middle is enough.
+fn marks_on(sheet: &Sheet, spacing: f64) -> [Vec<f64>; 2] {
+    if let Form::Flat { at, u, v, .. } = sheet.form {
+        return [(u, 0), (v, 1)].map(|(way, i)| {
+            let long = sheet.size[i];
+            // how far it is from its beginning to the first line of the grid
+            let first = (-dot(at, way)).rem_euclid(spacing);
+            let lines = (0..).map(|k| first + f64::from(k) * spacing).take_while(|s| *s < long - 1e-6);
+            std::iter::once(0.).chain(lines.filter(|s| *s > 1e-6)).chain([long]).collect()
+        });
+    }
+    sheet.size.map(|long| {
+        let parts = if long < spacing * 0.75 { 0 } else { (long / spacing - 1e-6).ceil().max(1.) as u32 };
+        match parts {
+            0 => vec![long / 2.],
+            _ => (0..=parts).map(|k| long * f64::from(k) / f64::from(parts)).collect(),
+        }
+    })
+}
 fn grid(sheet: &Sheet, spacing: f64) -> [u32; 2] {
-    sheet.size.map(|n| if n < spacing * 0.75 { 1 } else { (n / spacing - 1e-6).ceil().max(1.) as u32 + 1 })
+    marks_on(sheet, spacing).map(|m| m.len() as u32)
+}
+/// Which of these places is at `s`, counted from 0, or how far it is on the way from one to the next.
+fn number_of(places: &[f64], s: f64) -> f64 {
+    let Some(last) = places.len().checked_sub(1).filter(|last| *last > 0) else { return 0. };
+    let i = places.partition_point(|p| *p <= s).clamp(1, last);
+    (i - 1) as f64 + (s - places[i - 1]) / (places[i] - places[i - 1])
 }
 
 /// Where a sheet's light goes in the picture. `turned`: the first side runs downwards.
@@ -131,8 +160,8 @@ fn corner(from: V3, p: &Point, tile: [f64; 2], light: [f64; 2], marks: [u8; 4], 
 }
 
 /// Where a sheet is cut into pieces: along `u` a bent one at every tile of its format, for each of them is flat. What has no tiles
-/// bends smoothly.
-fn cuts(sheet: &Sheet) -> [Vec<f64>; 2] {
+/// bends smoothly. `places`: where light is measured, for the picture of it has to be stretched evenly over each piece.
+fn cuts(sheet: &Sheet, places: &[Vec<f64>; 2]) -> [Vec<f64>; 2] {
     let bend = match sheet.form {
         Form::Flat { .. } => None,
         Form::Bent { step, .. } | Form::Ring { step, .. } | Form::Pipe { step, .. } => Some(step.abs()),
@@ -151,7 +180,12 @@ fn cuts(sheet: &Sheet) -> [Vec<f64>; 2] {
             _ => long,
         };
         let count = (long / piece - 1e-6).ceil().max(1.) as usize;
-        (0..=count).map(|k| (k as f64 * piece).min(long)).collect()
+        let mut all: Vec<f64> = (0..=count).map(|k| (k as f64 * piece).min(long)).collect();
+        let uneven = places[i].windows(3).filter(|p| (p[2] - 2. * p[1] + p[0]).abs() > 1e-6);
+        all.extend(uneven.map(|p| p[1]));
+        all.sort_by(f64::total_cmp);
+        all.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        all
     })
 }
 
@@ -181,19 +215,24 @@ fn laps(sheet: &Sheet) -> [[f64; 2]; 2] {
         // rings lie a little in front of the end of what is bent
         Form::Bent { .. } => [[0.; 2], [PROUD + LAP; 2]],
         Form::Pipe { .. } => [[0.; 2]; 2],
-        // and what they begin at may be cut into larger pieces, which come nearer to the middle
-        Form::Ring { radius, step, row, .. } => [[0.; 2], [(radius * (1. - (step / 2.).cos()) + 0.012) / row, 0.]],
+        // and what they begin at may be cut into larger pieces, which come nearer to the middle. Below the feet of an arch one must not
+        // look behind it, as it stands out from the wall
+        Form::Ring { up, radius, step, row, .. } => {
+            let whole = up[1] != 0. || (sheet.size[0] * step).abs() > TAU - 1e-6;
+            let feet = if whole { 0. } else { 0.04 / (radius * step.abs()) };
+            [[feet; 2], [(radius * (1. - (step / 2.).cos()) + PROUD) / row, 0.]]
+        }
     }
 }
 
-fn measure(mesh: &mut Mesh, from: V3, sheet: &Sheet, [w, h]: [u32; 2], place: Place) {
+fn measure(mesh: &mut Mesh, from: V3, sheet: &Sheet, places: [Vec<f64>; 2], place: Place) {
     let pixel = |s: f64, t: f64| {
-        let p = [s / sheet.size[0] * f64::from(w - 1), t / sheet.size[1] * f64::from(h - 1)];
+        let p = [number_of(&places[0], s), number_of(&places[1], t)];
         let p = if place.turned { [p[1], p[0]] } else { p };
         [p[0] + f64::from(place.at[0]) + 0.5, p[1] + f64::from(place.at[1]) + 0.5]
     };
     let first = mesh.corners.len();
-    let [us, vs] = cuts(sheet);
+    let [us, vs] = cuts(sheet, &places);
     for (j, &t) in vs.iter().enumerate() {
         for (i, &s) in us.iter().enumerate() {
             let lap = |i: usize, n: usize, [before, after]: [f64; 2]| match i {
@@ -212,13 +251,18 @@ fn measure(mesh: &mut Mesh, from: V3, sheet: &Sheet, [w, h]: [u32; 2], place: Pl
     let to = if sheet.under { &mut mesh.under } else { &mut mesh.above };
     weave(to, &mesh.corners, first, [us.len(), vs.len()]);
 
+    let [w, h] = [0, 1].map(|i| places[i].len() as u32);
+    let (ahead, end) = match sheet.form {
+        Form::Flat { .. } => (0., INSIDE),
+        Form::Bent { .. } | Form::Pipe { .. } => (CLEAR, INSIDE),
+        Form::Ring { row, .. } => (0., if sheet.size[1] > 1. { CLEAR / row } else { INSIDE }),
+    };
     for j in 0..h {
         for i in 0..w {
-            let part = |i: u32, n: u32| if n > 1 { f64::from(i) / f64::from(n - 1) } else { 0.5 };
-            let [s, t] = [part(i, w) * sheet.size[0], part(j, h) * sheet.size[1]];
-            let inside = |v: f64, long: f64| clamp(v, INSIDE.min(long / 2.), long - INSIDE.min(long / 2.));
-            let p = sheet.point(inside(s, sheet.size[0]), inside(t, sheet.size[1]));
-            let [x, y, z] = sub(p.at, from).map(|v| ((v + 64.) * 256.).round() as u32 & 0xffff);
+            let [s, t] = [places[0][i as usize], places[1][j as usize]];
+            let inside = |v: f64, long: f64, end: f64| clamp(v, INSIDE.min(long / 2.), long - end.min(long / 2.));
+            let p = sheet.point(inside(s, sheet.size[0], INSIDE), inside(t, sheet.size[1], end));
+            let [x, y, z] = sub(add(p.at, mul(p.up, ahead)), from).map(|v| ((v + 64.) * 256.).round() as u32 & 0xffff);
             let [a, b] = if place.turned { [j, i] } else { [i, j] };
             let [px, py] = [place.at[0] + a, place.at[1] + b];
             let last = if place.turned { [h - 1, w - 1] } else { [w - 1, h - 1] };
@@ -246,7 +290,7 @@ fn turn(at: V3, up: V3) -> u32 {
 
 fn glow(mesh: &mut Mesh, from: V3, sheet: &Sheet) {
     let first = mesh.corners.len();
-    let [us, vs] = cuts(sheet);
+    let [us, vs] = cuts(sheet, &[vec![], vec![]]);
     let size = sheet.size.map(|n| n.min(127.) as i8);
     for &t in &vs {
         for &s in &us {
@@ -324,6 +368,27 @@ mod tests {
         let l = m.lights[0];
         assert_eq!((l.at, l.up), ([90., 20., 152.], [0., -1., 0.]));
         assert_eq!((len(l.u), len(l.v)), (10., 12.));
+    }
+
+    /// However the walls of a room are cut into sheets, light is measured at the same places on both sides of a cut.
+    #[test]
+    fn sheets_that_meet_measure_at_the_same_places() {
+        let flat = |x: f64, z: f64, size: [f64; 2]| {
+            let form = Form::Flat { at: [x, 9., z], u: [-1., 0., 0.], v: [0., 0., 1.], up: [0., -1., 0.] };
+            Sheet { form, size, first: [0.; 2], marks: [0; 4], under: false }
+        };
+        let along = |s: &Sheet, i: usize, at: f64| -> Vec<f64> {
+            marks_on(s, 2.)[i].iter().map(|n| at + if i == 0 { -n } else { *n }).collect()
+        };
+        // one from -3 to 10, and one beside it from 3 to 8
+        let [a, b] = [along(&flat(10., 1., [13., 4.]), 0, 10.), along(&flat(8., 5., [5., 1.]), 0, 8.)];
+        assert_eq!(a, [10., 8., 6., 4., 2., 0., -2., -3.]);
+        assert_eq!(b, [8., 6., 4., 3.]);
+        assert_eq!(along(&flat(8., 5., [5., 1.]), 1, 5.), [5., 6.]);
+        // and the picture of the light is stretched evenly between them
+        let places = marks_on(&flat(8., 5., [5., 1.]), 2.);
+        assert_eq!([0., 1., 2., 4., 4.5, 5.].map(|s| number_of(&places[0], s)), [0., 0.5, 1., 2., 2.5, 3.]);
+        assert_eq!(cuts(&flat(8., 5., [5., 1.]), &places), [vec![0., 4., 5.], vec![0., 1.]]);
     }
 
     #[test]

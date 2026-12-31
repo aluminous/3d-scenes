@@ -73,7 +73,7 @@ pub const QUALITIES: [Quality; 3] = [
         pace: 8e6,
     },
     Quality {
-        care: Care { side: 128, spacing: 1.5, rays: 128, spread: 48 },
+        care: Care { side: 128, spacing: 2., rays: 160, spread: 48 },
         shade: 1536,
         taps: 5,
         mirrors: false,
@@ -488,8 +488,8 @@ impl Scene {
         seen.sort_by(|a, b| far(a).total_cmp(&far(b)));
         // chunks from one height to another, or None if nothing of that is in the picture
         let shown = |c: &Chunk, [y0, y1]: [f64; 2]| {
-            let lo = [f64::from(c.corner()[0]) - base[0] - 1., y0, f64::from(c.corner()[1]) - base[1] - 1.];
-            let hi = [lo[0] + 66., y1, lo[2] + 66.];
+            let lo = [c.lo[0] - base[0], y0, c.lo[2] - base[1]];
+            let hi = [c.hi[0] - base[0], y1, c.hi[2] - base[1]];
             let off = |i: usize| (lo[i] - eye[i]).max(eye[i] - hi[i]).max(0.);
             off(0).hypot(off(2)) < FARTHEST && in_sight(&clip, lo, hi)
         };
@@ -553,8 +553,8 @@ impl Scene {
             pass.set_bind_group(1, &self.near.group, &[]);
             for c in &seen {
                 let (range, ys) = match i {
-                    1 => (0..c.above, [-c.tall[1], 0.]),
-                    _ => (c.above..c.above + c.under, [c.tall[0], 0.]),
+                    1 => (0..c.above, [-c.hi[1], 0.]),
+                    _ => (c.above..c.above + c.under, [c.lo[1], 0.]),
                 };
                 if shown(c, ys) {
                     draw_chunk(&mut pass, c, range);
@@ -572,7 +572,7 @@ impl Scene {
             // whoever is in a slide sees nothing of the maze but through its ends: that lies in front of all else
             pass.set_viewport(0., 0., w as f32, h as f32, 0., 0.5);
         }
-        for c in seen.iter().filter(|c| shown(c, [0., c.tall[1]])) {
+        for c in seen.iter().filter(|c| shown(c, [0., c.hi[1]])) {
             draw_chunk(&mut pass, c, 0..c.above);
         }
         draw_things(&mut pass, &self.thing_look[0], false);

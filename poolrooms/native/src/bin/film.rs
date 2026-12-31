@@ -21,7 +21,7 @@ use native::*;
 use poolrooms::math::turns;
 use poolrooms::maze::{Level, Maze};
 use poolrooms::scene::QUALITIES;
-use poolrooms::stage::{Now, Show, Stage, Stand};
+use poolrooms::stage::{Light, Now, Show, Stage, Stand};
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -59,7 +59,7 @@ fn main() {
     let (gpu, _) = open();
     let start = Instant::now();
     let quality = QUALITIES[number("quality", "0") as usize];
-    let mut stage = Stage::new(gpu, FORMAT, quality, size, number("luck", "0") as u64, show);
+    let mut stage = Stage::new(gpu, FORMAT, quality, size, number("luck", "0") as u64, Light::Any, show);
     stage.wishes.every = number("each", "12");
     if keys.contains_key("mouth") {
         stage.begin(before(number("mouth", "0") as usize));

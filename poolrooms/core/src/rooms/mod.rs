@@ -76,7 +76,11 @@ fn front(room: &Room, gaps: &[Gap], main: Option<usize>) -> i32 {
         Kind::Landing | Kind::Slides | Kind::Chute => {
             let [x0, z0, x1, z1] = room.inside();
             let sides = [x1 - x0, z1 - z0];
-            let free = |side: usize| lanes(sides[side % 2]).filter(|&at| clear(gaps, side, at - 8, at + 8)).count();
+            let fits = |side: usize, at: i32| match room.kind {
+                Kind::Chute => slides::fits(gaps, sides, side, at),
+                _ => clear(gaps, side, at - 8, at + 8),
+            };
+            let free = |side: usize| lanes(sides[side % 2]).filter(|&at| fits(side, at)).count();
             let best = |&side: &usize| match (room.kind, free(side)) {
                 (Kind::Slides, free) => (free, 0, 0),
                 (_, free) => (free.min(1), sides[1 - side % 2], free),

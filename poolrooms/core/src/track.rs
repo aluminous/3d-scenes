@@ -73,6 +73,17 @@ impl Track {
         let [turn, up] = turns(steps[steps.len() - 1].way);
         Self { steps, turn, up }
     }
+    /// How far a curve from one step to another strays from the way between them.
+    pub fn strays(&self, from: usize, to: usize) -> f64 {
+        let (a, b) = (self.steps[from], self.steps[to]);
+        let part = |i: usize| (i - from) as f64 / (to - from) as f64;
+        let far = |i| len(sub(curve([a.at, b.at], [a.way, b.way], part(i)), self.steps[i].at));
+        (from + 1..to).map(far).fold(0., f64::max)
+    }
+    /// The same way so many tiles farther along `x`.
+    pub fn aside(&self, by: f64) -> Self {
+        self.moved(|p| add(p, [by, 0., 0.]), |w| w)
+    }
     /// The place `s` tiles along it. Beyond its ends it goes on straight.
     pub fn at(&self, s: f64) -> Step {
         let last = self.steps.len() - 1;

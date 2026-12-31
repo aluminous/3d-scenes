@@ -103,7 +103,8 @@ pub fn choose(level: Level, plan: &mut Plan, chance: &mut Chance) {
     let best = plan.rooms.iter().enumerate().filter(|(_, r)| fits(r)).min_by_key(|(_, r)| suits(r));
     if let Some((i, _)) = best {
         let room = &mut plan.rooms[i];
-        (room.kind, room.wet, room.tall) = (Kind::Landing, false, room.tall.max(24));
+        // so high that the slide comes in above the doors
+        (room.kind, room.wet, room.tall) = (Kind::Landing, false, room.tall.max(31));
         if matches!(room.mood, Mood::Dark) {
             room.mood = Mood::Day;
         }

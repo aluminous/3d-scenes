@@ -28,5 +28,6 @@ pub mod things;
 pub mod tiles;
 pub mod track;
 pub mod walk;
+pub mod wallpaper;
 pub mod wander;
 pub mod waves;

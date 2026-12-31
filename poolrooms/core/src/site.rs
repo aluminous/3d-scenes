@@ -137,6 +137,8 @@ impl Works {
 const PART: i32 = 16;
 /// How far a rim stands out from the tiles around it.
 pub const PROUD: f64 = 0.012;
+/// And how far it reaches into a bent wall that it ends at.
+pub const OVER: f64 = 0.05;
 /// Slides are tubes: half of how wide they are inside, how thick they are, and how far the rings stand out that join their parts.
 pub const BORE: f64 = 4.4;
 pub const SHELL: f64 = 0.25;
@@ -147,6 +149,8 @@ const OPEN: usize = 14;
 const SIDES: u32 = 40;
 /// What closes a tube where one can not look any farther into it.
 const DARK: Marks = [NIGHT, SMOOTH, 0, 4];
+/// Added to the last mark for the inside of a tube: what rays know of it is too rough for it to mirror anything.
+const INSIDE: u8 = 8;
 /// Farther from the middle of a room there is nothing that belongs to it.
 const FAR: i32 = 512;
 fn turned_back(step: Step) -> Step {
@@ -245,8 +249,9 @@ impl Site<'_> {
                 _ => cut([frame.back(if axis == 0 { [0., p] } else { [p, 0.] })[if own == 0 { 1 } else { 0 }], q]),
             };
             // it speaks of the axes of the room
-            if let Cut::Behind { none, .. } = &mut cut {
+            if let Cut::Behind { lined, none, .. } = &mut cut {
                 if axis != own {
+                    lined.swap(0, 2);
                     none.swap(0, 2);
                 }
             }
@@ -294,10 +299,12 @@ impl Site<'_> {
             }
         }
     }
-    /// Tiles around something round, one row after the other: on a floor (`up` 1) or a ceiling (-1).
+    /// Tiles around something round, one row after the other: on a floor (`up` 1) or a ceiling (-1). `wide`: how far out they go. The
+    /// rows are made a little narrower or wider, so that there is a whole number of them.
     #[allow(clippy::too_many_arguments)]
-    pub fn rim(&mut self, [u, v]: [f64; 2], radius: f64, y: f64, up: f64, rows: u32, n: u32, marks: Marks) {
+    pub fn rim(&mut self, [u, v]: [f64; 2], radius: f64, wide: f64, y: f64, up: f64, n: u32, marks: Marks) {
         let step = TAU / f64::from(n);
+        let rows = wide.round().max(1.);
         for first in (0..n).step_by(PART as usize) {
             let form = Form::Ring {
                 at: self.frame.point([u, y + PROUD * up, v]),
@@ -307,10 +314,10 @@ impl Site<'_> {
                 radius,
                 from: step * f64::from(first),
                 step,
-                row: 1.,
+                row: wide / rows,
             };
             let count = (n - first).min(PART as u32);
-            self.sheet(form, [f64::from(count), f64::from(rows)], [f64::from(first), 0.], marks, y < 0.);
+            self.sheet(form, [f64::from(count), rows], [f64::from(first), 0.], marks, y < 0.);
         }
     }
     /// A round hole in the floor, from `y0` up to the floor at `y1`, with two rows of tiles around it.
@@ -319,14 +326,14 @@ impl Site<'_> {
         let n = around(r, TAU, 4);
         let roles = if y1 < 0 { [Role::PoolEdge, Role::PoolFloor] } else { [Role::Edge, Role::Floor] };
         let [edge, floor] = roles.map(|r| self.marks(r));
-        self.rim(at, r + 1., f64::from(y1), 1., 1, n, floor);
-        self.rim(at, r, f64::from(y1), 1., 1, n, edge);
+        self.rim(at, r + 1., 1., f64::from(y1), 1., n, floor);
+        self.rim(at, r, 1., f64::from(y1), 1., n, edge);
     }
-    /// A round hole in the ceiling at `y0`, up to `y1`. `rows`: how many rows of tiles around it, 2 at least.
-    pub fn hood(&mut self, at: [f64; 2], r: f64, [y0, y1]: [i32; 2], rows: u32) {
-        self.shaft(at, r, [y0, y1], 2.);
+    /// A round hole in the ceiling at `y0`, up to `y1`. `wide`: how far the tiles go that lie around it, 2 at least.
+    pub fn hood(&mut self, at: [f64; 2], r: f64, [y0, y1]: [i32; 2], wide: f64) {
+        self.shaft(at, r, [y0, y1], wide);
         let ceiling = self.marks(Role::Ceiling);
-        self.rim(at, r, f64::from(y0), -1., rows, around(r, TAU, 4), ceiling);
+        self.rim(at, r, wide, f64::from(y0), -1., around(r, TAU, 4), ceiling);
     }
     /// The same without the tiles around it. `trim`: how much of what lies around
     /// it something else covers.
@@ -343,11 +350,10 @@ impl Site<'_> {
             self.drum([u, v], r, [y0.max(0), y1], [0, n], n, false, marks);
         }
     }
-    /// A round light over an opening in the ceiling.
-    pub fn oculus(&mut self, at: [f64; 2], r: f64, ceiling: i32, deep: i32, glow: u8) {
-        self.hood(at, r, [ceiling, ceiling + deep], 2);
+    /// A round light over an opening in the ceiling. `wide`: as for [`Self::hood`].
+    pub fn oculus(&mut self, at: [f64; 2], r: f64, [ceiling, top]: [i32; 2], wide: f64, glow: u8) {
+        self.hood(at, r, [ceiling, top], wide);
         let [a, b] = [-1., 1.].map(|s| at.map(|c| (c + s * (r + 1.)).floor() as i32));
-        let top = ceiling + deep;
         self.light([a[0], top, a[1]], [b[0] + 1, top + 1, b[1] + 1], glow);
     }
 
@@ -382,19 +388,26 @@ impl Site<'_> {
     }
     /// The tiles that stand around an arch, on the wall it is in. `front`: on the side of `v0`.
     fn frame_of(&mut self, [u, y]: [f64; 2], radius: f64, v: i32, front: bool, span: [f64; 2], marks: Marks) {
-        let n = around(radius, span[1] - span[0], 1);
+        let n = f64::from(around(radius, span[1] - span[0], 1));
+        let step = (span[1] - span[0]) / n;
         let side = if front { -1. } else { 1. };
-        let form = Form::Ring {
-            at: self.frame.point([u, y, f64::from(v) + side * PROUD]),
-            x: self.frame.way([1., 0., 0.]),
-            y: [0., 1., 0.],
-            up: self.frame.way([0., 0., side]),
-            radius,
-            from: span[0],
-            step: (span[1] - span[0]) / f64::from(n),
-            row: TRIM,
-        };
-        self.sheet(form, [f64::from(n), 1.], [0., 0.], marks, false);
+        // where the water stands along its inner and its outer edge, in tiles from its beginning: between those both parts are drawn
+        let dips = y + radius * span[0].sin() < -1e-6;
+        let [inner, outer] = [radius, radius + TRIM].map(|r| ((-y / r).max(-1.).asin() - span[0]) / step);
+        let parts = if dips { vec![[0., outer], [inner, n - inner], [n - outer, n]] } else { vec![[0., n]] };
+        for (i, [a, b]) in parts.into_iter().enumerate() {
+            let form = Form::Ring {
+                at: self.frame.point([u, y, f64::from(v) + side * PROUD]),
+                x: self.frame.way([1., 0., 0.]),
+                y: [0., 1., 0.],
+                up: self.frame.way([0., 0., side]),
+                radius,
+                from: span[0] + step * a,
+                step,
+                row: TRIM,
+            };
+            self.sheet(form, [b - a, 1.], [a, 0.], marks, dips && i != 1);
+        }
     }
     /// An opening with a round top through a wall that reaches from `v0` to `v1`. `y`: where it begins, and where it bends. `trims`:
     /// the paint of the rooms on either side, or none if nothing is to be seen of that side.
@@ -402,13 +415,19 @@ impl Site<'_> {
         self.carve([u0, y0, v0], [u1, spring, v1]);
         let (r, u) = (f64::from(u1 - u0) / 2., f64::from(u0 + u1) / 2.);
         let (y, top) = (f64::from(spring), spring + r.ceil() as i32 + 3);
-        self.round(2, [u0 - 3, spring, v0], [u1 + 3, top, v1], |[p, q]| hole(r, TRIM, [p - u, q - y], 2));
+        // the tiles beside its feet keep their faces: from right below one looks in between the wall and the tiles that stand on it
+        let trim = |q: f64| if q < y + 1. { 0. } else { TRIM };
+        self.round(2, [u0 - 3, spring, v0], [u1 + 3, top, v1], |[p, q]| hole(r, trim(q), [p - u, q - y], 2));
         let wall = self.marks(Role::Wall);
         self.soffit([u, y], r, [v0, v1], [0., PI], [wall; 2]);
-        for (i, paint) in trims.into_iter().enumerate() {
+        self.trims([u, y], r, [v0, v1], [0., PI], trims);
+    }
+    /// The tiles around both ends of something round.
+    fn trims(&mut self, at: [f64; 2], r: f64, ends: [i32; 2], span: [f64; 2], paints: [Option<u8>; 2]) {
+        for (i, paint) in paints.into_iter().enumerate() {
             let Some(paint) = paint else { continue };
             let marks = self.painted(paint).trim();
-            self.frame_of([u, y], r, [v0, v1][i], i == 0, [0., PI], marks);
+            self.frame_of(at, r, ends[i], i == 0, span, marks);
         }
     }
     /// What the tiles around an arch look like.
@@ -437,14 +456,16 @@ impl Site<'_> {
         let marks = self.marks(role);
         self.soffit([u, y], r, [v0, v1], [0., PI], [marks; 2]);
     }
-    /// A round tunnel along `v` with a flat floor. `middle`: the height of its middle.
-    pub fn tunnel(&mut self, u: f64, middle: f64, r: f64, floor: i32, [v0, v1]: [i32; 2]) {
+    /// A round tunnel along `v` with a flat floor. `y`: the height of its middle. `trims`: as for an arch.
+    pub fn tunnel(&mut self, [u, y]: [f64; 2], r: f64, floor: i32, [v0, v1]: [i32; 2], trims: [Option<u8>; 2]) {
+        let low = ((f64::from(floor) - y) / r).asin();
+        assert!(low.is_finite(), "the floor of a tunnel has to touch what is round");
         let [a, b] = [-1., 1.].map(|s| (u + s * (r + 3.)).floor() as i32);
-        let top = (middle + r + 3.).ceil() as i32;
-        self.round(2, [a, floor, v0], [b + 1, top, v1], |[p, q]| hole(r, 0., [p - u, q - middle], 2));
-        let low = ((f64::from(floor) - middle) / r).asin();
+        let top = (y + r + 3.).ceil() as i32;
+        self.round(2, [a, floor, v0], [b + 1, top, v1], |[p, q]| hole(r, TRIM, [p - u, q - y], 2));
         let marks = [self.marks(Role::Wall), self.marks(Role::PoolWall)];
-        self.soffit([u, middle], r, [v0, v1], [low, PI - low], marks);
+        self.soffit([u, y], r, [v0, v1], [low, PI - low], marks);
+        self.trims([u, y], r, [v0, v1], [low, PI - low], trims);
     }
 
     /// Steps that lead up along `v`: from `y0`, the floor before the first one, up to `y1`. Each is `rise` high and `tread` deep.
@@ -475,10 +496,9 @@ impl Site<'_> {
             self.flange(&way, i, marks);
         }
         self.flange(&way, last - 1, marks);
-        let solid: Vec<_> = way.steps[..open].iter().map(|s| s.at).collect();
         let all = cuboid([i32::MIN; 3], [i32::MAX; 3]);
-        let stands = |far| if far < BORE - 0.6 { Cut::Stands } else { Cut::Same };
-        self.works.solid.along(all, &solid, BORE, self.paint, stands);
+        let stands = |far, beyond| if far < BORE - 0.6 && beyond < 0. { Cut::Stands } else { Cut::Same };
+        self.works.solid.along(all, &way.steps[..open], BORE, self.paint, stands);
         self.slide(Slide { way, colour, leaves: false });
     }
     /// A slide that begins in the front of something solid: a round opening `way` leads into, straight along `v` at first and then
@@ -492,22 +512,24 @@ impl Site<'_> {
         let last = way.steps.len() - 1;
         let marks = [colour, SMOOTH, 0, 0];
         self.pipe(&way, [0, last], BORE, false, marks);
-        self.disc(way.steps[last], [0.02, BORE], DARK);
+        self.disc(turned_back(way.steps[last]), [0.02, BORE], DARK);
         // its lip stands out from the wall
         self.disc(turned_back(way.steps[0]), [BORE - 0.05, BORE + FLANGE], marks);
         self.pipe(&way, [0, 1], BORE + FLANGE, true, marks);
-        let inside: Vec<_> = way.steps[2..].iter().map(|s| s.at).collect();
         // nothing in front of the wall is touched
         let behind = frame.cuboid([-FAR, LOW, wall], [FAR, HIGH, wall + FAR]);
-        self.works.solid.along(behind, &inside, BORE + 1.5, self.paint, |far| match far {
-            f if f < BORE => Cut::Air,
-            // no farther out than whatever touches the air inside: the next ones may show a face to the room
-            f if f < BORE + 1.01 => Cut::Behind { none: [true; 3], peek: f < BORE + 0.87 },
+        self.works.solid.along(behind, &way.steps[2..], BORE + 1.5, self.paint, |far, beyond| match far {
+            f if f < BORE && beyond < 0. => Cut::Hollow,
+            // no farther out than whatever touches the air inside
+            f if f < BORE + 1.01 && beyond < 1.01 => {
+                Cut::Behind { lined: [true; 3], none: [false; 3], peek: f < BORE + 0.87 && beyond < 0.87 }
+            }
             _ => Cut::Same,
         });
         let [a, b] = [-1., 1.].map(|s| [u, y].map(|c| (c + s * (BORE + 3.)).floor() as i32));
         self.round(2, [a[0], a[1], wall], [b[0] + 1, b[1] + 1, wall + 1], |[p, q]| hole(BORE, TRIM, [p - u, q - y], 2));
-        self.frame_of([u, y], BORE, wall, true, [0., TAU], [trim[0], MOSAIC, trim[2], trim[3]]);
+        // it laps over what it begins at, and that must not show inside the tube
+        self.frame_of([u, y], BORE + 0.1, wall, true, [0., TAU], [trim[0], MOSAIC, trim[2], trim[3]]);
         self.slide(Slide { way, colour, leaves: true });
     }
     fn slide(&mut self, slide: Slide) {
@@ -517,13 +539,18 @@ impl Site<'_> {
         }
     }
     /// The wall of a tube between two steps of its way. This and what follows count in the maze's own directions.
-    fn pipe(&mut self, way: &Track, [from, to]: [usize; 2], radius: f64, out: bool, marks: Marks) {
-        for i in (from..to).step_by(8) {
-            let j = (i + 8).min(to);
+    fn pipe(&mut self, way: &Track, [from, to]: [usize; 2], radius: f64, out: bool, mut marks: Marks) {
+        marks[3] |= if out { 0 } else { INSIDE };
+        let mut i = from;
+        while i < to {
+            // in pieces as long as the bends allow: what is inside must not come through what is outside
+            let fits = |long: usize| i % long == 0 && i + long <= to && way.strays(i, i + long) < SHELL * 0.1;
+            let j = i + [8, 4, 2].into_iter().find(|&long| fits(long)).unwrap_or(1);
             let long = (j - i) as f64;
             let step = TAU / f64::from(SIDES);
             let form = Form::Pipe { a: way.steps[i], b: way.steps[j], long, radius, from: 0., step, out };
             self.sheet(form, [f64::from(SIDES), long], [0., i as f64], marks, false);
+            i = j;
         }
     }
     /// A ring across a tube, seen from where it leads. `radii`: where it begins and ends.
@@ -536,8 +563,9 @@ impl Site<'_> {
     /// Where two parts of a tube are screwed together.
     fn flange(&mut self, way: &Track, i: usize, marks: Marks) {
         self.pipe(way, [i, i + 1], BORE + FLANGE, true, marks);
-        self.disc(way.steps[i + 1], [BORE, BORE + FLANGE], marks);
-        self.disc(turned_back(way.steps[i]), [BORE, BORE + FLANGE], marks);
+        // they begin a little below the wall of the tube, which is not as round as they are
+        self.disc(way.steps[i + 1], [BORE + SHELL * 0.7, BORE + FLANGE], marks);
+        self.disc(turned_back(way.steps[i]), [BORE + SHELL * 0.7, BORE + FLANGE], marks);
     }
 
     /// A lamp in a wall. `way`: where it shines, in the room's own directions.
@@ -617,7 +645,7 @@ mod tests {
             s.column([33., 10.], 2.5, [1, 30], Role::Wall);
             s.porthole([28., 9.], 4., [20, 24], [Some(0), None]);
         });
-        closed(|s| s.tunnel(20., 6., 10., WADE, [0, 40]));
+        closed(|s| s.tunnel([20., 6.], 10., WADE, [0, 40], [Some(0), None]));
     }
 
     const WADE: i32 = crate::tiles::WADE;
@@ -625,7 +653,7 @@ mod tests {
     #[test]
     fn a_tunnel_is_cut_at_the_water() {
         let mut works = Works::new([0, 0]);
-        works.site(Frame::of([0, 0, 64, 64], 0, false).0, 0).tunnel(32., 6., 10., WADE, [10, 20]);
+        works.site(Frame::of([0, 0, 64, 64], 0, false).0, 0).tunnel([32., 6.], 10., WADE, [10, 20], [None; 2]);
         let ends: Vec<_> =
             works.sheets.iter().map(|s| (s.under, [0., s.size[0]].map(|u| s.point(u, 0.).at[1]))).collect();
         assert_eq!(ends.len(), 3);

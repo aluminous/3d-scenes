@@ -1,6 +1,7 @@
 //! The landmarks: one large hall in every block.
 
 use super::*;
+use crate::site::OVER;
 use crate::things::{Thing, What};
 
 impl Plot<'_> {
@@ -134,13 +135,15 @@ impl Plot<'_> {
         let tall = self.tall;
         self.shell();
         let [m, n] = self.mid();
-        let r = m.min(n) - 13.;
+        let r = m.min(n) - 15.;
         // the roof goes up in rings, each narrower than the one below it
         let rings = if self.small() { 3 } else { 5 };
         let narrow = (r - 9.) / f64::from(rings);
         for i in 0..rings {
             let from = tall + i * 5;
-            self.s.hood([m, n], r - narrow * f64::from(i), [from, from + 5], 2);
+            // the ceiling around it reaches as far as the wall of the ring below
+            let wide = if i == 0 { 2. } else { narrow + OVER };
+            self.s.hood([m, n], r - narrow * f64::from(i), [from, from + 5], wide);
         }
         let top = tall + rings * 5;
         let glow = match self.mood {
@@ -150,15 +153,17 @@ impl Plot<'_> {
             Mood::Bright => self.electric,
             _ => NIGHT_SKY,
         };
-        self.s.oculus([m, n], 8., top, 4, glow);
+        self.s.oculus([m, n], 8., [top, top + 4], narrow + 1. + OVER, glow);
         // the pool, and a round step in it
-        let wide = r - 5.;
+        let wide = r - 3.;
         self.round_pool([m, n], wide, 3);
         self.s.pit([m, n], wide - 5., [-12, -3]);
         let count = (r * TAU / 14.).round() as i32 / 4 * 4;
         for i in 0..count {
             let a = TAU * (f64::from(i) + 0.5) / f64::from(count);
-            self.post([m + a.cos() * r, n + a.sin() * r], 1.9, [0, tall]);
+            // not under the round opening above them, but beside it
+            let at = r + 4.;
+            self.post([m + a.cos() * at, n + a.sin() * at], 1.9, [0, tall]);
         }
         let lamp = self.wet_lamp;
         for i in 0..8 {

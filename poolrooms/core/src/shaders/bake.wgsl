@@ -268,10 +268,17 @@ fn sample_at(s: vec4u) -> vec3f {
     return vec3f(f32(s.x & 0xffffu), f32(s.x >> 16u), f32(s.y & 0xffffu)) / 256.0 - 64.0 + job.corner.xyz;
 }
 fn sample_up(s: vec4u) -> vec3f { return normalize(unpack4x8snorm(s.z).xyz); }
-// Away from the surface until it is in the air: what is bent is known to rays only roughly.
+// Away from the surface until it is in the air: what is bent is known to rays only roughly. At its foot the air is to one side.
 fn off(p: vec3f, n: vec3f) -> vec4f {
     for (var k = 0; k < 5; k++) {
         let q = p + n * (0.03 + 0.35 * f32(k));
+        if (!is_solid(q)) { return vec4f(q, 1.0); }
+    }
+    let u = across(n);
+    let v = cross(n, u);
+    for (var k = 0; k < 16; k++) {
+        let a = 0.7853982 * f32(k);
+        let q = p + n * 0.3 + (u * cos(a) + v * sin(a)) * select(0.6, 1.3, k > 7);
         if (!is_solid(q)) { return vec4f(q, 1.0); }
     }
     return vec4f(p, 0.0);

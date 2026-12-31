@@ -8,6 +8,8 @@
 //!     block=0/0  spot=0            a good place in this block, the best first
 //!     kind=Rotunda  n=0  mood=Dark  style=Vault    the best place in the n-th room of this kind that is found
 //!     find=Buoy  n=0  far=14       the n-th of these things that is found, from so far away
+//!     door=Moon  n=0  far=24       the n-th opening of this form, `turn=1.6` from there to the side, from the other side if `far` is
+//!                                  less than 0
 //!     eye=0/11/0  to=10/5/0  fov=62    somewhere else, in tiles
 //!     map=1                        prints the plan of the block
 //!     radius=70                    how much of the maze must have its light, in tiles around the eye
@@ -25,7 +27,7 @@ use poolrooms::near::{self, Maze as _};
 use poolrooms::scene::{Eye, Scene, QUALITIES};
 use poolrooms::site::{Spot, Works};
 use poolrooms::things::{Thing, What};
-use poolrooms::tiles::CHUNK;
+use poolrooms::tiles::{CELL, CHUNK};
 use poolrooms::walk::march;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -86,6 +88,17 @@ impl<'a> Shot<'a> {
             let from = add(t.at, mul(ahead(t.turn + self.number("turn", 0.5), 0.), self.number("far", 14.)));
             let to = [t.at[0], t.at[1] + self.number("up", 1.), t.at[2]];
             return Eye::looking([from[0], 11., from[2]], to, self.number("fov", 50.).to_radians());
+        }
+        if let Some(form) = self.0.get("door") {
+            let doors = blocks.iter().flat_map(|b| maze.plan(*b).doors.clone());
+            let mut found = doors.filter(|d| format!("{:?}", d.form) == *form);
+            let d = found.nth(self.number("n", 0.) as usize).expect("no such door anywhere near");
+            let mid = f64::from(d.cell[1 - d.way] * CELL + d.wide * CELL / 2);
+            let at = f64::from(d.cell[d.way] * CELL);
+            let to = if d.way == 0 { [at, 9., mid] } else { [mid, 9., at] };
+            let straight = if d.way == 0 { PI / 2. } else { PI };
+            let from = add(to, mul(ahead(straight + self.number("turn", 0.35), 0.), -self.number("far", 24.)));
+            return Eye::looking([from[0], 11.8, from[2]], to, self.number("fov", 62.).to_radians());
         }
         let block = self.list("block", '/', [0.; 2]).map(|n| n as i32);
         let from = |s: &Spot| Eye::looking(s.eye, s.to, s.fov);

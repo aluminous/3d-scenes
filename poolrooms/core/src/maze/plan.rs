@@ -716,7 +716,8 @@ impl Draft {
                     (Form::Door, 3.),
                     (Form::Arch, 3.),
                     (Form::Wide, if wide > 1 { 9. } else { 0. }),
-                    (Form::Moon, 0.5),
+                    // it is wider than a cell
+                    (Form::Moon, if long >= 3 { 1.2 } else { 0. }),
                     (Form::Slot, 0.7),
                 ])
             };

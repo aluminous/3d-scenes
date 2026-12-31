@@ -2,7 +2,7 @@
 
 use super::Gap;
 use crate::finish::{paint, skin, Theme, NIGHT, SMOOTH};
-use crate::maze::{Door, Form, Room};
+use crate::maze::{Door, Form, Kind, Room, Style};
 use crate::site::{Frame, Site, Works};
 use crate::tiles::*;
 
@@ -24,7 +24,8 @@ impl Form {
 /// The opening as one of its rooms sees it, in the directions of the maze.
 pub fn gap(door: &Door, room: &Room, low: bool) -> Gap {
     let inside = room.inside();
-    let half = door.form.half(door.wide);
+    // the tiles around something round need room, too
+    let half = door.form.half(door.wide) + if door.form == Form::Moon { 2 } else { 0 };
     let mid = door.cell[1 - door.way] * CELL + door.wide * CELL / 2 - inside[1 - door.way];
     let side = match (door.way, low) {
         (0, true) => 1,
@@ -57,11 +58,11 @@ pub fn open(works: &mut Works, door: &Door, rooms: [&Room; 2]) {
         Form::Door => s.carve([-half, floor, 0], [half, roof.min(floor + 14), WALL]),
         Form::Slot => s.carve([-half, floor, 0], [half, (roof - 2).clamp(15, 26), WALL]),
         Form::Arch => arch(&mut s, 0, 5, [floor, roof.min(15)], trims),
-        // so large that nobody hits their head
-        Form::Moon if roof >= floor + 16 => {
-            s.tunnel(0., f64::from(floor) + 6.6, 7.2, floor, [0, WALL]);
+        // so large that nobody hits their head, if nothing stands beside it
+        Form::Moon if roof >= floor + 16 && !rooms.iter().any(|r| (r.kind, r.style) == (Kind::Street, Style::Ribs)) => {
+            s.tunnel([0., f64::from(floor) + 6.6], 7.2, floor, [0, WALL], trims);
         }
-        Form::Moon => s.carve([-5, floor, 0], [5, roof, WALL]),
+        Form::Moon => arch(&mut s, 0, 5, [floor, roof.min(15)], trims),
         Form::Wide if roof >= 15 && (door.cell[0] + door.cell[1]) % 2 == 0 => {
             s.carve([-half, floor, 0], [half, 15, WALL]);
             for lane in lanes.skip(1) {

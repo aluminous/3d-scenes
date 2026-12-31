@@ -6,7 +6,6 @@ use crate::math::*;
 use crate::mesh::Corner;
 use crate::near::Chunk;
 use crate::scene::{draw_chunk, in_sight};
-use crate::tiles::CHUNK;
 use wgpu::*;
 
 /// How far it reaches from the middle, in tiles.
@@ -113,9 +112,8 @@ impl Shade {
         let [x, y, z] = sun.to.map(|v| v as f32);
         gpu.write(&self.uniform, 0, &[Uniform { clip, sun: [x, y, z, 0.] }]);
         let within = |c: &&&Chunk| {
-            let [x, z] = [0, 1].map(|i| f64::from(c.corner()[i]) - base[i]);
-            let side = f64::from(CHUNK);
-            in_sight(&clip, [x, c.tall[0], z], [x + side, c.tall[1], z + side])
+            let local = |[x, y, z]: V3| [x - base[0], y, z - base[1]];
+            in_sight(&clip, local(c.lo), local(c.hi))
         };
         let seen: Vec<&Chunk> = seen.iter().filter(within).copied().collect();
         let mut there: Vec<_> = seen.iter().map(|c| c.at).collect();

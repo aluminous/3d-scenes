@@ -39,8 +39,9 @@ pub struct Chunk {
     /// The surface of its water: x and z of the corners of so many triangles.
     pub water: Buffer,
     pub wet: u32,
-    /// How far up and down it goes.
-    pub tall: [f64; 2],
+    /// From where to where what is drawn of it reaches: something bent may end beyond its edge.
+    pub lo: V3,
+    pub hi: V3,
     /// Whether the open sky is above some of it.
     pub sky: bool,
     open: Buffer,
@@ -69,9 +70,11 @@ impl Chunk {
             mesh(solid.at, &all, &lamps, care.side, care.spacing);
         let (above_count, under_count) = (above.len() as u32, under.len() as u32);
         above.extend(under);
-        let tall = corners.iter().fold([f64::MAX, f64::MIN], |[lo, hi], c| {
-            let y = f64::from(c.at[1]) / 256.;
-            [lo.min(y), hi.max(y)]
+        let corner = [solid.at[0], 0, solid.at[1]].map(f64::from);
+        let own = [corner, [corner[0] + f64::from(CHUNK), 0., corner[2] + f64::from(CHUNK)]];
+        let [lo, hi] = corners.iter().fold(own, |[lo, hi], c| {
+            let at: V3 = std::array::from_fn(|k| corner[k] + f64::from(c.at[k]) / 256.);
+            [std::array::from_fn(|k| lo[k].min(at[k])), std::array::from_fn(|k| hi[k].max(at[k]))]
         });
         let triangles = |[x, z, u, v]: [i32; 4]| [[x, z], [u, z], [u, v], [x, z], [u, v], [x, v]];
         let pools: Vec<_> = water(&solid).into_iter().flat_map(triangles).map(|c| c.map(|n| n as f32)).collect();
@@ -89,7 +92,8 @@ impl Chunk {
             under: under_count,
             water: gpu.filled("water", BufferUsages::VERTEX, &pools),
             wet: pools.len() as u32,
-            tall,
+            lo,
+            hi,
             sky: lights.iter().any(|l| shine(l.glow) == Shine::Sky),
             open: gpu.filled("open", BufferUsages::STORAGE, &padded(&lists.open)),
             open_count: lists.open.len() as u32,
@@ -108,6 +112,10 @@ impl Chunk {
     /// Its corner in tiles.
     pub fn corner(&self) -> [i32; 2] {
         self.at.map(|n| n * CHUNK)
+    }
+    /// Whether something of it may be drawn at a place.
+    fn reaches(&self, at: V3) -> bool {
+        (0..3).all(|k| (self.lo[k] - 1. ..self.hi[k] + 1.).contains(&at[k]))
     }
 }
 
@@ -444,6 +452,22 @@ impl Near {
     /// The chunks that somebody sees, also in the water. `aspect`: how many times as wide as high the picture is.
     fn visible(&self, eye: &Eye, aspect: f64) -> Vec<[i32; 2]> {
         let mut seen: Vec<[i32; 2]> = Vec::new();
+        // follows a line, and returns how far it goes
+        let mut look = |from: V3, way: V3, most: f64| {
+            let mut note = |at: [i32; 2]| {
+                if !seen.contains(&at) {
+                    seen.push(at);
+                }
+            };
+            let far = march(self, from, way, most, |at| note(at.map(|n| n.div_euclid(CHUNK))));
+            // what is bent may belong to a chunk beside the one it is in
+            if let Some(far) = far {
+                let end = add(from, mul(way, far));
+                let at = [end[0], end[2]].map(|v| v.floor() as i32).map(|n| n.div_euclid(CHUNK));
+                Self::around(at).filter_map(|at| self.there(at)).filter(|c| c.reaches(end)).for_each(|c| note(c.at));
+            }
+            far.unwrap_or(most)
+        };
         let ahead = ahead(eye.turn, eye.up);
         let right = norm(cross(ahead, [0., 1., 0.]));
         let up = cross(right, ahead);
@@ -457,18 +481,12 @@ impl Near {
                 let [x, y] = [(i, across), (j, ROWS)].map(|(n, of)| 2. * f64::from(n) / f64::from(of) - 1.);
                 let way = add(ahead, add(mul(right, x * high * aspect), mul(up, y * high)));
                 let way = norm(way);
-                let mut see = |[x, z]: [i32; 2]| {
-                    let at = [x, z].map(|n| n.div_euclid(CHUNK));
-                    if !seen.contains(&at) {
-                        seen.push(at);
-                    }
-                };
-                let far = march(self, eye.at, way, FAR, &mut see).unwrap_or(FAR);
+                let far = look(eye.at, way, FAR);
                 // and once more where water throws it back
                 let water = -eye.at[1] / way[1].min(-1e-9);
                 if way[1] < 0. && water < far {
                     let from = add(eye.at, mul(way, water));
-                    march(self, from, [way[0], -way[1], way[2]], FAR - water, &mut see);
+                    look(from, [way[0], -way[1], way[2]], FAR - water);
                 }
             }
         }
