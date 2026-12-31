@@ -21,11 +21,9 @@ fn light_all_round(m: Surface, s: Spot) -> vec3f {
         // the light of the sky comes from the side that a surface faces. Below a ceiling it comes from above by way of the ground
         let mostly = normalize(m.normal + vec3f(0.0, 0.2 + 2.0 * saturate(-m.normal.y), 0.0));
         let open_ground = 0.65 + 0.35 * mostly.y;
-        // the less of it is left, the more often concrete has thrown it back
-        let tint = mix(vec3f(1.08, 0.99, 0.86), vec3f(1.0), m.from_sky);
         let share = share_of_thrown();
         let thrown = vec3f(1.05, 0.98, 0.88) * frame.light_color * 0.25 + vec3f(1.78, 0.84, 0.31) * share.y;
-        return sky_light(mostly) * frame.ambient * tint * m.from_sky / open_ground + thrown * m.thrown;
+        return sky_light(mostly) * frame.ambient * m.from_sky / open_ground + thrown * m.thrown;
     }
     let down = saturate(0.5 - 0.5 * m.normal.y);
     var sky = sky_light(m.normal) * frame.ambient * mix(s.sky, mix(0.45, 1.0, s.open), down * 0.6);
