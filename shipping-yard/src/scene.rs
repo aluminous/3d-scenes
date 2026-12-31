@@ -75,6 +75,7 @@ impl Can {
     }
 }
 
+#[derive(Clone)]
 pub struct Door {
     pub obj: usize,
     /// Hinge frame with the leaf closed.
@@ -125,7 +126,7 @@ pub struct Viewpoint {
 }
 
 /// Regular grid of ground heights for feet and planting.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Heights {
     h: Vec<f32>,
     nx: usize,
@@ -147,6 +148,7 @@ impl Heights {
 }
 
 /// A finished yard, ready to draw and walk in.
+#[derive(Clone)]
 pub struct Yard {
     pub world: World,
     pub doors: Vec<Door>,

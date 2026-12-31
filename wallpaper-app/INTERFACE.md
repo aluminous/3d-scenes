@@ -17,7 +17,7 @@ fn scale(&mut self, share: f32, native: bool) -> (u32, u32);
 fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 ```
 
-`quality` is 0 low, 1 medium, 2 high. A core that cannot change it after `new` is simply made again; say so. `Input` is everything that can change between frames. Take what suits the scene and ignore the rest:
+`quality` is 0 low, 1 medium, 2 high. A core that cannot change it after `new` is simply made again; say so, or name the changes that it cannot make. `Input` is everything that can change between frames. Take what suits the scene and ignore the rest:
 
 | Field | Meaning | When there is none |
 |---|---|---|

@@ -41,7 +41,13 @@ pub struct Stage {
     lost: Rc<Cell<bool>>,
     /// 0 light, 1 medium, 2 full, 3 to suit the card.
     detail: u32,
+    /// The yard was grown for the light tier, without the finest plants.
+    light: bool,
 }
+
+/// Where the visitor was when a yard was closed.
+#[wasm_bindgen]
+pub struct Left((usize, crate::app::Pose));
 
 controls::page_hands!(Stage, hands);
 controls::page_panel!(Stage);
@@ -102,7 +108,9 @@ impl Stage {
         let flag = Free(lost.clone());
         dev.set_device_lost_callback(move |why, msg| {
             let f = &flag;
-            web_sys::console::warn_1(&format!("device lost: {why:?} {msg}").into());
+            if !matches!(why, DeviceLostReason::Destroyed) {
+                web_sys::console::warn_1(&format!("device lost: {why:?} {msg}").into());
+            }
             f.0.set(true);
         });
         let count = std::sync::atomic::AtomicU32::new(0);
@@ -121,7 +129,8 @@ impl Stage {
         let mut pace = Pace::new(guess(&card, small), (tier < 3).then_some(tier as usize));
         let gpu = Gpu { dev, q };
         let shaders = Shaders::new(&gpu, conf.format, Quality::tier(pace.tier));
-        let mut b = Builder::new(pace.tier == 0);
+        let light = pace.tier == 0;
+        let mut b = Builder::new(light);
         let mut t = now();
         while let Some(f) = b.step() {
             if now() - t > 24.0 {
@@ -188,6 +197,7 @@ impl Stage {
             late,
             lost,
             detail: tier.min(3),
+            light,
         };
         stage.fit();
         say(1.0, "").await;
@@ -291,6 +301,20 @@ impl Stage {
             Ground => 3,
             Nothing => 0,
         }
+    }
+
+    /// More detail is asked for than this yard was grown with. It takes another one.
+    pub fn thin(&self) -> bool {
+        self.light && self.pace.tier > 0
+    }
+    /// Give up the graphics device and its memory at once, not whenever the browser gets round to it.
+    /// Returns where the visitor was, for another yard's `go_on`.
+    pub fn close(self) -> Left {
+        self.r.gpu.dev.destroy();
+        Left(self.app.leave())
+    }
+    pub fn go_on(&mut self, left: Left) {
+        self.app.go_on(left.0);
     }
 
     // ------------------------------------------------------------ settings
