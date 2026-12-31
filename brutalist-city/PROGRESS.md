@@ -98,6 +98,14 @@ A trial on the same Apple M5. How far pictures made of fewer pixels are from tho
 - GSR 2 is quicker: a whole frame takes 8 ms instead of 9 at 1080 x 2400, 11 instead of 12 at 2560 x 1600, with half as many pixels along each edge. What it saves on the chips it was made for, only a phone can tell.
 - As Qualcomm has it, sharpened colors may go a little beyond those around them. In the dark that left patterns of dots in all that moved, so here they may not.
 - When nothing moves, both flicker about as little.
+- Two repairs came over from the tabletop city's twin of it later: a sharper look at the frame before, and a fresh start where something that moves has just been. Measured with a software driver at 960 x 540, half as many pixels along each edge, twelve frames in motion, which gives larger numbers than the table:
+
+| | Canal | Night | Street | People close by |
+| --- | --- | --- | --- | --- |
+| before | 5.2 | 3.5 | 5.7 | 5.6 |
+| with both | 4.9 | 3.1 | 4.7 | 5.4 |
+
+- People no longer leave trails on the pavement. `steady.wgsl` still comes closer (3.7 at the canal, 2.5 at night). What the repairs cost on a phone is not measured.
 - Tried without gain: jitter that repeats sooner, counting frames, comparing colors in gamma.
 
 ## In a browser

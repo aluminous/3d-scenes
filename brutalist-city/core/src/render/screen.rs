@@ -397,14 +397,14 @@ impl Passes {
         let fountains = wgsl!("common" "frame" "noise" "screen" "around" "shadow" "fountain");
         let fountains = in_the_air("fountains", fountains, "fountain_water", "paint_water");
         let (ways, steady) = if gsr2 {
-            let module = gpu.module("GSR 2", wgsl!("common" "frame" "full" "screen" "gsr2"));
+            let module = gpu.module("GSR 2", wgsl!("common" "frame" "full" "screen" "past" "gsr2"));
             let slots = &[Picture, History, Exposure, Ways];
             (
                 Some(full("ways", &module, "find_ways", light.clone(), &[Depth, Motion])),
                 full("GSR 2", &module, "paint_gsr2", light.clone(), slots),
             )
         } else {
-            let source = wgsl!("common" "frame" "full" "screen" "steady");
+            let source = wgsl!("common" "frame" "full" "screen" "past" "steady");
             (None, one("steady", source, "paint_steady", &[Depth, Motion, Picture, History]))
         };
 
