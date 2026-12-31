@@ -49,6 +49,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The six forests are in. Drawn on a computer through the same calls, and seen on its page in an Android 14 emulator. The other checks above were not made with them, and setting them as wallpaper was not tried. The whole app for phones has 43.7 MB with them, 9.6 of which are theirs.
 
 - Castaway cove, the tropical seaside, is in. Drawn on a computer through the same calls: every view, the way between them, day and night, home screens, tilt, hands, shares of the pixels, HDR, and being made again for another quality. It compiles for Android, but has not run there.
+- The poolrooms are in. Drawn on a computer through the same calls: strolling and pictures, home screens, tilt, hands, shares of the pixels, HDR, and being made again for another quality. They have not run on Android.
 - Kept shaders, a second try for a shader that a driver refuses, and the real reason when a scene does not start (README, "When a scene does not start, or lacks something"). ABI 3. Software drivers keep nothing, so how much time it saves only a phone can tell.
 - A scene can add a comparison of its own to the benchmark, of the parts of its ray tracing (`benchmark` in `INTERFACE.md`).
 - The archipelago draws less on a slow or hot phone, as some other scenes do.
@@ -85,7 +86,7 @@ Adreno 830, Android 17, window 1080 x 2520, "Every scene" at medium detail, the 
 Taken from a picture of the page while turn 9 of 16 ran, so mostly from one turn each.
 
 ## Next
-- Try castaway cove (`tropical-seaside`) in an emulator and on a phone, and add it to the table above.
+- Try castaway cove (`tropical-seaside`) and the poolrooms in an emulator and on a phone, and add them to the table above.
 
 ## Blocked
 - Cloud sessions have no emulator (no KVM). Some can't reach dl.google.com for the SDK either; the session of December 2026 could, and built the app.

@@ -25,7 +25,7 @@ What the scenes share: how one moves in them, and how they keep pace with the gr
 
 Keys go by their place on the keyboard, so they lie together on every layout.
 
-What "move" means is up to the scene. One walks in the yard, on the hill and in the forests, flies in the unfinished city, changes the pace along the avenue of the brutalist city, walks or flies over the rolling dunes, slides over the tabletop city, and steers the yacht in the cube.
+What "move" means is up to the scene. One walks in the yard, on the hill and in the forests, flies in the unfinished city, changes the pace along the avenue of the brutalist city, walks or flies over the rolling dunes, slides over the tabletop city, walks and swims through the poolrooms, and steers the yacht in the cube.
 
 ## Use it in a scene
 
