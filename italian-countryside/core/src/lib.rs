@@ -4,6 +4,7 @@
 
 mod afar;
 pub mod assets;
+#[allow(dead_code)] // the sheets hold more than what grows here
 mod atlas;
 mod camera;
 mod cliff;

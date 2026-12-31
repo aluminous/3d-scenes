@@ -38,6 +38,26 @@ fn relief(p: vec2f, lane: f32) -> f32 {
   return rut + ditch + lumps(p * 0.62, 5u) * 0.045 * (0.25 + 0.75 * wild) + lumps(p * 0.17, 6u) * 0.14 * wild + lumps(p * 2.1, 7u) * 0.012;
 }
 
+// Distance from the middle of the farm's drive.
+fn drive(p: vec2f) -> f32 {
+  let q = p - vec2f(-261.64, -106.67); let way = vec2f(0.92916, 0.36967);
+  let u = dot(q, way); let v = dot(q, vec2f(-way.y, way.x));
+  if (u < -20.0 || u > 240.0 || v > 20.0 || v < -64.0) { return 99.0; }
+  if (u < 156.0) { return length(vec2f(min(u, 0.0), v)) * select(-1.0, 1.0, v > 0.0); }
+  let w = vec2f(u - 156.0, v + 65.82);
+  let off = length(w) - 65.82;
+  if (atan2(w.x, w.y) < 1.1817) { return off; }
+  return distance(w, vec2f(0.92525, 0.37935) * 65.82) * select(-1.0, 1.0, off > 0.0);
+}
+
+// Distance from the middle of the track and of the drive as one, `joined` in `land.rs`.
+fn lane_at(p: vec2f) -> f32 {
+  let track = textureSampleLevel(t_lie, s_clamp, near_uv(p), 0.0).z; let side = drive(p);
+  let a = abs(track); let b = abs(side);
+  let k = max(1.0 - abs(a - b) / 3.0, 0.0);
+  return max(min(a, b) - k * k * 0.75, k * 0.8) * sign(select(side, track, a < b));
+}
+
 fn near_uv(p: vec2f) -> vec2f { return p / (LAND_N * NEAR_STEP) + 0.5; }
 fn far_uv(p: vec2f) -> vec2f { return p / (LAND_N * FAR_STEP) + 0.5; }
 

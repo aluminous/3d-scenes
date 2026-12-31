@@ -10,7 +10,7 @@
       "id": "place",
       "name": "Place",
       "choices": [
-        "Under the oak", "Poppies", "Across the plain", "Green hill", "Three trees", "Below the mountain", "Into the wood", "Beside the stream", "Waterfall",
+        "Under the oak", "Poppies", "Across the plain", "Green hill", "Up to the farm", "Three trees", "Below the mountain", "Into the wood", "Brook in the wood", "Beside the stream", "Waterfall",
         "Another each time"
       ],
       "default": 0,

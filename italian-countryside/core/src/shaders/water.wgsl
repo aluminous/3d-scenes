@@ -72,8 +72,9 @@ fn web_noise(p: vec2f, foot: f32) -> f32 { return textureSampleLevel(t_noise, s_
   // the white water stands in the mirror of the pool
   if (!brook && r.z < -0.02) {
     let at = i.world + r * ((F.lip.z + 9.0 - i.world.z) / r.z);
-    let side = abs(at.x - F.lip.x) + (web.b - 0.5) * 9.0 + (fine.r - 0.5) * 8.0;
-    let shown = smoothstep(F.lip.w + 6.0, F.lip.w - 6.0, side) * step(at.y, F.lip.y);
+    // its spray has no edge, and the ripples draw out what there is of one
+    let side = abs(at.x - F.lip.x) + (web.b - 0.5) * 14.0 + (fine.r - 0.5) * 16.0;
+    let shown = smoothstep(F.lip.w + 20.0, F.lip.w - 16.0, side) * step(at.y, F.lip.y);
     open = max(open, shown * 0.72);
     c = mix(c, vec3f(0.62, 0.68, 0.70) * (0.75 + 0.5 * web.r), shown * 0.52 * (1.0 - foam) * pow(1.0 - sat(dot(n, -v)), 3.0));
   }

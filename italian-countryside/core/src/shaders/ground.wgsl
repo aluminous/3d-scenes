@@ -10,8 +10,7 @@ fn ground_height(p0: vec2f, s: f32) -> f32 {
   let b = beyond(p);
   var h = 0.0;
   if (b < 1.0) {
-    let lane = textureSampleLevel(t_lie, s_clamp, near_uv(p), 0.0).z;
-    h = spline(t_near, near_uv(p)) + relief(p, lane) * (1.0 - smoothstep(0.6, 2.0, s));
+    h = spline(t_near, near_uv(p)) + relief(p, lane_at(p)) * (1.0 - smoothstep(0.6, 2.0, s));
   }
   if (b > 0.0) { h = mix(h, spline(t_far, far_uv(p)), b); }
   return h;
@@ -19,9 +18,9 @@ fn ground_height(p0: vec2f, s: f32) -> f32 {
 
 fn place(g: vec2f, b: vec4f, c: vec2f) -> vec3f {
   var p = b.xy + g * b.z;
-  // towards its edge, a ring takes on the shape of the next one
+  // towards its edge, a ring takes on the shape of the next one; the hole for a finer one can reach as far out as 0.75
   let r = max(abs(p.x - c.x), abs(p.y - c.y)) / b.w;
-  let m = sat((r - 0.70) / 0.24);
+  let m = sat((r - 0.75) / 0.22);
   p -= fract(p / (2.0 * b.z)) * 2.0 * b.z * m;
   return vec3f(p.x, ground_height(p, b.z * (1.0 + m)), p.y);
 }
@@ -65,7 +64,7 @@ fn crowns(p: vec2f) -> vec4f {
   let nxz = mix(lie.xy, far_lie.xy, far);
   var n = vec3f(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.02)), nxz.y);
   let up = n;
-  let lane = lie.z; let open = mix(lie.w, 1.0, far);
+  let lane = lane_at(p); let open = mix(lie.w, 1.0, far);
 
   let g = turf_at(p, foot);
   let n1 = g.n1; let n2 = g.n2; let c = g.c; let rows = g.rows;
@@ -78,7 +77,8 @@ fn crowns(p: vec2f) -> vec4f {
   // steep ground is rock, and so is the bed of the stream
   let cliff = smoothstep(0.72, 0.54, n.y + (n2.g - 0.5) * 0.16) * (1.0 - far * smoothstep(0.25, 0.6, c.wood));
   let bare = sat(c.bare) * (1.0 - far * smoothstep(0.93, 0.87, n.y)); // nobody ploughs a steep slope
-  let fallow = bare * (1.0 - cliff) * smoothstep(0.80, 0.93, n.y) * smoothstep(110.0, 150.0, distance(p, F.fall.xz)) * smoothstep(0.35, 0.75, bare);
+  let washed = smoothstep(0.08, 0.20, c.tall - 0.55 + 0.526 * c.bare);
+  let fallow = bare * (1.0 - washed) * (1.0 - cliff) * smoothstep(0.80, 0.93, n.y) * smoothstep(110.0, 150.0, distance(p, F.fall.xz)) * smoothstep(0.35, 0.75, bare);
 
   // the ground itself up close
   let near = 1.0 - smoothstep(0.055, 0.16, foot);
@@ -148,15 +148,18 @@ fn crowns(p: vec2f) -> vec4f {
     m = over(m, r, rocky * (1.0 - k)); m = over(m, steep.m, rocky * k);
     wet = rocky * mix(flat_wet, steep.wet, k); thin *= 1.0 - rocky;
   }
-  if (thin < 0.25) { cls = CLS_SOLID; }
+  // between blades nothing shines
+  let grassy = (1.0 - track) * (1.0 - rocky) * (1.0 - fallow);
+  m.rough = mix(m.rough, 1.0, grassy);
+  if (grassy < 0.5) { cls = CLS_SOLID; }
 
   // bumps
   let e = 0.09;
   let bumps = (1.0 - far) * (1.0 - smoothstep(0.04, 0.35, foot));
   if (bumps > 0.0) {
     let h0 = relief(p, lane);
-    let gx = textureSampleLevel(t_lie, s_clamp, near_uv(p + vec2f(1.0, 0.0)), 0.0).z - textureSampleLevel(t_lie, s_clamp, near_uv(p - vec2f(1.0, 0.0)), 0.0).z;
-    let gz = textureSampleLevel(t_lie, s_clamp, near_uv(p + vec2f(0.0, 1.0)), 0.0).z - textureSampleLevel(t_lie, s_clamp, near_uv(p - vec2f(0.0, 1.0)), 0.0).z;
+    let gx = lane_at(p + vec2f(1.0, 0.0)) - lane_at(p - vec2f(1.0, 0.0));
+    let gz = lane_at(p + vec2f(0.0, 1.0)) - lane_at(p - vec2f(0.0, 1.0));
     let slope = clamp(vec2f(gx, gz) * 0.5, vec2f(-1.0), vec2f(1.0));
     let hx = relief(p + vec2f(e, 0.0), lane + slope.x * e) - h0; let hz = relief(p + vec2f(0.0, e), lane + slope.y * e) - h0;
     n = normalize(n - vec3f(hx, 0.0, hz) / e * bumps);

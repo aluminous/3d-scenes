@@ -26,9 +26,6 @@ const MOST: usize = (BLOCKS * BLOCKS * RINGS) as usize * (CASCADES + 1);
 pub struct Maps {
     pub layout: BindGroupLayout,
     pub bind: BindGroup,
-    pub near: Tex,
-    pub lie: Tex,
-    pub cover: Tex,
 }
 
 impl Maps {
@@ -125,7 +122,7 @@ impl Maps {
             pass.draw(0..3, 0..1);
         });
         let bind = bind(&turf);
-        Self { layout, bind, near, lie: near_lie, cover }
+        Self { layout, bind }
     }
 }
 

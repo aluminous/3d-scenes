@@ -229,6 +229,8 @@ const face = {
   news: () => undefined,
 };
 const flip = id => face.set_control(id, face.control(id) ? 0 : 1);
+const place = n => country.set_control('place', n - 1);
+const LAST = 11; // the waterfall
 
 /** The controls, once it is known which there are. */
 let controls;
@@ -238,7 +240,7 @@ const hand = hands({
   canvas,
   scene: () => here ? country : null,
   stick: $('stick'),
-  digit: n => country.set_control('place', n - 1),
+  digit: place,
   used() {
     controls?.quiet(1600);
   },
@@ -248,6 +250,8 @@ const hand = hands({
       if (still) controls.say('Everything stands still. Space lets it go on.', 6000);
       else controls.quiet();
     },
+    Digit0: () => place(LAST),
+    Numpad0: () => place(LAST),
     KeyH: () => controls.toggle(),
     KeyT: () => flip('ride'),
     KeyF: () => controls.fill(),

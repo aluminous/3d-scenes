@@ -57,6 +57,14 @@ const TRACK: &[[f32; 2]] = &[
     [120.0, -826.0],
 ];
 
+/// The drive of the farm: from its door straight down the knoll between two rows of cypresses, then round a bend to the track.
+/// Where it begins, which way it goes, how far to the bend, the radius of that and how much it turns.
+const DRIVE: Vec2 = vec2(-261.64, -106.67);
+const DRIVE_WAY: Vec2 = vec2(0.92916, 0.36967);
+const DRIVE_LONG: f32 = 156.0;
+const DRIVE_BEND: f32 = 65.82;
+const DRIVE_TURN: f32 = 1.1817;
+
 /// The stream from the pool under the waterfall: x, z and how high the water stands.
 pub const STREAM: &[[f32; 3]] = &[
     [150.0, -860.0, 22.0],
@@ -203,6 +211,39 @@ pub fn along<const D: usize>(line: &[[f32; D]], p: Vec2) -> (f32, f32) {
         }
     }
     best
+}
+
+/// Distance from the middle of the drive, to the right positive as one leaves the farm, and how far along it.
+/// The first is in `land.wgsl` too.
+pub fn drive(p: Vec2) -> (f32, f32) {
+    let q = p - DRIVE;
+    let (u, v) = (q.dot(DRIVE_WAY), q.dot(DRIVE_WAY.perp()));
+    if u < DRIVE_LONG {
+        return (vec2(u.min(0.0), v).length() * v.signum(), u.max(0.0));
+    }
+    let w = vec2(u - DRIVE_LONG, v + DRIVE_BEND);
+    let turn = w.x.atan2(w.y);
+    let off = w.length() - DRIVE_BEND;
+    if turn < DRIVE_TURN {
+        return (off, DRIVE_LONG + turn * DRIVE_BEND);
+    }
+    let end = vec2(DRIVE_TURN.sin(), DRIVE_TURN.cos()) * DRIVE_BEND;
+    (w.distance(end) * off.signum(), DRIVE_LONG + DRIVE_TURN * DRIVE_BEND)
+}
+
+/// The middle of the drive so many metres from the farm.
+fn driven(s: f32) -> Vec2 {
+    let turn = (s - DRIVE_LONG).max(0.0) / DRIVE_BEND;
+    let (u, v) = (s.min(DRIVE_LONG) + turn.sin() * DRIVE_BEND, (turn.cos() - 1.0) * DRIVE_BEND);
+    DRIVE + DRIVE_WAY * u + DRIVE_WAY.perp() * v
+}
+
+/// Distances from the middle of the track and of the drive as one: their edges run into each other in a curve, and where they
+/// meet the ground is worn like under wheels.
+fn joined(track: f32, drive: f32) -> f32 {
+    let (a, b) = (track.abs(), drive.abs());
+    let k = (1.0 - (a - b).abs() / 3.0).max(0.0);
+    (a.min(b) - k * k * 0.75).max(k * 0.8).copysign(if a < b { track } else { drive })
 }
 
 /// Steps that the stream goes down between two points of [`STREAM`], with pools between them.
@@ -422,6 +463,18 @@ impl Land {
                 land.near[k] = h;
             }
         }
+        // the drive of the farm lies in the ground like the track, and meets it level
+        let long = DRIVE_LONG + DRIVE_TURN * DRIVE_BEND;
+        let lie: Vec<f32> = (0..=long as usize).map(|s| spline(&land.near, (driven(s as f32) + NEAR_HALF) / NEAR_STEP - 0.5)).collect();
+        let bed = even(&even(&lie, 14), 9);
+        for (k, h) in land.near.iter_mut().enumerate() {
+            let (off, s) = drive(near_place(k % N, k / N));
+            if off.abs() < 10.0 {
+                let i = (s as usize).min(bed.len() - 2);
+                let bed = mix(bed[i], bed[i + 1], (s - i as f32).min(1.0));
+                *h = mix(*h, mix(bed, *h, smooth(2.2, 10.0, off.abs())), smooth(1.5, 9.0, land.lane[k].abs()));
+            }
+        }
         // far off, every other cell is enough, and lies between its neighbours
         let coarse = |x: usize, y: usize| {
             let p = far_place(x, y);
@@ -465,7 +518,7 @@ impl Land {
     /// What grows at a place.
     fn grown(&self, p: Vec2, lane: f32, steep: f32) -> Cover {
         let f = field(p);
-        let d = lane.abs();
+        let d = joined(lane, drive(p).0).abs();
         let mut c = crop(f.id);
         // the strip along the track is left to itself
         let edge = smooth(1.0, 5.0, f.edge);
@@ -529,6 +582,8 @@ impl Land {
         let (s, _) = stream_at(p);
         let wet = smooth(8.4, 4.4, s + 5.0 * (patch - 0.5)).max(smooth(POOL_R + 9.0, POOL_R, p.distance(vec2(POOL.x, POOL.z))));
         c.bare = c.bare.max(wet);
+        // by its height the ground shader knows a bank of washed stones from a ploughed field
+        c.tall = mix(c.tall, 0.45, wet);
         let left = 1.0 - c.bare.max(c.wood * 0.8);
         c.wheat *= left;
         c.poppies *= left;
@@ -568,8 +623,12 @@ impl Land {
         vec3(-x, 2.0 * e, -z).normalize()
     }
 
-    /// Distance from the middle of the track, to the right positive as one walks to the waterfall.
+    /// Distance from the middle of the track, to the right positive as one walks to the waterfall, or of the farm's drive.
     pub fn lane(&self, p: Vec2) -> f32 {
+        joined(self.off_track(p), drive(p).0)
+    }
+
+    fn off_track(&self, p: Vec2) -> f32 {
         let q = (p + NEAR_HALF) / NEAR_STEP - 0.5;
         if q.min_element() < 0.0 || q.max_element() > N as f32 - 2.0 {
             return LANE_FAR;
@@ -825,8 +884,26 @@ mod tests {
             format!("const NEAR_STEP = {NEAR_STEP:?};"),
             format!("const FAR_STEP = {FAR_STEP:?};"),
             format!("const FIELD = vec2f({:?}, {:?});", FIELD.x, FIELD.y),
+            format!("let q = p - vec2f({:?}, {:?}); let way = vec2f({:?}, {:?});", DRIVE.x, DRIVE.y, DRIVE_WAY.x, DRIVE_WAY.y),
+            format!("if (u < {DRIVE_LONG:?})"),
+            format!("let w = vec2f(u - {DRIVE_LONG:?}, v + {DRIVE_BEND:?});"),
+            format!("if (atan2(w.x, w.y) < {DRIVE_TURN:?})"),
+            format!("vec2f({:.5}, {:.5}) * {DRIVE_BEND:?}", DRIVE_TURN.sin(), DRIVE_TURN.cos()),
         ] {
             assert!(s.contains(&line), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_farms_drive_runs_into_the_track() {
+        let land = Land::build();
+        let long = DRIVE_LONG + DRIVE_TURN * DRIVE_BEND;
+        assert!(land.off_track(driven(long)).abs() < 0.5, "{}", land.off_track(driven(long)));
+        for s in 0..long as i32 {
+            let (p, next) = (driven(s as f32), driven(s as f32 + 1.0));
+            let (off, at) = drive(p);
+            assert!(off.abs() < 0.01 && (at - s as f32).abs() < 0.01, "{off} {at} {s}");
+            assert!((land.smooth_height(next) - land.smooth_height(p)).abs() < 0.2, "steep at {s} m");
         }
     }
 }

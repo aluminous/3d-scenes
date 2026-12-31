@@ -50,7 +50,8 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
   let e = F.sun_col.rgb * shade;
 
   var c = vec3f(0.0);
-  let amb = ambient(n) * open;
+  // whatever hides the sky is lit itself, and leaves let some of the sun through
+  let amb = ambient(n) * open + F.sun_col.rgb * (max(l.y, 0.0) * (1.0 - open) * 0.080 / PI) * vec3f(0.90, 1.0, 0.56);
   if (cls == CLS_LEAF) {
     // leaves and blades: wrapped front light, and light that comes through from behind
     let seen = smoothstep(-0.30, 0.30, dot(n, v));
@@ -79,8 +80,10 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
     let hot = 0.74 + 0.46 * sq(vl * 0.5 + 0.5);
     let against = pow(sat(-vl * 0.5 + 0.5), 3.0) * (1.0 - 0.5 * sat(v.y));
     let glow = pow(alb, vec3f(0.80)) * vec3f(1.0, 1.05, 0.55);
-    c = e * (alb * (front * hot) + glow * (thin * 0.62 * against)) / PI;
-    c += alb * amb * mix(0.72, 0.95, ao) * ao;
+    // right before the visitor it is only the ground between them
+    let sward = sat(thin / 0.5);
+    c = e * (alb * mix(sat(nl), front * hot, sward) + glow * (thin * 0.62 * against)) / PI;
+    c += alb * amb * mix(1.0, mix(0.72, 0.95, ao), sward) * ao;
   } else if (cls == CLS_WATER) {
     // foam throws light back like any white thing; clear water shows what is in it and mirrors the sky, or whatever hides it
     let foam = thin; let soft = mix(sat(nl), sat(nl * 0.6 + 0.35), foam);

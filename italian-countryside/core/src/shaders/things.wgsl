@@ -31,6 +31,7 @@ struct VO {
   @location(5) more: vec4f,  // occlusion, how open the sky is, petal, how much of the colour is that of the turf
   @location(6) turf: vec3f,
   @location(7) @interpolate(flat) layer: u32,
+  @location(8) lie: vec2f,   // x and z of the ground's normal
 };
 
 struct Stand { now: vec3f, was: vec3f, n: vec3f, c: Copy, yaw: vec2f, grown: f32, reach: u32 };
@@ -92,8 +93,9 @@ fn finish(v: VI, s: Stand, n: vec3f, side: vec3f, off: vec3f) -> VO {
   // farther off, grass takes on the colour of the ground, which knows no single plants
   if (s.reach < 4u && petal < 0.5) {
     let away = distance(s.c.pos.xz, F.cam.xz);
-    o.more.w = 0.92 * smoothstep(14.0, 60.0, away);
-    o.turf = below.rgb * below.rgb * mix(0.72, 1.22, v.mat.x);
+    o.more.w = smoothstep(14.0, 60.0, away);
+    o.turf = below.rgb * below.rgb * mix(0.80, 1.20, v.mat.x);
+    o.lie = textureSampleLevel(t_lie, s_clamp, near_uv(s.c.pos.xz), 0.0).xy;
   }
   return o;
 }
@@ -150,12 +152,17 @@ fn plant(i: VO, c: vec4f, m: vec4f) -> GOut {
   var alb = tex * i.tint.rgb;
   let l = lum(tex);
   alb = mix(alb, STRAW * (0.45 + 6.0 * l) * i.tint.g, sat(i.tint.w));
-  alb = mix(alb, i.turf, i.more.w);
+  alb = mix(alb, i.turf, 0.92 * i.more.w);
   let n0 = normalize(i.nrm); let b = cross(n0, i.side); let d = m.xy * 2.0 - 1.0;
   let n = normalize(n0 + (i.side * d.x - b * d.y) * 0.7 * (1.0 - i.more.w));
   let twig = select(0.0, 1.0, i.layer == 1u);
   let thin = sat(m.w * mix(0.85, 1.0, petal) * (1.0 - 0.3 * i.tint.w) * (1.0 + 0.5 * twig));
   alb *= mix(vec3f(1.0), vec3f(0.98, 0.86, 0.72), twig);
+  // and it is lit like the ground, one blade after another
+  if (i.more.w > 0.25 + 0.6 * grain(i.pos.xy)) {
+    let up = vec3f(i.lie.x, sqrt(max(1.0 - dot(i.lie, i.lie), 0.02)), i.lie.y);
+    return g_out(alb, mix(i.more.x, 1.0, 0.6), normalize(up + n * 0.25), 1.0, CLS_TURF, 0.55, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
+  }
   return g_out(alb, i.more.x, n, clamp(m.z, 0.35 + 0.25 * twig, 1.0), CLS_LEAF, thin, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
 }
 
@@ -184,8 +191,6 @@ fn paint(k: u32) -> vec4f {
     case 6u: { return vec4f(0.012, 0.016, 0.020, 0.10); }  // panes
     case 7u: { return vec4f(0.78, 0.78, 0.74, 0.25); }     // white
     case 8u: { return vec4f(0.20, 0.205, 0.21, 0.45); }    // steel
-    case 9u: { return vec4f(0.42, 0.17, 0.085, 0.75); }    // clay
-    case 10u: { return vec4f(0.62, 0.50, 0.33, 0.85); }    // plaster
     default: { return vec4f(0.012, 0.085, 0.42, 0.30); }   // blue
   }
 }

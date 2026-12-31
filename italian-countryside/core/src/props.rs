@@ -28,8 +28,6 @@ enum Paint {
     Glass,
     White,
     Steel,
-    Clay,
-    Plaster,
     Blue,
 }
 

@@ -193,11 +193,17 @@ fn plant(land: &Land, p: &Plants, layer: usize, at: Vec2, r: &mut Rng) -> Option
     }
     // stones lie where nothing grows: small ones on the track, larger ones beside the water
     let shore = land.water(at).is_some_and(|w| (-0.9..0.25).contains(&w)) && c.bare > 0.4;
-    if (luck > chance && d < 2.1 || shore) && layer < 3 {
-        let many = if shore { [0.45, 0.75, 0.85][layer] } else { [0.60, 0.40, 0.0][layer] * smooth(0.15, 0.55, spots) };
+    let many = if layer > 2 {
+        0.0
+    } else if shore {
+        [0.45, 0.75, 0.85][layer] * smooth(0.40, 0.75, c.bare)
+    } else {
+        [0.60, 0.40, 0.0][layer] * smooth(0.15, 0.55, spots)
+    };
+    if luck > chance && d < 2.1 || shore && r.f() < many {
         // the wheels have pushed them aside
         let worn = if shore { 0.0 } else { smooth(0.30, 0.12, (d - 0.8).abs()) * 0.75 };
-        if r.f() > many * (1.0 - worn) {
+        if !shore && r.f() > many * (1.0 - worn) {
             return None;
         }
         let small = [0.007, 0.012, 0.05][layer];
