@@ -11,6 +11,15 @@ extern "C" {
     /// Writes to the browser's console.
     #[wasm_bindgen(js_namespace = console)]
     pub fn error(message: &str);
+    /// What browsers call textures that can stay on the chip, if they know them.
+    #[wasm_bindgen(thread_local_v2, js_namespace = GPUTextureUsage, js_name = TRANSIENT_ATTACHMENT)]
+    static BRIEF: Option<u32>;
+}
+
+/// Whether this browser takes `TextureUsages::TRANSIENT_ATTACHMENT`: a texture that lives no longer than one pass takes up no
+/// memory then on most phones. A browser that doesn't know it would refuse the texture.
+pub fn brief() -> bool {
+    BRIEF.with(Option::is_some)
 }
 
 /// From now on, the reason for a crash is in the browser's console.

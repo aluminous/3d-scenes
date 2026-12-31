@@ -56,7 +56,7 @@ impl Hill {
         let fine = clouds > 4096;
         let starlings = if fine { 8192 } else { 4096 };
         let effort = Effort { panorama: clouds, tiles: 120., blades: 0.8, samples, fine, starlings, extras: true };
-        let gpu = Gpu { device, queue, timer: None };
+        let gpu = Gpu { device, queue, brief: canvas::brief(), timer: None };
         let scene = Scene::new(gpu, config.format, effort, size, place.min(VIEWS.len() - 1), hour);
         Ok(Hill { scene, surface, config, reports, beat: Beat::new(60.), chosen: 0., resolution: 0. })
     }

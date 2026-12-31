@@ -232,7 +232,7 @@ impl Wallpaper {
         let quality = Quality { gsr2: first.gsr2 || first.metalfx, metalfx: first.metalfx, ..effort(quality).0 };
         let choice = choice(first.settings);
         let world = World::build(choice.0, choice.1, quality.much);
-        let mut scene = Scene::new(Gpu { device, queue, timer: None }, format, world, quality);
+        let mut scene = Scene::new(Gpu { device, queue, brief: true, timer: None }, format, world, quality);
         scene.begin_at(light(first.hour));
         scene.set_style(style(first.settings), true);
         while scene.load() < 1.0 {}

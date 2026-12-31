@@ -42,7 +42,7 @@ impl Table {
         let canvas = Canvas::open(canvas, Limits::downlevel_defaults()).await.map_err(fail)?;
         canvas.configure();
         let Canvas { surface, config, device, queue, reports, .. } = canvas;
-        Ok(Table { gpu: Gpu { device, queue, timer: None }, surface, config, reports })
+        Ok(Table { gpu: Gpu { device, queue, brief: canvas::brief(), timer: None }, surface, config, reports })
     }
 
     /// Builds a city. Then call `load` until it returns 1. `phone`: with less detail.
