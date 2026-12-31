@@ -257,7 +257,7 @@ export function panel({ about, scene, canvas, keep, changed = () => {}, app = fa
       }
       e.append(box);
     } else {
-      const slider = make("input", { type: "range", min: c.from, max: c.to, step: c.step ?? (c.to - c.from) / 100 });
+      const slider = make("input", { type: "range", min: c.from, max: c.to, step: c.step ?? +((c.to - c.from) / 100).toPrecision(6) }); // rounded, or a hundred steps may go a hair past the end, and nobody gets there
       slider.setAttribute("aria-labelledby", label.id);
       it.text = () => (c.words ? (c.words.find(([to]) => it.value <= to) ?? c.words.at(-1))[1] : c.id === "hour" ? clock(it.value) : c.from === 0 && c.to === 1 ? `${Math.round(it.value * 100)}\u00a0%` : String(+it.value.toFixed(2)) + (c.unit ? `\u00a0${c.unit}` : ""));
       it.show = (v) => {
