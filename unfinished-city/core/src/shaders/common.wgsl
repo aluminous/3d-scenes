@@ -3,10 +3,7 @@
 // Pictures between passes are kept with their bottom row first, so `position.xy` counts pixels from the bottom left corner of the page
 // everywhere but in page.wgsl. "Reference pixels" are the pencil's own measure: `px` real ones make one.
 
-const NEAR = 0.8;
-const FAR = 7600.0;
-/// The side of the tile that repeats.
-const PERIOD = 4096.0;
+// Every shader also gets what `numbers` in builder.rs lists, such as NEAR, FAR and PERIOD, the side of the tile that repeats.
 
 struct Frame {
   /// From metres around the eye to the page, and to both shadow maps.
@@ -44,8 +41,8 @@ struct Frame {
   leaf: f32,
   /// The pixels to a reference pixel that grain and hatching are made for, even while fewer are drawn.
   grain: f32,
-  puffs: array<vec4f, 24>,
-  puff_strength: array<vec4f, 6>,
+  puffs: array<vec4f, PUFFS>,
+  puff_strength: array<vec4f, PUFFS / 4>,
 }
 @group(0) @binding(0) var<uniform> frame: Frame;
 

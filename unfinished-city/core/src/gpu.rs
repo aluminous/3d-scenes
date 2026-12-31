@@ -35,6 +35,7 @@ pub struct Gpu {
 }
 impl Gpu {
     pub fn shader(&self, name: &str, code: &str) -> ShaderModule {
+        let code = [code, &crate::builder::numbers()].concat();
         self.device.create_shader_module(ShaderModuleDescriptor { label: Some(name), source: ShaderSource::Wgsl(code.into()) })
     }
     pub fn layout(&self, slots: &[Slot]) -> BindGroupLayout {

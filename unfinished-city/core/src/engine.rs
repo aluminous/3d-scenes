@@ -15,8 +15,8 @@ macro_rules! wgsl {
     ($($part:literal)+) => { concat!($(include_str!(concat!("shaders/", $part, ".wgsl"))),+) };
 }
 const FACES: &str = wgsl!("common" "table" "faces");
-const SURFACE: &str = wgsl!("common" "normals" "skins" "facade" "table" "places" "rays" "whole" "surface");
-const GREEN: &str = wgsl!("common" "normals" "skins" "table" "card" "green");
+const SURFACE: &str = wgsl!("common" "normals" "facade" "table" "places" "rays" "whole" "surface");
+const GREEN: &str = wgsl!("common" "normals" "table" "card" "green");
 const TILES: &str = wgsl!("common" "whole" "tiles");
 const AROUND: &str = wgsl!("whole" "around");
 const CORNERS: &str = wgsl!("common" "normals" "rays" "whole" "corners");
@@ -25,7 +25,7 @@ const FLOCK: &str = wgsl!("common" "flock");
 const PIECES: &str = wgsl!("common" "table" "stroke" "pieces");
 const LINES: &str = wgsl!("common" "table" "card" "places" "stroke" "lines");
 const PEOPLE: &str = wgsl!("common" "table" "card" "people");
-const PAGE: &str = wgsl!("common" "normals" "skins" "rays" "whole" "page");
+const PAGE: &str = wgsl!("common" "normals" "rays" "whole" "page");
 
 /// How the sheet is to look at one moment, besides what the camera sees.
 #[derive(Clone, Debug, PartialEq)]
