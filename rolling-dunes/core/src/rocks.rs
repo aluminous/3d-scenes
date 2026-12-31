@@ -825,7 +825,7 @@ pub(crate) async fn shape(
         }
         Some(m) => {
             let cell = finest;
-            let reach = m.reach() + 24.;
+            let reach = m.reach() + drifts::BY_WALL;
             let from = [0, 1].map(|k| at[k] - middle[k] - reach);
             let tops = Raster::new(from, from.map(|v| v + 2. * reach), cell.max(1.), NONE);
             let side = land.levels[0].side();
@@ -919,7 +919,8 @@ async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], kind: usize, m
     let mut beside = None;
     if kind < crowd::NEAR {
         let lift = lift(&heap.over(PASSED, &sand, &mut work).await, &sand, &more, &mut work).await;
-        beside = Some((lift, Drifts::new(more, &all, &sand, &mut work).await));
+        let far = if o.mesa.is_some() { drifts::BY_WALL } else { drifts::BY_ROCK };
+        beside = Some((lift, Drifts::new(more, &heap.tops, &sand, far, &mut work).await));
     }
     Body { triangles, balls, parts, from, to, beside }
 }
@@ -1138,8 +1139,7 @@ async fn blocks(place: &Place, ground: Ground<'_>, dice: &mut Dice, work: &mut W
     }
 
     // ───── their shapes ─────
-    let pad = 14.;
-    let reach = a.hypot(b) * 1.35 + pad;
+    let reach = a.hypot(b) * 1.35 + drifts::BY_ROCK;
     let here = [0, 1].map(|k| o.at[k] + home[k]);
     let from = [0, 1].map(|k| here[k] - reach);
     let mut heap = Heap {
@@ -1444,15 +1444,15 @@ fn stone(heap: &mut Heap, at: V3, size: f32, on_rock: bool, until: f32, dice: &m
 }
 
 /// How much of the sky is to be seen between the rocks.
-pub(crate) struct Sky<'a> {
-    pub tops: &'a Raster,
+struct Sky<'a> {
+    tops: &'a Raster,
     /// How many of the distances to look at.
-    pub far: usize,
+    far: usize,
 }
 
 impl Sky<'_> {
     /// From a point on a block that looks this way.
-    pub fn seen(&self, p: V3, soft: [i8; 4]) -> f32 {
+    fn seen(&self, p: V3, soft: [i8; 4]) -> f32 {
         const WAYS: [[f32; 2]; 6] = [[1., 0.], [0.5, 0.866], [-0.5, 0.866], [-1., 0.], [-0.5, -0.866], [0.5, -0.866]];
         let n = [soft[0], soft[1], soft[2]].map(|v| f32::from(v) / 127.);
         // just outside of the block

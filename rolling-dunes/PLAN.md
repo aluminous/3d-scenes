@@ -285,6 +285,8 @@ Most walls are far away, though, and at first more than half of all this work we
 
 This is a surface as such winds leave it, not a simulation of them. Real winds, above all, turn and come back over years.
 
+Rock also takes from this sand some of the light of the sky. Along each of sixteen ways it counts how steeply one has to look up to see past the rock: of a sky that is equally bright all over, 1/(1 + slope²) is left. Right before a long wall that is half of it. It holds up to 24 m from a wall, and gets less and less toward there; in life a wall 48 m high still takes a tenth from sand that lies 60 m away. Between two walls what each of them leaves is multiplied.
+
 The graphics card has room for the piles of ten rocks. Eight show at once, first of all those that are close by and in the picture: along the flights past rocks, the nearest one in the picture without its pile is then 130 m away. As somebody goes on others take their turn, and each pile takes a second to come or to go: nobody should see sand jump.
 
 Still missing from photo 10: its clouds.
