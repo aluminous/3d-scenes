@@ -487,7 +487,7 @@ def shoot(w, h, bend, start=0.5, top=0.30, steps=24):
     return points
 
 
-def leafy(leaves, w=400, h=400, *, count, long, spread, bend=0.0, colours, side=0, droop=0.0, squash=(0.45, 1.0), side_twigs=3, wood=5.0):
+def leafy(leaves, w=400, h=400, *, count, long, spread, bend=0.0, colours, squash=(0.45, 1.0), side_twigs=3, wood=5.0):
     """Leaves along a twig and its side twigs, the ones behind darker."""
     art = Canvas(w, h)
     main = shoot(w, h, bend * R.choice((-1, 1)))
@@ -507,21 +507,55 @@ def leafy(leaves, w=400, h=400, *, count, long, spread, bend=0.0, colours, side=
             (x0, y0), (x1, y1) = twig[k], twig[k + 1]
             along = math.atan2(x1 - x0, y0 - y1)
             turn = (1 if i % 2 else -1) * spread * R.uniform(0.5, 1.2) * (1 - 0.75 * t**4)
-            marks.append((R.random(), x0, y0, along + turn + droop * math.copysign(1, turn)))
+            marks.append((R.random(), x0, y0, along + turn))
         (x0, y0), (x1, y1) = twig[-2], twig[-1]
         marks.append((0.95, x1, y1, math.atan2(x1 - x0, y0 - y1)))
+    lay(art, marks, twigs, leaves, colours, long, squash, wood)
+    return art.sprite()
+
+
+def loose(leaves, w=400, h=400, *, count, long, tufts, colours, reach=0.33, bare=0.6, squash=(0.45, 1.0), wood=4.5):
+    """Leaves in tufts at the ends of side twigs. Light falls between them, or the whole would look like one large leaf from afar."""
+    art = Canvas(w, h)
+    main = shoot(w, h, 0.09 * R.choice((-1, 1)), top=0.32)
+    ends = []
+    while len(ends) < tufts:
+        some = [(R.uniform(0, 2 * math.pi), math.sqrt(R.random()) * reach) for _ in range(30)]
+        some = [(w * (0.5 + math.cos(a) * r), h * (0.50 - math.sin(a) * r)) for a, r in some]
+        ends.append(max(some, key=lambda p: min((math.dist(p, q) for q in ends), default=0)))
+    twigs = [main]
+    for x1, y1 in ends:
+        # each leaves the main one some way below its own end
+        below = [k for k, (x, y) in enumerate(main) if y > y1 + 0.35 * abs(x - x1)]
+        x0, y0 = main[max(below, default=1)]
+        dx, dy, bow = x1 - x0, y1 - y0, R.uniform(-0.12, 0.12)
+        twigs.append([(x0 + dx * t + bow * dy * math.sin(math.pi * t), y0 + dy * t * (0.75 + 0.25 * t) - 0.5 * bow * dx * math.sin(math.pi * t))
+                      for t in np.linspace(0, 1, 10)])
+    marks = []
+    for twig in twigs:
+        n = max(round(count / len(twigs) * R.uniform(0.7, 1.3)), 2)
+        (x0, y0), (x1, y1) = twig[-3], twig[-1]
+        along = math.atan2(x1 - x0, y0 - y1)
+        for i in range(n):
+            # most of them stand round the end
+            x, y = twig[int((1 - bare * (i / n) ** 1.6) * (len(twig) - 1))]
+            turn = 0 if i == 0 else (1 if i % 2 else -1) * R.uniform(0.55, 1.75)
+            marks.append((R.random(), x, y, along + turn + R.uniform(-0.25, 0.25)))
+    lay(art, marks, twigs, leaves, colours, long, squash, wood)
+    return art.sprite()
+
+
+def lay(art, marks, twigs, leaves, colours, long, squash, wood):
+    """Half of the leaves behind the wood and half before it, darker the farther they are behind."""
     marks.sort()
-    half = len(marks) // 2
     for i, (_, x, y, angle) in enumerate(marks):
-        if i == half:
+        if i == len(marks) // 2:
             for twig in twigs:
-                art.twig(twig, wood if twig is main else wood * 0.6)
+                art.twig(twig, wood if twig is twigs[0] else wood * 0.6)
         s, colour = R.choice(leaves), R.choice(colours)
-        depth = i / len(marks)
-        shade = (0.62 + 0.38 * depth) * R.uniform(0.80, 1.20)
+        shade = (0.62 + 0.38 * i / len(marks)) * R.uniform(0.80, 1.20)
         tilt = (R.uniform(-0.55, 0.55), R.uniform(-0.45, 0.55))
         art.leaf(s.recolour(colour), x, y, angle, long * R.uniform(0.75, 1.15), R.uniform(*squash), tilt, shade, 0.80)
-    return art.sprite()
 
 
 def sprays(sources, w, h, count, long, spread, colours):
@@ -641,16 +675,16 @@ def plants():
     twigs = Sheet(2048)
     oak = [(0.085, 0.135, 0.026), (0.070, 0.118, 0.022), (0.105, 0.155, 0.030)]
     for i in range(5):
-        twigs.add("OAK_TWIG", leafy(whole["OAK"], count=38, long=84, spread=1.05, bend=0.10, colours=oak, side_twigs=6))
+        twigs.add("OAK_TWIG", loose(whole["OAK"], count=30, long=88, tufts=8, colours=oak))
     elm = [(0.090, 0.150, 0.030), (0.075, 0.130, 0.026), (0.115, 0.170, 0.036)]
     for i in range(4):
-        twigs.add("ELM_TWIG", leafy(whole["ELM"], count=42, long=78, spread=0.95, bend=0.12, colours=elm, side_twigs=6))
+        twigs.add("ELM_TWIG", loose(whole["ELM"], count=42, long=76, tufts=9, colours=elm, bare=0.9))
     olive = [(0.105, 0.135, 0.070), (0.085, 0.115, 0.055), (0.21, 0.235, 0.175), (0.13, 0.16, 0.09)]
     for i in range(4):
         twigs.add("OLIVE_TWIG", leafy(whole["LANCE"], count=54, long=92, spread=0.75, bend=0.16, colours=olive, side_twigs=5, wood=4.0))
     poplar = [(0.10, 0.165, 0.034), (0.082, 0.140, 0.028), (0.125, 0.185, 0.045)]
     for i in range(3):
-        twigs.add("POPLAR_TWIG", leafy(whole["BEECH"], count=40, long=72, spread=1.25, bend=0.08, colours=poplar, side_twigs=5, droop=0.25))
+        twigs.add("POPLAR_TWIG", loose(whole["BEECH"], count=38, long=70, tufts=8, colours=poplar, bare=0.9))
     cypress = [(0.030, 0.062, 0.020), (0.038, 0.075, 0.024), (0.026, 0.052, 0.018)]
     for i in range(3):
         twigs.add("CYPRESS_TWIG", sprays(whole["SPRAY"], 300, 400, 9, 215, 0.62, cypress))

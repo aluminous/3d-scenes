@@ -48,6 +48,24 @@ impl Planter<'_> {
         c.pos.y -= deep * c.scale;
     }
 
+    /// Bushes seldom stand alone: a large one, and smaller and lower ones that crowd round it.
+    fn thicket(&mut self, kinds: &[u16], p: Vec2, lo: f32, hi: f32) {
+        self.tree(kinds, p, lo, hi);
+        let c = &mut self.out.last_mut().unwrap().1;
+        c.stretch *= self.r.range(0.72, 1.12);
+        let size = c.scale;
+        let more = (self.r.f().powi(2) * 6.0) as usize;
+        for _ in 0..more {
+            let a = self.r.f() * std::f32::consts::TAU;
+            let k = self.r.range(0.35, 0.80);
+            let q = p + vec2(a.cos(), a.sin()) * size * self.r.range(1.1, 2.6);
+            if self.free(q, 0.7) {
+                self.tree(kinds, q, size * k, size * k);
+                self.out.last_mut().unwrap().1.stretch *= self.r.range(0.65, 1.0);
+            }
+        }
+    }
+
     /// Whether a crown of this width has room there.
     fn free(&self, p: Vec2, wide: f32) -> bool {
         self.land.lane(p).abs() > 3.0 + wide && self.land.water(p).is_none() && self.land.cover_at(p).bare < 0.5
@@ -181,9 +199,9 @@ pub fn plant(land: &Land, t: &Trees) -> Vec<(u16, Copy)> {
             continue;
         }
         if w.r.f() < 0.62 {
-            w.tree(&t.brooms, p, 0.6, 1.15);
+            w.thicket(&t.brooms, p, 0.6, 1.15);
         } else {
-            w.tree(&t.bushes, p, 0.35, 0.8);
+            w.thicket(&t.bushes, p, 0.35, 0.9);
         }
     }
 

@@ -13,17 +13,17 @@ Triangles, as the mean of four frames, since the shadow maps take turns. Graphic
 
 | Detail | In view | In the shadow maps | Memory |
 |---|---|---|---|
-| low (phones), 585 x 1266 | 0.6 to 1.1 million | 0.3 to 0.7 million | 273 MB |
-| medium, 16:9 | 0.8 to 2.1 million | 0.6 to 1.4 million | 502 MB |
-| high, 1920 x 1080 | 1.2 to 2.9 million | 0.9 to 1.9 million | 624 MB |
+| low (phones), 585 x 1266 | 0.6 to 1.2 million | 0.3 to 0.8 million | 278 MB |
+| medium, 16:9 | 0.8 to 2.1 million | 0.6 to 1.4 million | 508 MB |
+| high, 1920 x 1080 | 1.2 to 3.1 million | 0.9 to 1.9 million | 629 MB |
 
 Most of it is grass and wheat on the plain, and trees in the wood. The processor needs 2 to 3 ms a frame in the browser. A visitor downloads 22 MB of pictures and 1 MB of program. The page is there after 12 to 13 seconds on four cores with a software driver.
 
 ## Done
 
-- The land: the plain with its fields and the farm, the green hill, rough pastures, and a wooded valley that leads to the waterfall. At first the fall stood right beside the meadow, which looked put on; now 700 m of pasture and wood lie in between, and it first shows from the pastures, far off.
+- The land: the plain with its fields and the farm, the green hill, rough pastures, and a wooded valley that leads to the waterfall. At first the fall stood right beside the meadow, which looked put on; now 700 m of pasture and wood lie in between, and from the plain it shows only far off, at the head of its valley.
 - The track with its wheel ruts, the farm's drive with cypresses, fences, poles with wires, a cycle path sign, bales of hay, a bicycle and a bench by the pool.
-- Grass, wild oats, brome and wheat; poppies, daisies, cornflowers, buttercups and white umbels; oaks, elms, olives, poplars, cypresses, pines, firs, broom and bushes.
+- Grass, wild oats, brome and wheat; poppies, daisies, cornflowers, buttercups and white umbels; oaks, elms, olives, poplars, cypresses, pines, firs, broom and bushes. Leaves keep their true size at every distance; at first a crown farther off looked like a few leaves as large as plates.
 - The rock wall with ledges that follow its beds, the waterfall with single strands in it, mist that drifts, a rainbow, the pool, and the stream with rapids, wet stones and mossy boulders along its shore.
 - The light: sun, clear sky and shade from early morning to evening, graded like film. The colors of sky and meadow were compared by numbers with photographs of such days.
 - Eleven places, each composed for wide and for upright screens. Walking, flying, and riding the whole track.

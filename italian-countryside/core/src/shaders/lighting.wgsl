@@ -42,7 +42,9 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
   var sh = vec2f(0.0); let foot = z * F.up.w * 2.0 * F.res.w;
   if (depth > 0.0 && (nl > 0.0 || thin > 0.0)) {
     let sn = select(n, normalize(n + l * 0.8), cls == CLS_LEAF);
-    sh = sun_shadow(p, sn, grain(i.pos.xy), select(10.0, 8.0, cls == CLS_LEAF));
+    // a crown is no wall: sunlight gets some way in between its leaves
+    let within = select(0.0, 1.1 * ge.g * smoothstep(12.0, 70.0, dist) * fract(grain(i.pos.xy) * 7.0 + 0.3), cls == CLS_LEAF);
+    sh = sun_shadow(p + l * within, sn, grain(i.pos.xy), select(10.0, 8.0, cls == CLS_LEAF));
     sh.y = select(smoothstep(1.0, 3.0, sh.y / foot), 0.0, cls == CLS_LEAF);
   }
   let shade = share(sh, p, foot, px);

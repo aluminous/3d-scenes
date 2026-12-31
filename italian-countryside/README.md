@@ -32,7 +32,7 @@ The same on the page as in every scene; `../controls/` says what hands do.
 `core/` has no browser code, no window and no clock of its own.
 
 - The land: `land.rs` its shape, the track, the fields and what grows where; `cliff.rs` the rock wall, with the edge over which the water comes; `ground.rs` draws the ground.
-- What grows: `meadow.rs` sows grass, wheat and flowers round the visitor, `plants.rs` has their shapes, `woods.rs` plants the trees that `trees.rs` grows, `afar.rs` paints what stands for them far away.
+- What grows: `meadow.rs` sows grass, wheat and flowers round the visitor, `plants.rs` has their shapes, `woods.rs` plants the trees that `trees.rs` grows, `afar.rs` paints the pictures that stand for their twigs, their boughs and at last the whole tree the farther off they are.
 - What stands there: `props.rs` the farm and other houses, fences, poles with wires, bales, a sign, a bench and a bicycle; `rocks.rs` scanned rocks.
 - Water: `falls.rs` the waterfall, its mist and the rainbow; `water.rs` the river above it, the pool and the stream.
 - How it is drawn: `engine.rs` one frame from start to end, and the detail levels; `stage.rs` everything that comes in many copies; `sight.rs` leaves out what cannot be seen; `shadows.rs`, `sky.rs`, `post.rs` the passes on the finished picture; `gfx.rs` helpers over wgpu.
@@ -49,6 +49,7 @@ The same on the page as in every scene; `../controls/` says what hands do.
 - How finely something is drawn follows from one measure, how large it looks. A shadow map gets things as the picture shows them where a pixel is as large as one of the map's (`Shadows::coarse`).
 - Four of the five shadow maps follow the eye and take turns, so the cost of a frame shows only over four of them.
 - Blades of grass are lit as if they leaned upwards, so that a meadow looks even. They must hardly shine then, or all of them would mirror the sun at once and turn white.
+- There are 16 sorts of trees and bushes with 16 pictures each, which makes 256 layers, all that WebGPU promises. One more sort needs fewer pictures of each (`PICTURES` in `trees.rs`).
 - Grass is thinner where the detail is lower, with wider blades and greener ground below. What is seen farther off takes the color of the ground, which knows the same fields.
 - Browsers check WGSL more strictly than wgpu does. After a change to a shader, open the page once: all programs are made while loading, so one look finds every mistake.
 - It keeps to WebGPU's default limits and asks for no extra features.

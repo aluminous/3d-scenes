@@ -78,9 +78,9 @@ pub fn paint(g: &Gfx, mips: &MipGen, mat: &Set, plants: &Set, list: &[Portrait])
             let a = side as f32 / SIDES as f32 * std::f32::consts::TAU;
             View { right: [a.cos(), 0.0, -a.sin(), 0.0], to: [a.sin(), 0.0, a.cos(), 0.0], size: [p.mid, p.half, 0.0, 0.0] }
         });
-        let flat = View { right: [1.0, 0.0, 0.0, 0.0], to: [0.0, 0.0, 1.0, 0.0], size: [p.bough, p.bough, 0.0, 0.0] };
+        let flat = |half: f32| View { right: [1.0, 0.0, 0.0, 0.0], to: [0.0, 0.0, 1.0, 0.0], size: [half, half, 0.0, 0.0] };
         let mut jobs: Vec<(&Mesh, Vec<View>)> = vec![(&p.mesh, whole.collect())];
-        jobs.extend(p.boughs.iter().map(|m| (m, vec![flat])));
+        jobs.extend(p.boughs.iter().map(|(m, half)| (m, vec![flat(*half)])));
         let mut layer = first;
         g.once(|enc| {
             for (mesh, from) in &jobs {

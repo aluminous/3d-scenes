@@ -154,8 +154,9 @@ fn plant(i: VO, c: vec4f, m: vec4f) -> GOut {
   alb = mix(alb, STRAW * (0.45 + 6.0 * l) * i.tint.g, sat(i.tint.w));
   alb = mix(alb, i.turf, 0.92 * i.more.w);
   let n0 = normalize(i.nrm); let b = cross(n0, i.side); let d = m.xy * 2.0 - 1.0;
-  let n = normalize(n0 + (i.side * d.x - b * d.y) * 0.7 * (1.0 - i.more.w));
   let twig = select(0.0, 1.0, i.layer == 1u);
+  // the leaves of a twig point every way, or all would mirror the sun at once
+  let n = normalize(n0 + (i.side * d.x - b * d.y) * mix(0.7, 1.15, twig) * (1.0 - i.more.w));
   let thin = sat(m.w * mix(0.85, 1.0, petal) * (1.0 - 0.3 * i.tint.w) * (1.0 + 0.5 * twig));
   alb *= mix(vec3f(1.0), vec3f(0.98, 0.86, 0.72), twig);
   // and it is lit like the ground, one blade after another
@@ -165,11 +166,17 @@ fn plant(i: VO, c: vec4f, m: vec4f) -> GOut {
   }
   // blades point every way, though they are lit much alike: a few steps off, hardly any two mirror the sun at once
   let matt = select(0.0, mix(0.72, 1.0, smoothstep(2.0, 12.0, 0.05 / i.pos.z)), i.layer == 0u && petal < 0.5);
-  return g_out(alb, i.more.x, n, clamp(max(m.z, matt), 0.35 + 0.25 * twig, 1.0), CLS_LEAF, thin, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
+  return g_out(alb, i.more.x, n, clamp(max(m.z, matt), 0.35 + 0.35 * twig, 1.0), CLS_LEAF, thin, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
 }
 
 @fragment fn fs_blade(i: VO) -> GOut {
   return plant(i, textureSampleBias(t_leaf_c, s_aniso, i.uv, 0, F.jitter.z), textureSampleBias(t_leaf_n, s_aniso, i.uv, 0, F.jitter.z));
+}
+
+// Whether a picture of leaves is seen so much from the side that they would be drawn out to stripes.
+fn aslant(pos: vec4f) -> bool {
+  let p = world_at(pos.xy * F.res.zw, pos.z) - F.cam.xyz;
+  return abs(dot(normalize(cross(dpdx(p), dpdy(p))), normalize(p))) < 0.10 + 0.20 * grain(pos.xy);
 }
 
 @fragment fn fs_leaf(i: VO) -> GOut {
@@ -177,7 +184,8 @@ fn plant(i: VO, c: vec4f, m: vec4f) -> GOut {
   let m = textureSampleBias(t_leaf_n, s_aniso, i.uv, i.layer, F.jitter.z);
   // smaller copies of the picture lose thin parts of the cut-out
   let q = i.uv * 2048.0; let foot = max(dot(dpdx(q), dpdx(q)), dot(dpdy(q), dpdy(q)));
-  if (c.a * (1.0 + 0.18 * max(0.5 * log2(foot) + F.jitter.z, 0.0)) < 0.5) { discard; }
+  let slant = aslant(i.pos);
+  if (c.a * (1.0 + 0.18 * max(0.5 * log2(foot) + F.jitter.z, 0.0)) < 0.5 || slant) { discard; }
   return plant(i, c, m);
 }
 
@@ -259,12 +267,13 @@ fn paint(k: u32) -> vec4f {
 
 @fragment fn fs_spray(i: VO) -> GOut {
   let c = textureSampleBias(t_far_c, s_aniso, i.uv, i.layer, F.jitter.z); let m = textureSampleBias(t_far_n, s_aniso, i.uv, i.layer, F.jitter.z);
-  if (c.a < 0.10 + 0.74 * grain(i.pos.xy)) { discard; }
+  let slant = aslant(i.pos);
+  if (c.a < 0.10 + 0.74 * grain(i.pos.xy) || slant) { discard; }
   let alb = sq3(c.rgb / c.a) * vec3f(0.98, 0.86, 0.72) * i.tint.rgb;
   let q = m.xyz / c.a * 2.0 - 1.0;
   let n0 = normalize(i.nrm); let b = cross(n0, i.side);
   let n = normalize(n0 * (0.40 + 0.60 * q.z) + (i.side * q.x - b * q.y) * 1.05);
-  return g_out(alb, i.more.x * m.w / c.a, n, 0.66, CLS_LEAF, 0.60, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
+  return g_out(alb, i.more.x * m.w / c.a, n, 0.70, CLS_LEAF, 0.60, 1.0, i.more.y, velocity_of(i.pos.xy, i.prev));
 }
 @vertex fn vs_spray_shadow(v: VI) -> SO { return SO(L.vp * vec4f(stand(v).now, 1.0), v.uv, u32(v.mat.w * 255.0 + 0.5)); }
 @fragment fn fs_spray_shadow(i: SO) { if (textureSample(t_far_c, s_rep, i.uv, i.layer).a < 0.42) { discard; } }
@@ -312,7 +321,7 @@ fn far_picture(v: VI, d: vec2f) -> Far { // `d`: towards the one who looks
   let ball = normalize(vec3f(to.y * q.x, q.y * 0.9 + 0.25, -to.x * q.x) + vec3f(to.x, 0.0, to.y) * sqrt(max(1.0 - dot(q, q), 0.05)));
   let side = 0.5 + 0.5 * dot(ball, F.sun.xyz);
   let tint = mix(i.tint, vec3f(lum(i.tint)), 0.40) * vec3f(0.94, 0.88, 0.80);
-  let alb = sq3(c.rgb / c.a) * tint * mix(0.46, 1.08, smoothstep(0.15, 0.95, side));
+  let alb = sq3(c.rgb / c.a) * tint * mix(0.58, 1.06, smoothstep(0.15, 0.95, side));
   let n = normalize(m.xyz / c.a * 2.0 - 1.0);
   return g_out(alb, m.w / c.a, turned(n, i.yaw), 0.8, CLS_LEAF, 0.55, 0.0, i.open, velocity_of(i.pos.xy, i.prev));
 }

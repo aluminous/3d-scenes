@@ -29,9 +29,8 @@ pub struct Portrait {
     pub mesh: Mesh,
     pub mid: f32,
     pub half: f32,
-    /// Sprays of many twigs, which make up the crown a little farther off, and half their size.
-    pub boughs: Vec<Mesh>,
-    pub bough: f32,
+    /// Sprays of many twigs, which make up the crown a little farther off, each with half its size.
+    pub boughs: Vec<(Mesh, f32)>,
 }
 
 impl std::fmt::Debug for Portrait {
@@ -53,6 +52,8 @@ struct Sort {
     clump: f32,
     /// How far out the masses sit: 0 anywhere, 1 only at the edge.
     shell: f32,
+    /// How uneven the outline of the crown is.
+    lumps: f32,
     /// How far the trunk goes up through the crown.
     stem: f32,
     /// How much branches strive up, and how crooked they are.
@@ -75,6 +76,8 @@ struct Sort {
     loose: f32,
     /// Share of the shoots that close the outside of the crown, wherever the branches are.
     skin: f32,
+    /// How much they turn their upper side to the sky, instead of any way.
+    flat: f32,
 }
 
 const ROUND: fn(f32) -> f32 = |t| (1.0 - (t * 2.0 - 0.86).abs().powf(2.4) * 0.78).max(0.0).powf(0.62);
@@ -87,20 +90,22 @@ const OAK: Sort = Sort {
     clumps: 64,
     clump: 0.23,
     shell: 0.66,
+    lumps: 0.42,
     stem: 0.42,
     rise: 0.10,
     twist: 0.7,
     lean: Vec2::ZERO,
     cells: OAK_TWIG,
-    twig: 0.29,
-    cards: 17400,
+    twig: 0.42,
+    cards: 13400,
     up: 0.22,
     stems: 1,
-    shoot: 2.0,
-    leaves: 6,
+    shoot: 1.9,
+    leaves: 7,
     spread: 1.0,
     loose: 0.55,
     skin: 0.0,
+    flat: 0.75,
 };
 
 struct Node {
@@ -128,6 +133,7 @@ fn branches(s: &Sort, r: &mut Rng) -> (Vec<Node>, Vec<(Vec3, f32)>) {
         let size = s.clump * s.wide * r.range(0.72, 1.25);
         let out = ((s.form)(t) * s.wide * mix(r.f().sqrt(), 1.0, s.shell) - size * 0.55).max(0.0);
         let a = turn + k as f32 * 2.39996 + r.s() * 0.5;
+        let out = out * (1.0 + s.lumps * fbm3(vec3(a.cos(), t * 1.6, a.sin()) * 0.95 + turn * 9.0, 2, 10));
         let h = (s.clear + crown * t).min(s.tall - size * 0.6);
         masses.push((vec3(a.cos() * out, h, a.sin() * out) + off(h), size));
     }
@@ -256,12 +262,14 @@ fn branches(s: &Sort, r: &mut Rng) -> (Vec<Node>, Vec<(Vec3, f32)>) {
 }
 
 /// A shoot: a thin branch with twigs to both sides, which is one picture from afar.
+#[derive(Clone)]
 struct Shoot {
     at: Vec3,
     dir: Vec3,
     side: Vec3,
-    /// How it is lit: as part of the mass of leaves that it belongs to.
+    /// How it is lit: as part of the mass of leaves that it belongs to, and how much it goes its own way.
     n: Vec3,
+    own: Vec3,
     open: f32,
     sway: f32,
     phase: f32,
@@ -275,7 +283,7 @@ fn open(shoots: &mut [Shoot], s: &Sort) {
     let key = |p: Vec3| (p / cell).floor().as_ivec3();
     let mut full: HashMap<glam::IVec3, f32> = HashMap::new();
     for t in shoots.iter() {
-        *full.entry(key(t.at + t.dir * size * 0.5)).or_default() += 0.24 * s.leaves as f32 / (c * c);
+        *full.entry(key(t.at + t.dir * size * 0.5)).or_default() += 0.21 * s.leaves as f32 / (c * c);
     }
     for t in shoots.iter_mut() {
         let from = t.at + t.dir * size * 0.5;
@@ -298,9 +306,14 @@ fn open(shoots: &mut [Shoot], s: &Sort) {
 }
 
 /// Different shoots to a sort of tree.
-pub const SPRAYS: usize = 4;
+const SPRAYS: usize = 4;
+/// And boughs of many shoots for each of its two coarser levels.
+const BOUGHS: usize = 2;
 /// As levels get coarser: share of the shoots that are drawn, how much larger they are, and the thinnest branches.
-const LEVELS: [(f32, f32, f32); 4] = [(1.0, 1.0, 0.0), (1.0, 1.0, 0.012), (0.36, 1.6, 0.035), (0.085, 3.2, 0.11)];
+const LEVELS: [(f32, f32, f32); 4] = [(1.0, 1.0, 0.0), (1.0, 1.0, 0.012), (0.85, 1.35, 0.035), (0.27, 2.6, 0.11)];
+/// How many more shoots the tree has whose picture is seen from afar. There, nobody would take sky between the leaves for anything
+/// but a hole.
+const FULLER: f32 = 1.7;
 
 /// A twig of a shoot, in the shoot's own frame and in its lengths: x across, y along it, z to the light.
 struct Twig {
@@ -319,15 +332,15 @@ fn shoot(s: &Sort, r: &mut Rng) -> Vec<Twig> {
     let n = s.leaves;
     let mut all: Vec<Twig> = (0..n)
         .map(|k| {
-            let t = k as f32 / (n - 1) as f32;
-            // to one side and to the other, and the last goes straight on
-            let flank = if k + 1 == n { 0.0 } else { (k % 2) as f32 * 2.0 - 1.0 };
-            let turn = flank * mix(1.12, 0.62, t) * s.spread + r.s() * 0.26;
-            let dir = vec3(turn.sin(), turn.cos(), r.s() * 0.34).normalize();
-            let foot = vec3(r.s() * 0.02, mix(0.04, 1.0 - twig * 0.92, t), r.s() * 0.09);
+            // to one side and to the other, but never as evenly as the parts of one leaf, which it would look like from afar
+            let t = ((k as f32 + r.f()) / n as f32).min(1.0);
+            let flank = if k + 1 == n { r.s() * 0.6 } else { (k % 2) as f32 * 2.0 - 1.0 };
+            let turn = flank * mix(1.30, 0.45, t) * r.range(0.45, 1.25) * s.spread + r.s() * 0.30;
+            let dir = vec3(turn.sin(), turn.cos(), r.s() * 0.40).normalize();
+            let foot = vec3(r.s() * 0.10 * s.spread, mix(0.02, 1.0 - twig * 0.95, t), r.s() * 0.10);
             let face = (Vec3::Z + r.dir() * 0.62).normalize();
             let side = dir.cross(face).normalize_or(Vec3::X);
-            let long = twig * r.range(0.80, 1.05);
+            let long = twig * r.range(0.62, 1.10);
             Twig { foot, dir, side, n: side.cross(dir), long, phase: r.f(), dark: 0.0, cell: s.cells[r.below(s.cells.len())] }
         })
         .collect();
@@ -367,14 +380,65 @@ fn spray(s: &Sort, all: &[Twig]) -> Mesh {
     m
 }
 
-/// `first`: where its shoots are among the pictures.
-fn grow(s: &Sort, seed: u64, first: u8, sorts: &[Vec<Twig>]) -> Vec<Mesh> {
+/// What stands for many shoots farther off: a mass of them that is `larger` times as large as one. Were it one shoot, only larger,
+/// its leaves would look as large as plates.
+fn bough(s: &Sort, sorts: &[Vec<Twig>], larger: f32, r: &mut Rng) -> Mesh {
+    let mut m = Mesh::default();
+    let size = s.twig * s.shoot;
+    let all = size * larger;
+    let n = (larger * larger * 1.15).round() as usize;
+    // where the middles of the shoots are: as far from each other as they get, in a rounded mass
+    let room = vec2(0.5 - 0.40 / larger, 0.5 - 0.40 / larger);
+    let mut mids: Vec<Vec2> = vec![];
+    while mids.len() < n {
+        let tries = (0..12).map(|_| {
+            let a = r.f() * std::f32::consts::TAU;
+            vec2(a.cos(), a.sin()) * r.f().sqrt() * room
+        });
+        let gap = |p: &Vec2| mids.iter().map(|q| q.distance(*p)).fold(1.0, f32::min);
+        let best = tries.max_by(|a, b| gap(a).total_cmp(&gap(b))).unwrap();
+        mids.push(best);
+    }
+    for (k, mid) in mids.iter().enumerate() {
+        // they grow away from the foot of the bough, and those behind are in the shade of those before them
+        let near = k as f32 / (n - 1).max(1) as f32;
+        let mid = vec3(mid.x, mid.y + 0.5, (near - 0.5) * 0.3) * all;
+        let from = vec3(0.0, -0.15 * all, 0.0);
+        let dir = ((mid - from).normalize() + vec3(r.s() * 0.55 * s.spread, r.s() * 0.45 * s.spread, r.s() * 0.30)).normalize();
+        let side = dir.cross(Vec3::Z + r.dir() * 0.35).normalize();
+        let face = side.cross(dir);
+        let foot = mid - dir * size * 0.5;
+        let place = |p: Vec3| foot + (side * p.x + dir * p.y + face * p.z) * size;
+        let turn = |n: Vec3| (side * n.x + dir * n.y + face * n.z).normalize_or(Vec3::Z);
+        let dark = mix(0.50, 1.0, near);
+        let wood = |ao: f32| Look { ao, sway: 0.0, phase: 0.5, layer: 7 };
+        let thick = 0.0065 * size;
+        let bent = vec3(foot.x * 0.35, foot.y * 0.5, foot.z);
+        m.tube(
+            &[(vec3(0.0, 0.0, foot.z), thick * 1.8), (bent, thick * 1.5), (foot, thick)],
+            3,
+            1.0,
+            1.0,
+            |_, _, _| 1.0,
+            |_| wood(0.35 * dark),
+        );
+        let ribs: Vec<(Vec3, f32)> = stalk(s).iter().map(|(p, r)| (place(*p), r * size)).collect();
+        m.tube(&ribs, 3, 1.0, 1.0, |_, _, _| 1.0, |_| wood(0.5 * dark));
+        let look = |t: &Twig, _: f32| Look { ao: t.dark * dark, sway: 0.0, phase: (t.phase + k as f32 * 0.37).fract(), layer: 1 };
+        twigs(&mut m, &sorts[(k + r.below(SPRAYS)) % SPRAYS], &place, &turn, &look);
+    }
+    m
+}
+
+/// Its levels, and the tree that is painted for afar. `first`: where its shoots are among the pictures.
+fn grow(s: &Sort, seed: u64, first: u8, sorts: &[Vec<Twig>]) -> (Vec<Mesh>, Mesh) {
     let mut r = Rng::new(seed);
     let (nodes, masses) = branches(s, &mut r);
     let mid = vec3(s.lean.x * 0.8, s.clear + (s.tall - s.clear) * 0.42, s.lean.y * 0.8);
     let ends: Vec<usize> = (1..nodes.len()).filter(|k| nodes[*k].left <= 5 && nodes[*k].at.y > s.clear * 0.5).collect();
     let sway = |n: &Node| 0.45 * (1.0 - (n.r / s.trunk).min(1.0).sqrt()) * (n.at.y / s.tall).clamp(0.0, 1.0);
-    let mut shoots: Vec<Shoot> = (0..s.cards / s.leaves)
+    let usual = s.cards / s.leaves;
+    let mut shoots: Vec<Shoot> = (0..(usual as f32 * FULLER) as usize)
         .map(|_| {
             // more of them near the tips
             let k = loop {
@@ -409,29 +473,33 @@ fn grow(s: &Sort, seed: u64, first: u8, sorts: &[Vec<Twig>]) -> Vec<Mesh> {
             let dir =
                 (along * 0.60 + out * 0.38 + of_mass * 0.20 + Vec3::Y * s.up + r.dir() * 0.80 * s.spread.max(0.4)).normalize_or(Vec3::Y);
             // leaves turn to the light, some more than others
-            let light = (Vec3::Y * 0.75 + out * 0.55 + r.dir() * 0.75).normalize_or(Vec3::Y);
+            let light = (Vec3::Y * s.flat + out * 0.55 + r.dir() * 0.75).normalize_or(Vec3::Y);
             let side = dir.cross(light).normalize_or(Vec3::X);
             let face = side.cross(dir);
-            let lit = (of_mass * 0.40 + out * 0.45 + face * 0.55 + Vec3::Y * 0.12).normalize_or(Vec3::Y);
-            Shoot { at, dir, side, n: lit, open: 1.0, sway: sway(n), phase: r.f() }
+            let lit = of_mass * 0.40 + out * 0.45 + Vec3::Y * 0.12;
+            Shoot { at, dir, side, n: lit, own: face * 0.55, open: 1.0, sway: sway(n), phase: r.f() }
         })
         .collect();
-    open(&mut shoots, s);
+    let mut full = shoots.clone();
+    open(&mut full, s);
+    open(&mut shoots[..usual], s);
 
-    let mut levels = vec![];
-    for (level, (share, larger, thin)) in LEVELS.into_iter().enumerate() {
+    let paint = |level: usize, shoots: &[Shoot]| {
+        let (_, larger, thin) = LEVELS[level];
         let mut m = Mesh::default();
         wood(&mut m, &nodes, s, level, thin * s.trunk / 0.40, &sway);
         let size = s.twig * s.shoot * larger;
-        let count = ((s.cards / s.leaves) as f32 * share) as usize;
-        for (k, t) in shoots[..count].iter().enumerate() {
+        // farther off, neighbours are lit alike, or each picture would look like one large leaf
+        let (own, round) = [(1.0, 0.75), (0.50, 0.85), (0.22, 0.40), (0.12, 0.35)][level];
+        for (k, t) in shoots.iter().enumerate() {
             let face = t.side.cross(t.dir);
+            let lit = (t.n + t.own * own).normalize_or(Vec3::Y);
             // larger ones that stand for others have the same middle
             let foot = t.at - t.dir * (size * 0.5 - s.twig * s.shoot * 0.5);
             let ao = mix(0.20, 1.0, smooth(0.10, 0.62, t.open));
             if level == 0 {
                 let place = |p: Vec3| foot + (t.side * p.x + t.dir * p.y + face * p.z) * size;
-                let turn = |n: Vec3| t.n + (t.side * n.x + t.dir * n.y + face * (n.z - 0.6)) * 0.75;
+                let turn = |n: Vec3| lit + (t.side * n.x + t.dir * n.y + face * (n.z - 0.6)) * round;
                 let ribs: Vec<(Vec3, f32)> = stalk(s).iter().map(|(p, r)| (place(*p), r * size)).collect();
                 let wood = Look { ao: ao * 0.8, sway: t.sway, phase: t.phase, layer: 7 };
                 m.tube(&ribs, 3, 1.0, 1.0, |_, _, _| 1.0, |_| wood);
@@ -448,8 +516,9 @@ fn grow(s: &Sort, seed: u64, first: u8, sorts: &[Vec<Twig>]) -> Vec<Mesh> {
             let mut point = |a: f32, b: f32| {
                 let back = fold * ((a - 0.5).abs() * 2.0 - 0.5) + fold * 0.7 * b * b;
                 let p = foot + (t.dir * b + t.side * (a - 0.5) - face * back) * size;
-                let l = Look { ao: ao * mix(0.86, 1.0, b), sway: t.sway + 0.20 * b, phase: t.phase, layer: first + (k % SPRAYS) as u8 };
-                m.put(p, t.n + (t.side * (a - 0.5) + t.dir * (b - 0.35)) * (0.8 + fold * 1.5), 0.0, vec2(a, 1.0 - b), l)
+                let picture = if level == 1 { k % SPRAYS } else { SPRAYS + (level - 2) * BOUGHS + k % BOUGHS };
+                let l = Look { ao: ao * mix(0.86, 1.0, b), sway: t.sway + 0.20 * b, phase: t.phase, layer: first + picture as u8 };
+                m.put(p, lit + (t.side * (a - 0.5) + t.dir * (b - 0.35)) * round, 0.0, vec2(a, 1.0 - b), l)
             };
             if level == 1 {
                 let v = [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0), (0.0, 1.0), (0.5, 1.0), (1.0, 1.0)].map(|(a, b)| point(a, b));
@@ -460,9 +529,10 @@ fn grow(s: &Sort, seed: u64, first: u8, sorts: &[Vec<Twig>]) -> Vec<Mesh> {
                 m.quad(Part::Spray, v[0], v[1], v[2], v[3]);
             }
         }
-        levels.push(m);
-    }
-    levels
+        m
+    };
+    let levels = LEVELS.iter().enumerate().map(|(level, (share, ..))| paint(level, &shoots[..(usual as f32 * share) as usize])).collect();
+    (levels, paint(0, &full))
 }
 
 /// Bark over the branches that are thicker than `thin`.
@@ -538,8 +608,8 @@ fn wood(m: &mut Mesh, nodes: &[Node], s: &Sort, level: usize, thin: f32, sway: &
     }
 }
 
-/// Pictures to a sort of tree: from all sides, and its sprays.
-pub const PICTURES: u8 = (crate::afar::SIDES as usize + SPRAYS) as u8;
+/// Pictures to a sort of tree: from all sides, its shoots and its boughs. With 16 sorts, no more than an array of pictures may have.
+pub const PICTURES: u8 = (crate::afar::SIDES as usize + SPRAYS + 2 * BOUGHS) as u8;
 
 /// How far each level is used for a tree of 12 metres.
 const FAR: [f32; 5] = [15.0, 50.0, 125.0, 310.0, 1e9];
@@ -551,7 +621,7 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         let first = portraits.len() as u8 * PICTURES;
         let mut r = Rng::new(seed + 500);
         let sorts: Vec<Vec<Twig>> = (0..SPRAYS).map(|_| shoot(s, &mut r)).collect();
-        let mut levels = grow(s, seed, first + crate::afar::SIDES as u8, &sorts);
+        let (mut levels, full) = grow(s, seed, first + crate::afar::SIDES as u8, &sorts);
         let (lo, hi) = levels[0].verts.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| (lo.min(v.pos[1]), hi.max(v.pos[1])));
         let side = levels[0].verts.iter().map(|v| vec2(v.pos[0], v.pos[2]).length()).fold(0.0, f32::max);
         let half = side.max((hi - lo.max(0.0)) * 0.5) * 1.02;
@@ -562,8 +632,12 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         let v = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0f32)]
             .map(|(a, b): (f32, f32)| far.put(vec3(a * half, mid + b * half, 0.0), Vec3::Y, 0.0, vec2(a * 0.5 + 0.5, 0.5 - b * 0.5), l));
         far.quad(Part::Far, v[0], v[1], v[2], v[3]);
-        let boughs = sorts.iter().map(|all| spray(s, all)).collect();
-        portraits.push(Portrait { mesh: levels[0].clone(), mid, half, boughs, bough: s.twig * s.shoot * 0.5 });
+        let shoot = s.twig * s.shoot * 0.5;
+        let mut boughs: Vec<(Mesh, f32)> = sorts.iter().map(|all| (spray(s, all), shoot)).collect();
+        for (_, larger, _) in &LEVELS[2..] {
+            boughs.extend((0..BOUGHS).map(|_| (bough(s, &sorts, *larger, &mut r), shoot * larger)));
+        }
+        portraits.push(Portrait { mesh: full, mid, half, boughs });
         levels.push(far);
         let size = (s.tall.max(s.wide * 2.0) / 12.0).clamp(0.30, 1.4);
         if s.tall < 6.0 {
@@ -584,9 +658,10 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
             trunk: 0.50,
             clumps: 92,
             clump: 0.21,
+            lumps: 0.0,
             lean: vec2(-1.2, 0.6),
-            cards: 33000,
-            twig: 0.27,
+            cards: 21000,
+            twig: 0.38,
             twist: 0.9,
             stem: 0.16,
             rise: 0.30,
@@ -596,7 +671,7 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         p,
     );
     t.oaks.push(add(&OAK, 2, p));
-    t.oaks.push(add(&Sort { tall: 10.0, clear: 1.9, wide: 5.6, trunk: 0.34, clumps: 52, cards: 11600, ..OAK }, 3, p));
+    t.oaks.push(add(&Sort { tall: 10.0, clear: 1.9, wide: 5.6, trunk: 0.34, clumps: 52, cards: 9200, ..OAK }, 3, p));
     t.oaks.push(add(&Sort { tall: 14.0, clear: 3.4, wide: 6.0, trunk: 0.42, shell: 0.55, rise: 0.25, ..OAK }, 4, p));
     let elm = Sort {
         tall: 11.0,
@@ -608,8 +683,8 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         stem: 0.55,
         rise: 0.35,
         cells: ELM_TWIG,
-        twig: 0.32,
-        cards: 9000,
+        twig: 0.42,
+        cards: 7600,
         up: 0.4,
         loose: 0.4,
         ..OAK
@@ -625,8 +700,8 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         clump: 0.42,
         shell: 0.5,
         stem: 0.4,
-        twig: 0.25,
-        cards: 3300,
+        twig: 0.33,
+        cards: 2700,
         stems: 5,
         shoot: 1.9,
         leaves: 6,
@@ -634,7 +709,7 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         ..elm
     };
     t.bushes.push(add(&bush, 7, p));
-    t.bushes.push(add(&Sort { tall: 2.2, wide: 1.7, cells: OAK_TWIG, twig: 0.24, ..bush }, 8, p));
+    t.bushes.push(add(&Sort { tall: 2.2, wide: 1.7, cells: OAK_TWIG, twig: 0.32, ..bush }, 8, p));
     let olive = Sort {
         tall: 5.2,
         clear: 1.25,
@@ -660,6 +735,7 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
     t.olives.push(add(&Sort { tall: 4.5, clear: 1.0, wide: 2.5, trunk: 0.29, ..olive }, 10, p));
     let flame: fn(f32) -> f32 = |t| (smooth(-0.10, 0.16, t) * (1.0 - t.powf(2.1))).max(0.0).powf(0.75);
     let cypress = Sort {
+        lumps: 0.0,
         tall: 13.0,
         clear: 0.5,
         wide: 1.15,
@@ -694,8 +770,8 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         shell: 0.6,
         stem: 0.9,
         rise: 0.8,
-        twig: 0.42,
-        cards: 7000,
+        twig: 0.46,
+        cards: 7600,
         cells: POPLAR_TWIG,
         up: 0.9,
         shoot: 1.8,
@@ -722,7 +798,9 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
         twist: 0.35,
         cells: PINE_TWIG,
         twig: 0.42,
-        cards: 6000,
+        cards: 7500,
+        flat: 0.10,
+        lumps: 0.15,
         up: 0.7,
         shoot: 1.6,
         leaves: 5,
@@ -755,6 +833,7 @@ pub fn grow_all(stage: &mut Stage) -> Trees {
     t.brooms.push(add(&broom, 15, p));
     let cone: fn(f32) -> f32 = |t| (1.02 - t).max(0.02) * smooth(-0.08, 0.05, t);
     let fir = Sort {
+        lumps: 0.0,
         tall: 8.5,
         clear: 0.4,
         wide: 2.1,

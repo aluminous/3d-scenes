@@ -119,7 +119,7 @@ fn lesser(a: f32, b: f32) -> f32 { return select(b, a, abs(a) < abs(b)); }
   // from afar, what stands on the ground hides it; nearer by, one looks down between tall stalks, where little light gets
   let hidden = smoothstep(0.02, 0.10, foot);
   let deep = smoothstep(0.12, 0.45, c.tall) * smoothstep(48.0, 14.0, distance(i.world, F.cam.xyz)) * (1.0 - track);
-  m.c = mix(m.c, turf, hidden * (1.0 - track)) * mix(1.0, mix(0.62, 0.36, c.wheat), deep * (1.0 - F.misc.w));
+  m.c = mix(m.c, turf, hidden * (1.0 - track)) * mix(1.0, mix(0.62, 0.48, c.wheat), deep * (1.0 - F.misc.w));
   var cls = CLS_TURF; var thin = 0.55 * hidden; var wet = 0.0;
   if (fallow > 0.0) {
     var s = Mat(clods, 0.5, vec2f(0.0), 0.95, 1.0);
