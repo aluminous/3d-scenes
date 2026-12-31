@@ -15,6 +15,7 @@ pub mod film;
 mod flights;
 mod gpu;
 mod ground;
+pub mod guide;
 mod haze;
 mod hops;
 pub mod land;
