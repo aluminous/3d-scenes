@@ -298,7 +298,7 @@ impl Lens {
         };
         // the samples never leave the tiles of a phone's graphics chip: there they need no memory
         let mut passing = TextureUsages::RENDER_ATTACHMENT;
-        passing.set(TextureUsages::TRANSIENT_ATTACHMENT, !cfg!(target_arch = "wasm32"));
+        passing.set(TextureUsages::TRANSIENT_ATTACHMENT, gpu.brief);
         let samples = (self.samples > 1).then(|| picture("samples", Colour, self.samples, passing));
         let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let mut own: Vec<TextureView> = Vec::new();

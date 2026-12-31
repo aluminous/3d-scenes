@@ -180,7 +180,7 @@ impl Wallpaper {
         let place = setting(first.settings, Setting::place, 0.) as usize;
         let view = if place < VIEWS.len() { place } else { 0 };
         let hour = light(first.hour.into());
-        let gpu = Gpu { device, queue, timer: None };
+        let gpu = Gpu { device, queue, brief: true, timer: None };
         // the size does not matter yet
         let mut scene = Scene::new(gpu, format, effort(quality).0, [16, 16], view, Some(hour));
         while scene.prepare() < 1. {}

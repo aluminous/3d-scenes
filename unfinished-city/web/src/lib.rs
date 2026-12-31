@@ -1,4 +1,5 @@
 //! The unfinished city on a canvas of a web page, with what the page's script needs to work it.
+use canvas::Canvas;
 use controls::{Beat, Hands};
 use unfinished_city_core::{sheets::SHEETS, stage::*, wallpaper::by_hand};
 use wasm_bindgen::prelude::*;
@@ -30,25 +31,12 @@ impl Board {
     /// Builds the city, which takes a moment, and shows it on this canvas. `calm` is for readers who asked for less motion. `lost` is
     /// called if the graphics card lets go of the page later on.
     pub async fn open(canvas: web_sys::HtmlCanvasElement, sheet: usize, calm: bool, lost: js_sys::Function) -> Result<Board, JsError> {
-        std::panic::set_hook(Box::new(|p| web_sys::console::error_1(&p.to_string().into())));
-        let mut wants = InstanceDescriptor::new_without_display_handle();
-        wants.backends = Backends::BROWSER_WEBGPU;
-        let instance = Instance::new(wants);
-        let surface = instance.create_surface(SurfaceTarget::Canvas(canvas))?;
-        let wants = RequestAdapterOptions {
-            power_preference: PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        };
-        let adapter = instance.request_adapter(&wants).await?;
-        let wants =
-            DeviceDescriptor { required_limits: Limits::downlevel_defaults().using_resolution(adapter.limits()), ..Default::default() };
-        let (device, queue) = adapter.request_device(&wants).await?;
+        canvas::report_panics();
+        let canvas = Canvas::open(canvas, Limits::downlevel_defaults()).await.map_err(|e| JsError::new(&e))?;
+        canvas.configure();
+        let Canvas { surface, config, device, queue, .. } = canvas;
         let lost = OneThread(lost);
         device.set_device_lost_callback(move |_, why| lost.call(&why));
-
-        let mut config = surface.get_default_config(&adapter, 2, 2).ok_or_else(|| JsError::new("nothing to draw on"))?;
-        config.format = config.format.remove_srgb_suffix();
         let stage = Stage::new(device.clone(), queue.clone(), config.format, sheet, calm);
         Ok(Board { stage, surface, config, device, queue, hands: Hands::new(true), beat: Beat::new(60.0), resolution: 0.0, border: true })
     }

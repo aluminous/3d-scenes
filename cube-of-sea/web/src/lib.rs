@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use canvas::{Canvas, Reports};
 use controls::Beat;
 use cube_of_sea::camera::Margins;
 use cube_of_sea::math::shuffle;
@@ -20,9 +21,6 @@ use wgpu::*;
 extern "C" {
     #[wasm_bindgen(js_namespace = performance)]
     fn now() -> f64;
-    /// What browsers call textures that can stay on the chip, if they know them.
-    #[wasm_bindgen(thread_local_v2, js_namespace = GPUTextureUsage, js_name = TRANSIENT_ATTACHMENT)]
-    static BRIEF: Option<u32>;
 }
 
 /// Longest stretch of work while the page loads, in milliseconds.
@@ -35,7 +33,7 @@ pub struct Sea {
     config: SurfaceConfiguration,
     device: Device,
     queue: Queue,
-    lost: Arc<AtomicBool>,
+    reports: Arc<Reports>,
     paused: bool,
     beat: Beat,
     /// The share of the screen's pixels, along an edge, that somebody has chosen. 0: as many as go well.
@@ -58,22 +56,15 @@ impl Sea {
     /// Gets the scene ready. quality: 0 to 2; cube: the one to begin with; calm: without motion that nobody asked for;
     /// breathe: told how many steps are done now and then, and gives a promise to wait for before the next ones.
     pub async fn open(canvas: HtmlCanvasElement, quality: u8, cube: usize, calm: bool, breathe: Function) -> Result<Sea, JsValue> {
-        console_error_panic_hook::set_once();
-        let instance = Instance::new(InstanceDescriptor { backends: Backends::BROWSER_WEBGPU, ..InstanceDescriptor::new_without_display_handle() });
-        let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(JsError::from)?;
-        let options = RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, compatible_surface: Some(&surface), ..Default::default() };
-        let adapter = instance.request_adapter(&options).await.map_err(JsError::from)?;
-        let limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-        let (device, queue) = adapter.request_device(&DeviceDescriptor { required_limits: limits, ..Default::default() }).await.map_err(JsError::from)?;
-        let lost = Arc::new(AtomicBool::new(false));
-        let tell = lost.clone();
-        device.set_device_lost_callback(move |reason, _| tell.store(reason != DeviceLostReason::Destroyed, Ordering::Relaxed));
-        let config = surface.get_default_config(&adapter, 2, 2).ok_or_else(|| JsError::new("this canvas cannot show what the graphics device draws"))?;
+        canvas::report_panics();
+        let canvas = Canvas::open(canvas, Limits::downlevel_defaults()).await.map_err(|e| JsError::new(&e))?;
+        let Canvas { surface, mut config, device, queue, reports, .. } = canvas;
+        (config.width, config.height) = (2, 2); // the first picture is only for the shaders
 
         let errors = device.push_error_scope(ErrorFilter::Validation);
         shuffle((js_sys::Math::random() * f64::from(u32::MAX)) as u32);
         let quality = [Quality::Low, Quality::Medium, Quality::High][quality.min(2) as usize];
-        let chip = Chip { brief: BRIEF.with(Option::is_some), ..Chip::new(device.clone(), queue.clone(), config.format) };
+        let chip = Chip { brief: canvas::brief(), ..Chip::new(device.clone(), queue.clone(), config.format) };
         let mut job = Job::new(Scene::new(chip, quality, cube, calm));
         let mut done = 0;
         let rest = async |done: u32| JsFuture::from(breathe.call1(&JsValue::NULL, &done.into())?.dyn_into::<Promise>()?).await;
@@ -88,7 +79,7 @@ impl Sea {
             rest(done).await?;
         };
         surface.configure(&device, &config);
-        let mut sea = Sea { scene, surface, config, device, queue, lost, paused: calm, beat: Beat::new(60.0), resolution: 0.0 };
+        let mut sea = Sea { scene, surface, config, device, queue, reports, paused: calm, beat: Beat::new(60.0), resolution: 0.0 };
 
         // The first picture takes a while: the browser compiles the shaders for it
         sea.draw();
@@ -136,7 +127,7 @@ impl Sea {
     }
     /// Whether the graphics device is gone, and everything on it.
     pub fn is_lost(&self) -> bool {
-        self.lost.load(Ordering::Relaxed)
+        self.reports.lost()
     }
 
     /// Builds the other cubes, for about so many milliseconds. Returns whether there is more to do.

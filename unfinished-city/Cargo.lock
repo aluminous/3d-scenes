@@ -107,6 +107,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "canvas"
+version = "0.1.0"
+dependencies = [
+ "wasm-bindgen",
+ "web-sys",
+ "wgpu",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -860,6 +869,7 @@ dependencies = [
 name = "unfinished-city-web"
 version = "0.1.0"
 dependencies = [
+ "canvas",
  "controls",
  "js-sys",
  "unfinished-city-core",

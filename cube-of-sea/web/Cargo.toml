@@ -8,7 +8,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-console_error_panic_hook = "0.1"
+canvas = { path = "../../shared/canvas" }
 controls = { path = "../../controls" }
 cube-of-sea = { path = "../core" }
 js-sys = "0.3"

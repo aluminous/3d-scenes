@@ -1,24 +1,19 @@
 //! The scene on a web canvas, through WebGPU.
 use archipelago::{Gpu, Scene, State};
+use canvas::{Canvas, Reports};
 use controls::{Beat, Change, Hands, Pace, Panel};
-use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
+use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 use wgpu::*;
 
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn error(s: &str);
-}
-
 /// Puts the reason for a crash in the browser's console.
 #[wasm_bindgen(start)]
-fn start() { std::panic::set_hook(Box::new(|p| error(&p.to_string()))); }
+fn start() { canvas::report_panics(); }
 
 /// `day`: how many seconds a day takes, 0 to hold the sun. `resolution`: the share of the screen's pixels that somebody has chosen, 0 for what suits the
 /// level. `size`: of the view, in points. `auto`: the card decides on level and resolution, by way of `pace`; else somebody has chosen the level.
 #[wasm_bindgen]
-pub struct Engine { scene: Scene, surface: Surface<'static>, config: SurfaceConfiguration, lost: Arc<AtomicBool>,
+pub struct Engine { scene: Scene, surface: Surface<'static>, config: SurfaceConfiguration, reports: Arc<Reports>,
     hands: Hands, beat: Beat, pace: Pace, auto: bool, day: f64, resolution: f32, size: [f64; 2] }
 
 fn fail(e: impl std::fmt::Display) -> JsValue { JsValue::from_str(&e.to_string()) }
@@ -31,32 +26,16 @@ impl Engine {
         let [hour, cover, squalls, yaw, pitch, alt, t, cx, cz] = view.get(..9).unwrap_or(&[]).try_into().map_err(fail)?;
         let (course, pace) = (view.get(9).copied().unwrap_or(0.0), view.get(10).copied().unwrap_or(1.0));
         let state = State { hour, cover, squalls: squalls as usize, seed, yaw, pitch, alt, t, cx, cz, course, pace, ..Default::default() };
-        let mut d = InstanceDescriptor::new_without_display_handle();
-        d.backends = Backends::BROWSER_WEBGPU;
-        let instance = Instance::new(d);
-        let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
-        let adapter = instance.request_adapter(&RequestAdapterOptions { power_preference: PowerPreference::HighPerformance, compatible_surface: Some(&surface), ..Default::default() }).await.map_err(fail)?;
+        let Canvas { surface, config, adapter, device, queue, reports } = Canvas::open(canvas, Limits::downlevel_webgl2_defaults()).await.map_err(fail)?;
         if !adapter.get_texture_format_features(TextureFormat::Rgba16Float).allowed_usages.contains(TextureUsages::RENDER_ATTACHMENT) { return Err(fail("no float render targets")); }
-        let limits = Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
-        let (device, queue) = adapter.request_device(&DeviceDescriptor { required_limits: limits, ..Default::default() }).await.map_err(fail)?;
-        let lost = Arc::new(AtomicBool::new(false));
-        let l = lost.clone();
-        device.set_device_lost_callback(move |why, m| { l.store(true, Ordering::Relaxed); error(&format!("graphics device lost: {why:?} {m}")) });
-        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| error(&e.to_string())));
-        let caps = surface.get_capabilities(&adapter);
-        let format = caps.formats.iter().copied().find(|f| f.remove_srgb_suffix() == *f).ok_or_else(|| fail("no plain screen format"))?;
-        let mut config = surface.get_default_config(&adapter, 16, 16).ok_or_else(|| fail("canvas not supported"))?;
-        config.format = format;
-        config.view_formats = vec![];
-        config.alpha_mode = CompositeAlphaMode::Opaque;
-        let scene = Scene::new(Gpu::new(device, queue), state, level, format, dice).await;
+        let scene = Scene::new(Gpu::new(device, queue), state, level, config.format, dice).await;
         let mut pace = Pace::new(level.min(RICHEST), (!auto).then_some(level.min(RICHEST)));
         pace.open(0.0); // with all its pixels, until frames turn out to be slow
-        Ok(Engine { scene, surface, config, lost,
+        Ok(Engine { scene, surface, config, reports,
             hands: Hands::new(true), beat: Beat::new(60.0), pace, auto, day: 0.0, resolution: 0.0, size: [1280.0, 800.0] })
     }
     /// True once the browser has taken the graphics device away; nothing is drawn after that.
-    pub fn lost(&self) -> bool { self.lost.load(Ordering::Relaxed) }
+    pub fn lost(&self) -> bool { self.reports.lost() }
     /// Returns the canvas size, in pixels, packed as width * 65536 + height. The caller sets it on the canvas first.
     pub fn resize(&mut self, w: f64, h: f64, dpr: f64) -> u32 {
         self.size = [w, h];

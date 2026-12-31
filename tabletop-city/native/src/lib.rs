@@ -24,7 +24,7 @@ pub fn open(rays: bool) -> (Gpu, String) {
         eprintln!("this graphics card cannot trace rays");
     }
     let timer = card.features.contains(Features::TIMESTAMP_QUERY).then(|| Timer::new(&card.device));
-    (Gpu { device: card.device, queue: card.queue, timer }, card.name)
+    (Gpu { device: card.device, queue: card.queue, brief: true, timer }, card.name)
 }
 
 /// Something to draw on.
