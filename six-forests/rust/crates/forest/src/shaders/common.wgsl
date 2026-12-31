@@ -41,7 +41,6 @@ fn unpack_slope(t: vec2f, least: f32) -> vec3f {
   let n = t * 2.0 - 1.0;
   return vec3f(n.x, sqrt(max(least, 1.0 - dot(n, n))), n.y);
 }
-fn normal_at(p: vec2f) -> vec3f { return unpack_slope(textureSampleLevel(t_nr, s_lin, normal_uv(p), 0.0).xy, 0.01); }
 
 // ---- wind: a slow gust field travelling downwind
 fn gust(p: vec2f) -> f32 {

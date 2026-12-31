@@ -274,8 +274,8 @@ fn long_lines(city: &mut City, cx: &Ctx, road: &Line, track: &Line) {
     let bridge = suspend(city, cx, road, along(road, -118.0, -262.0), along(road, 772.0, -290.0));
     expressway(city, cx, road, &*bridge.skip);
     railway(city, cx, track, &|_| false);
-    tunnels(city, cx, Way::Road, 27.0, 9.4);
-    tunnels(city, cx, Way::Track, 11.6, 8.8);
+    tunnels(city, cx, Way::Road);
+    tunnels(city, cx, Way::Track);
     city.view("bridge", "Suspension bridge", [bridge.c[0], 34.0, bridge.c[2]], 0.62, 0.24, 620.0);
     let stations = pick_stations(cx, track, 3, &|p, _| p[0].abs() < 1700.0);
     for &d in &stations {

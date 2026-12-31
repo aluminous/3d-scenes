@@ -2,12 +2,12 @@
 
 use crate::prelude::*;
 
-/// Tunnels wherever the ground rises above the expressway or the railway, for a line w metres wide and h high:
-/// a front at each end, and notes in `city.bores`.
-pub fn tunnels(city: &mut City, cx: &Ctx, way: Way, w: f64, h: f64) {
-    let line = match way {
-        Way::Road => &cx.road,
-        Way::Track => &cx.track,
+/// Tunnels wherever the ground rises above the expressway or the railway: a front at each end, and notes in `city.bores`.
+pub fn tunnels(city: &mut City, cx: &Ctx, way: Way) {
+    // the line, and how wide and high a tunnel for it is, in metres
+    let (line, w, h) = match way {
+        Way::Road => (&cx.road, 27.0, 9.4),
+        Way::Track => (&cx.track, 11.6, 8.8),
     };
     let Some(path) = line else { return };
     let cover = cover(cx, path, w);

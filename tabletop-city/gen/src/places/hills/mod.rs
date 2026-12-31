@@ -346,8 +346,8 @@ impl Place for Hills {
         let bridge = stayed(city, road, along(road, -1232.0, -580.0), along(road, -2004.0, -2185.0), 176.0);
         expressway(city, cx, road, &*bridge.skip);
         railway(city, cx, track, &|_| false);
-        tunnels(city, cx, Way::Road, 27.0, 9.4);
-        tunnels(city, cx, Way::Track, 11.6, 8.8);
+        tunnels(city, cx, Way::Road);
+        tunnels(city, cx, Way::Track);
         let c = bridge.c;
         city.view("bridge", "Strait bridge", [c[0] + 120.0, 40.0, c[2] + 120.0], 1.15, 0.2, 900.0);
 
