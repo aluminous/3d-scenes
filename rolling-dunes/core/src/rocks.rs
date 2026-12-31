@@ -686,6 +686,31 @@ impl Heap {
         (triangles, parts)
     }
 
+    /// The tops of it with the blocks that lie loose before it and are at least so high: nobody looks through one, nor should
+    /// anybody get into it.
+    pub async fn over(&self, high: f32, sand: &Raster, work: &mut Work) -> Raster {
+        let mut tops = self.tops.clone();
+        let loose = |p: &&Part| p.largest > high && self.corners[p.first as usize * 3].own >> 28 == 1;
+        for p in self.parts.iter().filter(loose) {
+            // it lies askew in its box
+            let top = p.middle[2] + 0.7 * p.half[2];
+            if top < sand.at([p.middle[0], p.middle[1]]) + high {
+                continue;
+            }
+            let end = |sign: f32| [0, 1].map(|k| p.middle[k] + sign * p.half[k]);
+            let [left, right, first, last] = tops.cells(end(-1.), end(1.));
+            work.step(((right - left + 1) * (last - first + 1)) as u32 / 8 + 1).await;
+            for i in (first..=last).flat_map(|y| (left..=right).map(move |x| [x, y])).map(|[x, y]| y * tops.n[0] + x) {
+                let q = tops.point(i);
+                let out = ((q[0] - p.middle[0]) / p.half[0]).hypot((q[1] - p.middle[1]) / p.half[1]);
+                if out < 1. {
+                    tops.v[i] = tops.v[i].max(top);
+                }
+            }
+        }
+        tops
+    }
+
     /// Notes how high a face lies that looks up.
     pub fn cover(&mut self, face: &[V3], n: V3) {
         if n[2] < 0.3 {
@@ -767,7 +792,7 @@ pub(crate) struct Shape {
 impl Shape {
     /// How high it reaches above the sand, for the camera.
     pub async fn lift(&self, work: &mut Work) -> Raster {
-        lift(&self.heap.tops, &self.sand, &self.more, work).await
+        lift(&self.heap.over(PASSED, &self.sand, work).await, &self.sand, &self.more, work).await
     }
 }
 
@@ -879,7 +904,6 @@ async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], kind: usize, m
         c.soft[3] = share;
     }
     let (triangles, mut parts) = heap.sorted(&sand, &mut work).await;
-    let tops = heap.tops;
     let mut balls = Vec::with_capacity(triangles.len());
     for p in &mut parts {
         work.step(1 + p.count / 16).await;
@@ -894,7 +918,7 @@ async fn body(o: Outcrop, number: usize, seed: u32, at: [f32; 2], kind: usize, m
     let (from, to) = (end(-1.), end(1.));
     let mut beside = None;
     if kind < crowd::NEAR {
-        let lift = lift(&tops, &sand, &more, &mut work).await;
+        let lift = lift(&heap.over(PASSED, &sand, &mut work).await, &sand, &more, &mut work).await;
         beside = Some((lift, Drifts::new(more, &all, &sand, &mut work).await));
     }
     Body { triangles, balls, parts, from, to, beside }
@@ -1457,6 +1481,9 @@ impl Sky<'_> {
         }
     }
 }
+
+/// The camera passes over loose blocks that are no higher than this, as if they were not there.
+const PASSED: f32 = 1.2;
 
 /// How high rock, or sand on its foot, stands above the land, softly, for somebody who passes over it. `sand`: with what lies
 /// on the foot.

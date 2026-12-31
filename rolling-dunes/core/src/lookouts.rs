@@ -45,11 +45,15 @@ type Known = HashMap<(usize, [i32; 2], usize), [Raster; 3]>;
 struct Spot {
     floor: f32,
     rock: bool,
+    /// A block that is lower than that.
+    block: bool,
     bare: bool,
 }
 
 /// Something rises above the sand by more than any stone.
 const ROCK: f32 = 1.5;
+/// The lowest block that one does not look over as if it were not there.
+const BLOCK: f32 = 0.4;
 /// How much work it is to look round from a spot (`around`).
 const LOOK: u32 = 110;
 
@@ -113,7 +117,7 @@ impl Wide {
 
     fn at(&self, p: [f32; 2]) -> Spot {
         let i = self.on(p);
-        Spot { floor: self.floor[i], rock: self.floor[i] > self.sand[i] + ROCK, bare: self.bare[i] }
+        Spot { floor: self.floor[i], rock: self.floor[i] > self.sand[i] + ROCK, block: false, bare: self.bare[i] }
     }
 }
 
@@ -145,20 +149,23 @@ impl Near {
                 continue;
             }
             let kind = if far > exact { 2 } else { 0 };
-            // where the land has gone round others may stand (`rocks::again`), but nobody looks from there
+            // the land goes round, and beyond its edge the same walls have another look, as in the picture (`rocks::again`)
             if let Entry::Vacant(place) = known.entry((number, turns, kind)) {
-                let wall = shape(*o, number, 0, there, kind, [0.; 2], land, work).await;
+                let wall = shape(*o, number, rocks::again(turns), there, kind, [0.; 2], land, work).await;
                 let tops = &wall.heap.tops;
-                let up = (0..tops.v.len()).map(|i| (tops.v[i] - wall.sand.at(tops.point(i))).max(0.)).collect();
+                let mut up = wall.heap.over(BLOCK, &wall.sand, work).await;
+                for i in 0..up.v.len() {
+                    up.v[i] = (up.v[i] - wall.sand.at(tops.point(i))).max(0.);
+                }
                 let mut rubble = Raster { v: vec![0.; tops.v.len()], ..tops.clone() };
-                for t in wall.heap.corners.chunks(3).filter(|t| t[0].own >> 30 == 0 && !buried(t, &wall.sand)) {
+                for t in wall.heap.corners.chunks(3).filter(|t| t[0].own >> 28 == 1 && !buried(t, &wall.sand)) {
                     let [p, q, r] = [0, 1, 2].map(|k| t[k].at);
                     let (a, b) = ([q[0] - p[0], q[1] - p[1]], [r[0] - p[0], r[1] - p[1]]);
                     if let Some(i) = rubble.on([(p[0] + q[0] + r[0]) / 3., (p[1] + q[1] + r[1]) / 3.]) {
                         rubble.v[i] += 0.5 * (a[0] * b[1] - a[1] * b[0]).max(0.) / (rubble.cell * rubble.cell);
                     }
                 }
-                place.insert([Raster { v: up, ..tops.clone() }, wall.lift(work).await, rubble]);
+                place.insert([up, wall.lift(work).await, rubble]);
                 work.stop().await;
             }
             let Some([up, lift, rubble]) = known.get(&(number, turns, kind)) else { continue };
@@ -191,7 +198,13 @@ impl Near {
     fn at(&self, wide: &Wide, p: [f32; 2]) -> Spot {
         match self.sand.on(p) {
             Some(i) => {
-                Spot { floor: self.floor.v[i], rock: self.floor.v[i] > self.sand.v[i] + ROCK, bare: wide.at(p).bare }
+                let over = self.floor.v[i] - self.sand.v[i];
+                Spot {
+                    floor: self.floor.v[i],
+                    rock: over > ROCK,
+                    block: over > BLOCK && over <= ROCK,
+                    bare: wide.at(p).bare,
+                }
             }
             None => wide.at(p),
         }
@@ -208,8 +221,9 @@ const FAR: [f32; 34] = [
 /// What one sees one way, in degrees from the lower edge of the picture up.
 #[derive(Clone, Copy, Default)]
 struct Sector {
-    /// The rock that one stands on.
+    /// The rock that one stands on, and how much of that is steep, as the face of a step is.
     slab: f32,
+    face: f32,
     /// Rock close by, above the horizon and below it, and how far away that is.
     above: f32,
     below: f32,
@@ -221,6 +235,8 @@ struct Sector {
     mesas: f32,
     /// How deep the ground lies below the eye some hundred meters away, in meters.
     deep: f32,
+    /// All but sand within a few steps, no more than a tall picture shows of it.
+    near: f32,
 }
 
 const DOWN: f32 = -31.;
@@ -230,8 +246,11 @@ fn around(at: [f32; 2], foot: f32, eye: f32, spot: impl Fn([f32; 2]) -> Spot) ->
         let (s, c) = (k as f32 / WAYS as f32 * std::f32::consts::TAU).sin_cos();
         let mut out = Sector { close: 99., ..Sector::default() };
         let mut seen = DOWN;
+        let mut last = [0., foot];
         for far in FAR {
             let it = spot([at[0] + c * far, at[1] + s * far]);
+            let steep = it.floor - last[1] > 0.6 * (far - last[0]);
+            last = [far, it.floor];
             if (120. ..=380.).contains(&far) {
                 out.deep += (eye - it.floor).clamp(-30., 90.) / 8.;
             }
@@ -239,10 +258,16 @@ fn around(at: [f32; 2], foot: f32, eye: f32, spot: impl Fn([f32; 2]) -> Spot) ->
             if up <= seen {
                 continue;
             }
+            if far < 8. && (it.rock || it.block) {
+                out.near += up.min(20.) - seen.min(20.);
+            }
             let own = it.rock && far <= 14. && (it.floor - foot).abs() < 2.5;
             let high = up.max(0.) - seen.max(0.);
             match (it.rock, it.bare) {
-                _ if own => out.slab += up - seen,
+                _ if own => {
+                    out.slab += up - seen;
+                    out.face += if steep { up - seen } else { 0. };
+                }
                 (true, _) if far <= 110. => {
                     out.above += high;
                     out.below += up - seen - high;
@@ -251,6 +276,7 @@ fn around(at: [f32; 2], foot: f32, eye: f32, spot: impl Fn([f32; 2]) -> Spot) ->
                     }
                 }
                 (true, _) => out.mesas += up - seen,
+                _ if it.block => {}
                 (_, true) => out.stony += up - seen,
                 _ if far < 50. => out.sand += up - seen,
                 _ => out.dunes += up - seen,
@@ -293,6 +319,8 @@ fn outlook(all: &[Sector; WAYS], to: usize, over: f32) -> f32 {
     };
     let (front, middle) = (mean(6, |s| s.slab), mean(2, |s| s.slab));
     let close = (-6..=6).map(|k| at(k).close).fold(99., f32::min);
+    // a tower in the middle is good to have, but not a wall that hides the land beyond it
+    let hidden = mean(1, |s| s.above + s.below + s.mesas);
     // the sun comes from the right
     1.15 * crag(1) + crag(-1) + 1.6 * sat(front / 9.) - 0.10 * (front - 14.).max(0.) - 0.10 * (middle - 12.).max(0.)
         + 3.0 * sat(mean(4, |s| s.dunes) / 11.)
@@ -300,6 +328,9 @@ fn outlook(all: &[Sector; WAYS], to: usize, over: f32) -> f32 {
         + 2.0 * sat((mean(3, |s| s.deep) - 8.) / 32.)
         + 1.2 * sat(mean(5, |s| s.mesas) / 2.5)
         - 0.35 * mean(2, |s| s.above)
+        - 0.15 * (hidden - 4.).max(0.)
+        // nor a step up, whose face lies in the shade
+        - 0.20 * (mean(2, |s| s.face) - 4.).max(0.)
         - 0.8 * sat((9. - close) / 6.)
         + 0.6 * sat((over - 10.) / 20.)
 }
@@ -324,6 +355,8 @@ fn before(all: &[Sector; WAYS], to: usize, stones: &[f32; WAYS]) -> f32 {
         + 0.8 * sat(mean(-6..=6, &|i| all[i].sand + all[i].dunes) / 14.)
         + 0.5 * sat(mean(-6..=6, &|i| all[i].mesas + all[i].stony) / 2.)
         - 1.2 * sat((10. - close) / 6.)
+        // no block may fill the middle of the picture
+        - 0.12 * (mean(-3..=3, &|i| all[i].near) - 3.).max(0.)
 }
 
 /// Whether the sun reaches a point.
@@ -498,7 +531,7 @@ impl Finder<'_> {
             work.step(1).await;
             let Some(on) = near.floor.on(p) else { continue };
             let here = near.stand.v[on];
-            if here > near.sand.v[on] + 0.3 || !level(p, 2., here, 0.30, &spot) {
+            if here > near.sand.v[on] + 0.3 || !level(p, 1., here, 0.30, &spot) {
                 continue;
             }
             work.step(LOOK + 20).await;
@@ -553,8 +586,8 @@ impl Finder<'_> {
         }
         let mut found: Option<(f32, Place)> = None;
         for (good, p) in best(all, MANY, 0.) {
-            // those that are left will hardly turn out better than they look now
-            if found.as_ref().is_some_and(|f| f.0 > good) {
+            // those that are left will hardly turn out better than that: on 16 lands it was up to 2.3 off, mostly less than 1
+            if found.as_ref().is_some_and(|f| f.0 > good + 2.) {
                 break;
             }
             let own = self.close(number, p.at, true, work).await;
@@ -625,6 +658,34 @@ mod tests {
     fn raised(land: Land, at: [f32; 2]) -> Near {
         let wide = now(Wide::new(&land, &mut Work::default()));
         now(Near::new(&land, &wide, at, 44., &mut Known::new(), &mut Work::default()))
+    }
+
+    /// Where a land goes round its walls have another look. Whoever looks for a place there has to know them as they are drawn,
+    /// or what looks like a slab with a wide view is the inside of a tower.
+    #[test]
+    fn walls_are_known_as_they_are_drawn() {
+        let mut land = load(Which::Rocks);
+        land.levels.truncate(1);
+        let side = land.levels[0].side();
+        let above = |p: [f32; 2], o: &rocks::Outcrop| o.mesa.unwrap().highest([0.; 2]) - land.height(p[0], p[1]);
+        let mut walls: Vec<_> = land.outcrops.iter().filter(|o| o.mesa.is_some()).copied().collect();
+        walls.sort_by(|a, b| above(b.at, b).total_cmp(&above(a.at, a)));
+        for (o, turn) in walls.iter().zip([[0., 0.], [1., 0.], [0., -1.]]) {
+            let at = [o.at[0] + turn[0] * side, o.at[1] + turn[1] * side];
+            let near = raised(land.bare(), at);
+            let mut there = land.bare();
+            there.rocks = crate::crowd::tops(&land, at);
+            let off = |i: &usize| {
+                let p = near.stand.point(*i);
+                (f64::from(near.stand.v[*i]) - there.exact_floor(p.map(f64::from))).abs() as f32
+            };
+            let on = (0..near.stand.v.len()).filter(|i| near.stand.v[*i] > near.sand.v[*i] + 3.);
+            let mut off: Vec<f32> =
+                on.filter(|i| (0..2).all(|k| (near.stand.point(*i)[k] - at[k]).abs() < 30.)).map(|i| off(&i)).collect();
+            off.sort_by(f32::total_cmp);
+            println!("{turn:?}: {} points, {:.2} m off for 19 of 20", off.len(), off[off.len() * 19 / 20]);
+            assert!(off.len() > 500 && off[off.len() * 19 / 20] < 0.5);
+        }
     }
 
     /// Both places lie in one finer square: one high on a rock with nothing in front of it, one on the sand. That is so for

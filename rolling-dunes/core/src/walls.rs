@@ -1240,6 +1240,7 @@ impl Surface {
 mod tests {
     use super::*;
     use crate::bedrock::Bedrock;
+    use crate::work::now;
 
     fn some() -> Vec<Outcrop> {
         Bedrock { side: 8192., size: 1., turns: [1, 1], at: 0.4, much: 0.5, seed: 3, tall: 105. }.mesas()
@@ -1360,6 +1361,35 @@ mod tests {
         }
         println!("{near} stones close by, {far} in other forms, {stay} of those at the same spot");
         assert!(near > 1000 && far > 500 && stay * 100 > all * 88);
+    }
+
+    /// Some that have fallen are higher than a man. The camera goes over these, too, and not through them.
+    #[test]
+    fn nobody_gets_into_a_large_block() {
+        let land = crate::load(crate::places::Which::Rocks);
+        let ground = |x: f32, y: f32| land.height(x, y);
+        let work = &mut Work::default();
+        let (mut all, mut least) = (0, f32::MAX);
+        for (number, o) in land.outcrops.iter().enumerate() {
+            let Some(m) = &o.mesa else { continue };
+            let place = Place { o: *o, number, seed: 0, finest: 0., home: [0.; 2] };
+            if now(scree(&place, m, &ground, &|size| size > 5., work)).is_empty() || all > 30 {
+                continue;
+            }
+            let wall = now(crate::rocks::shape(*o, number, 0, o.at, 0, [0.; 2], &land, work));
+            let lift = now(wall.lift(work));
+            for p in &wall.heap.parts {
+                let corners = &wall.heap.corners[p.first as usize * 3..(p.first + p.count) as usize * 3];
+                let at = [p.middle[0], p.middle[1]];
+                let high = corners.iter().map(|c| c.at[2]).fold(f32::MIN, f32::max) - land.height(at[0], at[1]);
+                if corners[0].own >> 28 == 1 && high > 2. {
+                    all += 1;
+                    least = least.min(lift.smooth(at) / high);
+                }
+            }
+        }
+        println!("{all} blocks over 2 m high: the camera rises by {least:.2} of that, or more");
+        assert!(all > 10 && least > 0.6);
     }
 
     /// The blocks before a wall go into it where the eye is farther away, until nothing of them shows on either side of it.
