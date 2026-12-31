@@ -20,14 +20,14 @@ fn sky_from(way: vec3f, look: f32) -> vec3f {
     return mix(below, above, rise(-.08, .02, way.y));
 }
 
-// The sun, looked up in the maps of shadows.
+// The sun, looked up in the maps of shadows. They say nothing of what lies past their far end, see `sunlit` in around.wgsl.
 fn quick_shadow(p: vec3f, n: vec3f) -> f32 {
     let a = (frame.near_shade * vec4f(p + n * frame.shade_step.x * 1.6, 1.)).xyz;
-    if max(abs(a.x - .5), abs(a.y - .5)) < .49 {
+    if max(abs(a.x - .5), abs(a.y - .5)) < .49 && a.z < 1. {
         return textureSampleCompareLevel(near_map, shade_sampler, a.xy, a.z);
     }
     let b = (frame.far_shade * vec4f(p + n * frame.shade_step.y * 1.6, 1.)).xyz;
-    if max(abs(b.x - .5), abs(b.y - .5)) < .49 {
+    if max(abs(b.x - .5), abs(b.y - .5)) < .49 && b.z < 1. {
         return textureSampleCompareLevel(far_map, shade_sampler, b.xy, b.z);
     }
     return 1.;

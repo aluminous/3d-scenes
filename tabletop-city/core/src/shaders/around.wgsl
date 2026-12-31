@@ -48,6 +48,10 @@ fn look_at(p: vec3f) -> f32 {
 }
 
 fn sunlit(map: texture_depth_2d, p: vec3f, spread: f32) -> f32 {
+    // a map says nothing of what lies past its far end, and when the sun is low that begins well inside its outline
+    if p.z >= 1. {
+        return 1.;
+    }
     var s = textureSampleCompareLevel(map, shade_sampler, p.xy, p.z) * .2;
     // eight more in a ring, by turns further out and closer in
     var way = vec2f(.92106, .38942) * spread;
