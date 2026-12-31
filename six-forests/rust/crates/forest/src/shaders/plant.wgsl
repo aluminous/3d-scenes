@@ -28,7 +28,7 @@ fn dress(dat: vec4f, own: f32) -> Dress {
 // No two sprays are alike: each is a little brighter or darker, and closer to one or the other of its colours
 fn tinted(look: Dress, phase: f32, own: f32) -> Dress {
   if (look.layer < 0) { return look; }
-  let spray = select(phase, 0.0, look.layer == FERN); // which has another phase at every corner
+  let spray = select(phase, 0.0, look.layer == LEAF_FERN); // which has another phase at every corner
   let r = hash32(vec2f(spray * 3.17 + own * 57.0, own * 91.0));
   let tone = (0.8 + 0.4 * r.x) * (0.82 + 0.36 * fract(own * 7.0));
   let shift = (r.y - 0.5) * 0.9;

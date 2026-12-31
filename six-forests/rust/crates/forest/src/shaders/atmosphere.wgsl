@@ -1,8 +1,7 @@
 // The air: light scattered once on its way through the atmosphere, and the afterglow of light scattered many times.
 // ../sky.rs has the same model for the light that falls on the land. Lengths are in kilometres.
 #include frame
-const GROUND = 6360.0;  // radius of the earth
-const TOP = 6460.0;     // and of its atmosphere
+// EARTH_RADIUS and AIR_RADIUS, of the earth and of its atmosphere, come from ../sky.rs, too
 const RAYLEIGH = vec3f(5.802e-3, 13.558e-3, 33.1e-3);
 const MIE = 3.996e-3;
 const MIE_LOST = 4.44e-3;  // scattered or absorbed
@@ -14,7 +13,7 @@ fn extinction(q: vec3f) -> vec3f { return RAYLEIGH * q.x + MIE_LOST * q.y + OZON
 // How far it is from radius r to the edge of space; mu is the cosine of the angle from straight up
 fn to_space(r: f32, mu: f32) -> f32 {
   let b = r * mu;
-  return -b + sqrt(max(0.0, b * b - r * r + TOP * TOP));
+  return -b + sqrt(max(0.0, b * b - r * r + AIR_RADIUS * AIR_RADIUS));
 }
 // Where step i of n along a path begins and ends; steps lengthen with distance
 fn stretch(i: i32, n: f32, far: f32) -> vec2f {
@@ -23,21 +22,21 @@ fn stretch(i: i32, n: f32, far: f32) -> vec2f {
 }
 // Share of the light from a source at mu that gets to radius r
 fn transmittance(r: f32, mu: f32) -> vec3f {
-  if (mu < 0.0 && r * r * (1.0 - mu * mu) < (GROUND - 3.0) * (GROUND - 3.0)) { return vec3f(0.0); } // behind the earth
+  if (mu < 0.0 && r * r * (1.0 - mu * mu) < (EARTH_RADIUS - 3.0) * (EARTH_RADIUS - 3.0)) { return vec3f(0.0); } // behind the earth
   let far = to_space(r, mu);
   var depth = vec3f(0.0);
   for (var i = 0; i < 8; i++) {
     let s = stretch(i, 8.0, far);
     let t = (s.x + s.y) * 0.5;
-    depth += layers(max(0.0, sqrt(r * r + t * t + 2.0 * r * t * mu) - GROUND)) * (s.y - s.x);
+    depth += layers(max(0.0, sqrt(r * r + t * t + 2.0 * r * t * mu) - EARTH_RADIUS)) * (s.y - s.x);
   }
   return exp(-extinction(depth));
 }
 // Light the air sends to the eye from direction d, when a source of strength E stands towards L
 fn scatter(d: vec3f, L: vec3f, E: vec3f) -> vec3f {
-  let r0 = GROUND + 0.05;
+  let r0 = EARTH_RADIUS + 0.05;
   var far = min(to_space(r0, d.y), 500.0);
-  let disc = r0 * r0 * (d.y * d.y - 1.0) + GROUND * GROUND;
+  let disc = r0 * r0 * (d.y * d.y - 1.0) + EARTH_RADIUS * EARTH_RADIUS;
   if (d.y < 0.0 && disc > 0.0) { far = min(far, -r0 * d.y - sqrt(disc)); } // down to the ground
   let c = dot(d, L);
   let air = 0.0597 * (1.0 + c * c);
@@ -49,7 +48,7 @@ fn scatter(d: vec3f, L: vec3f, E: vec3f) -> vec3f {
     let dt = s.y - s.x;
     let p = vec3f(0.0, r0, 0.0) + d * ((s.x + s.y) * 0.5);
     let r = length(p);
-    let q = layers(max(0.0, r - GROUND));
+    let q = layers(max(0.0, r - EARTH_RADIUS));
     lost += extinction(q) * dt;
     let T = transmittance(r, dot(p, L) / r);
     let once = T * (RAYLEIGH * q.x * air + MIE * q.y * haze);
