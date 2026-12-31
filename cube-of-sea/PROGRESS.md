@@ -84,7 +84,8 @@ two or three rounds, each the median of 5. High is 1280x800, low is 390x844.
 - No engine or framework beyond wgpu and glam. The core works in f64 and hands f32 to the graphics chip.
 - Shaders are written for WebGPU only. Where a browser lacks it, the web page says so.
 - No local variables of a struct type in the shaders: wgpu gives every struct a memory layout, and strict Vulkan drivers
-  turn down such variables. No arrays in workgroup memory either: SwiftShader loses the device over them.
+  turn down such variables. No arrays in workgroup memory either: SwiftShader loses the device over them. What phone
+  drivers get wrong, from all scenes: `../wallpaper-app/SCENES.md`.
 - Four samples a pixel at every quality. The original takes two at low quality, but WebGPU knows only one or four.
 - The glow of the original is weaker than meant whenever drops are in the air (it forgets to switch its blending back).
   The port shows it as meant.
