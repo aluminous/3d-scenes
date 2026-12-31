@@ -5,6 +5,8 @@ use crate::gpu::*;
 use crate::math::*;
 use crate::mesh::Corner;
 use crate::near::{Chunk, Maze, Near};
+use crate::post::{Develop, Film, Post};
+use crate::shade::Shade;
 use crate::waves::Waves;
 use crate::lists::slot;
 use wgpu::*;
@@ -43,9 +45,6 @@ struct View {
 
 /// How near something can be and still be seen, in tiles. Also in `scene.wgsl`.
 const NEAREST: f64 = 0.4;
-/// The shadow map: pixels along its side, and how far it reaches from the middle.
-const SHADE: u32 = 2048;
-const SHADE_REACH: f64 = 128.;
 
 /// The pictures that are drawn into, as large as the finished one asks for.
 struct Canvases {
@@ -56,7 +55,7 @@ struct Canvases {
     mirror: [TextureView; 2],
     under: [TextureView; 2],
     water: BindGroup,
-    post: BindGroup,
+    film: Film,
 }
 
 pub struct Scene {
@@ -71,19 +70,14 @@ pub struct Scene {
     canvases: Canvases,
     views: Buffer,
     places: Buffer,
-    shade: Texture,
-    shade_clip: Buffer,
-    /// Where the shadow map has its middle, and how many chunks there were when it was drawn.
-    shaded: Option<([f64; 2], usize)>,
+    shade: Shade,
+    post: Post,
+    /// How far the light meter gets with this frame.
+    pub ease: f64,
     frame: BindGroup,
-    shadow: BindGroup,
     surface_look: [RenderPipeline; 2],
     water_look: RenderPipeline,
-    shadow_look: RenderPipeline,
-    post_look: RenderPipeline,
     water_layout: BindGroupLayout,
-    post_layout: BindGroupLayout,
-    smooth: Sampler,
 }
 
 const SAMPLES: u32 = 4;
@@ -102,8 +96,6 @@ impl Scene {
         let waves = Waves::new(&gpu, 512, 160);
         let common = include_str!("shaders/common.wgsl");
         let module = gpu.module("scene", &[common, include_str!("shaders/scene.wgsl")]);
-        let shade_module = gpu.module("shade", &[common, include_str!("shaders/shade.wgsl")]);
-        let post_module = gpu.module("post", &[common, include_str!("shaders/post.wgsl")]);
 
         let both = ShaderStages::VERTEX_FRAGMENT;
         let frame_layout = gpu.layout(
@@ -130,16 +122,11 @@ impl Scene {
             ShaderStages::FRAGMENT,
             &[Kind::Texture, Kind::Depth, Kind::Texture, Kind::Depth],
         );
-        let shadow_layout =
-            gpu.layout("shadow", ShaderStages::VERTEX, &[Kind::Uniform, Kind::Uniform, Kind::Uniform]);
-        let post_layout = gpu.layout("post", ShaderStages::FRAGMENT, &[Kind::Texture, Kind::Sampler]);
 
         let views = gpu.buffer("views", BufferUsages::UNIFORM, 3 * SLOT);
         let places = gpu.buffer("places", BufferUsages::UNIFORM, 64 * 16);
-        let shade_clip = gpu.buffer("shade", BufferUsages::UNIFORM, 64);
-        let usage = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
-        let shade = gpu.texture(&plain("shade", [SHADE, SHADE, 1], DEPTH, usage));
-        let shade_view = shade.create_view(&Default::default());
+        let shade = Shade::new(&gpu, &baker.tables, &places);
+        let post = Post::new(&gpu, format);
         let (smooth, again) = (gpu.sampler("smooth", false, 1), gpu.sampler("again", true, 1));
         let compare = gpu.device.create_sampler(&SamplerDescriptor {
             label: Some("compare"),
@@ -162,18 +149,12 @@ impl Scene {
                 view(&waves.nets[1]),
                 view(&waves.slopes[0]),
                 view(&waves.slopes[1]),
-                view(&shade_view),
+                view(&shade.depth),
                 sampler(&smooth),
                 sampler(&again),
                 sampler(&compare),
             ],
         );
-        let shadow = gpu.bind(
-            "shadow",
-            &shadow_layout,
-            &[shade_clip.as_entire_binding(), baker.tables.as_entire_binding(), places.as_entire_binding()],
-        );
-
         let surfaces = |label, samples| {
             gpu.pipeline(&Look {
                 label,
@@ -208,28 +189,7 @@ impl Scene {
             closed: false,
             samples: SAMPLES,
         });
-        let dark = VertexBufferLayout {
-            attributes: &[
-                VertexAttribute { format: VertexFormat::Sint16x4, offset: 0, shader_location: 0 },
-                VertexAttribute { format: VertexFormat::Uint8x4, offset: 24, shader_location: 1 },
-            ],
-            ..CORNER
-        };
-        let shadow_look = gpu.pipeline(&Look {
-            label: "shadow",
-            module: &shade_module,
-            vertex: "shadow",
-            fragment: None,
-            layouts: &[&shadow_layout],
-            buffers: &[Some(dark)],
-            targets: &[],
-            depth: Some(Hides::Shadow),
-            blend: Blend::Over,
-            closed: false,
-            samples: 1,
-        });
-        let post_look = gpu.pipeline(&Look::picture("post", &post_module, "post", &[&post_layout], &[format]));
-        let canvases = Canvases::new(&gpu, size, &water_layout, &post_layout, &smooth);
+        let canvases = Canvases::new(&gpu, size, &water_layout, &post);
         Self {
             gpu,
             baker,
@@ -243,23 +203,18 @@ impl Scene {
             views,
             places,
             shade,
-            shade_clip,
-            shaded: None,
+            post,
+            ease: 1.,
             frame,
-            shadow,
             surface_look,
             water_look,
-            shadow_look,
-            post_look,
             water_layout,
-            post_layout,
-            smooth,
         }
     }
 
     pub fn resize(&mut self, size: [u32; 2]) {
         if size != self.canvases.size {
-            self.canvases = Canvases::new(&self.gpu, size, &self.water_layout, &self.post_layout, &self.smooth);
+            self.canvases = Canvases::new(&self.gpu, size, &self.water_layout, &self.post);
         }
     }
 
@@ -302,19 +257,7 @@ impl Scene {
 
         let mut shade = [0f32; 16];
         if let Some(sun) = sun {
-            let mid = [self.eye.at[0], self.eye.at[2]].map(|v| (v / 16.).round() * 16.);
-            shade = shade_clip(sun, local([mid[0], 0., mid[1]]));
-            gpu.write(&self.shade_clip, 0, &[shade]);
-            if self.shaded != Some((mid, seen.len())) {
-                self.shaded = Some((mid, seen.len()));
-                let depth = self.shade.create_view(&Default::default());
-                let mut pass = gpu.draw(&mut encoder, "shadow", &[], Some(depths(&depth, true)));
-                pass.set_pipeline(&self.shadow_look);
-                pass.set_bind_group(0, &self.shadow, &[]);
-                for c in &seen {
-                    draw_chunk(&mut pass, c, 0..c.above + c.under);
-                }
-            }
+            shade = self.shade.draw(gpu, &mut encoder, sun, [self.eye.at[0], self.eye.at[2]], base, &seen);
         }
 
         let four = |[x, y, z]: V3, w: f64| [x, y, z, w].map(|v| v as f32);
@@ -324,7 +267,7 @@ impl Scene {
             ahead: four(ahead, 0.),
             shade,
             size: [w, h, 1. / w, 1. / h].map(|v| v as f32),
-            ways: [self.wind, 0., self.exposure, 0.].map(|v| v as f32),
+            ways: [self.wind, 0., 1., 0.].map(|v| v as f32),
             ..View::default()
         };
         if let Some(sun) = sun {
@@ -363,16 +306,13 @@ impl Scene {
         }
         drop(pass);
 
-        let mut pass = gpu.draw(&mut encoder, "post", &[Some(paint(to, None))], None);
-        pass.set_pipeline(&self.post_look);
-        pass.set_bind_group(0, &c.post, &[]);
-        pass.draw(0..3, 0..1);
-        drop(pass);
+        let how = Develop { ease: self.ease, exposure: self.exposure, time: self.time, glow: 0.10 };
+        self.post.draw(gpu, &mut encoder, &c.film, to, how);
         gpu.submit(encoder);
     }
 }
 
-fn draw_chunk(pass: &mut RenderPass, c: &Chunk, range: std::ops::Range<u32>) {
+pub fn draw_chunk(pass: &mut RenderPass, c: &Chunk, range: std::ops::Range<u32>) {
     if range.is_empty() {
         return;
     }
@@ -382,25 +322,8 @@ fn draw_chunk(pass: &mut RenderPass, c: &Chunk, range: std::ops::Range<u32>) {
     pass.draw_indexed(range, 0, i..i + 1);
 }
 
-/// The sun's view of the maze, with its middle at `mid`. It moves by whole pixels only, so that the edges of shadows keep still.
-fn shade_clip(sun: Sun, mid: V3) -> Mat4 {
-    let ahead = mul(sun.to, -1.);
-    let right = norm(cross(ahead, [0., 1., 0.]));
-    let up = cross(right, ahead);
-    let pixel = 2. * SHADE_REACH / f64::from(SHADE);
-    let whole = |v: f64| (v / pixel).round() * pixel;
-    let at = add(add(mul(right, whole(dot(mid, right))), mul(up, whole(dot(mid, up)))), mul(ahead, dot(mid, ahead) - 220.));
-    mul4(&ortho(SHADE_REACH, 0., 440.), &seen_from(at, right, up, ahead))
-}
-
 impl Canvases {
-    fn new(
-        gpu: &Gpu,
-        size: [u32; 2],
-        water: &BindGroupLayout,
-        post: &BindGroupLayout,
-        smooth: &Sampler,
-    ) -> Self {
+    fn new(gpu: &Gpu, size: [u32; 2], water: &BindGroupLayout, post: &Post) -> Self {
         let size = size.map(|n| n.max(1));
         let read = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
         let make = |name, size: [u32; 2], format, usage, samples| {
@@ -418,7 +341,7 @@ impl Canvases {
             many: make("scene", size, COLOUR, once, SAMPLES),
             many_depth: make("scene depth", size, DEPTH, once, SAMPLES),
             water: gpu.bind("water", water, &[view(&mirror[0]), view(&mirror[1]), view(&under[0]), view(&under[1])]),
-            post: gpu.bind("post", post, &[view(&whole), sampler(smooth)]),
+            film: post.film(gpu, &whole, size),
             whole,
             mirror,
             under,

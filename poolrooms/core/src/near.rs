@@ -2,6 +2,7 @@
 
 use crate::bake::*;
 use crate::faces::{faces, water};
+use crate::finish::{shine, Shine};
 use crate::gpu::*;
 use crate::lists::{slot, Lists, ACROSS, PROBE_BYTES};
 use crate::math::*;
@@ -37,6 +38,8 @@ pub struct Chunk {
     pub wet: u32,
     /// How far up and down it goes.
     pub tall: [f64; 2],
+    /// Whether the open sky is above some of it.
+    pub sky: bool,
     open: Buffer,
     open_count: u32,
     samples: Buffer,
@@ -71,7 +74,6 @@ impl Chunk {
             at,
             columns,
             lamps,
-            lights,
             things,
             spots,
             corners: gpu.filled("corners", BufferUsages::VERTEX, &corners),
@@ -81,11 +83,13 @@ impl Chunk {
             water: gpu.filled("water", BufferUsages::VERTEX, &pools),
             wet: pools.len() as u32,
             tall,
+            sky: lights.iter().any(|l| shine(l.glow) == Shine::Sky),
             open: gpu.filled("open", BufferUsages::STORAGE, &padded(&lists.open)),
             open_count: lists.open.len() as u32,
             samples: gpu.filled("samples", BufferUsages::STORAGE, &samples),
             count: samples.len() as u32,
             shining: gpu.buffer("shining", BufferUsages::UNIFORM, ((FLAT + LAMPS) * size_of::<Light>()) as u64),
+            lights,
             shine: [0; 2],
             bound: None,
             rounds: 0,

@@ -30,6 +30,8 @@ pub enum Cut {
     /// It stays what it is.
     Same,
     Air,
+    /// Something bent stands there: what was air is solid now, but has no faces of its own.
+    Stands,
     /// It is solid, and something bent covers it. `none`: along which axes it has no faces of its own; `peek`: some of it lies on the
     /// near side of the bend, so what it touches must not end here.
     Behind {
@@ -91,17 +93,24 @@ impl Solid {
 
     /// Some tiles of a column, one above the other. `coat`: the paint of the room and the covering of what is solid.
     fn set(&mut self, i: usize, [y0, y1]: [i32; 2], cut: Cut, coat: [Option<u8>; 2]) {
-        let bits = stack(y0, y1);
+        let mut bits = stack(y0, y1);
         let (solid, none, peek) = match cut {
             Cut::Same => return,
             Cut::Air => (false, [false; 3], false),
             Cut::Behind { none, peek } => (true, none, peek),
+            Cut::Stands => {
+                bits &= !self.solid[i];
+                (true, [true; 3], true)
+            }
         };
         let put = |to: &mut u128, on: bool| *to = if on { *to | bits } else { *to & !bits };
         put(&mut self.solid[i], solid);
         put(&mut self.peek[i], peek);
         for axis in 0..3 {
             put(&mut self.none[axis][i], none[axis]);
+        }
+        if cut == Cut::Stands {
+            return;
         }
         let place = i * TALL + (y0 - LOW) as usize..i * TALL + (y1 - LOW) as usize;
         for (to, with) in [&mut self.paint, &mut self.cover].into_iter().zip(coat) {
@@ -225,7 +234,7 @@ pub fn hole(r: f64, trim: f64, [a, b]: [f64; 2], along: usize) -> Cut {
 /// The same for something solid.
 pub fn post(r: f64, [a, b]: [f64; 2]) -> Cut {
     if a.hypot(b) < r {
-        Cut::Behind { none: [true; 3], peek: true }
+        Cut::Stands
     } else {
         Cut::Same
     }

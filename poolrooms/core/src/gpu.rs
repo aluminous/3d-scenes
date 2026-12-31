@@ -107,6 +107,9 @@ pub enum Hides {
     Never,
     /// It throws shadows, from a little further back than it is.
     Shadow,
+    /// Only the lowest of all counts, and the last one drawn.
+    Lowest,
+    Anyway,
 }
 /// How it goes together with what is there already.
 #[derive(Clone, Copy, PartialEq)]
@@ -255,7 +258,11 @@ impl Gpu {
             depth_stencil: look.depth.map(|hides| DepthStencilState {
                 format: DEPTH,
                 depth_write_enabled: Some(hides != Hides::Never),
-                depth_compare: Some(CompareFunction::GreaterEqual),
+                depth_compare: Some(match hides {
+                    Hides::Lowest => CompareFunction::Less,
+                    Hides::Anyway => CompareFunction::Always,
+                    _ => CompareFunction::GreaterEqual,
+                }),
                 stencil: Default::default(),
                 bias: match hides {
                     Hides::Shadow => DepthBiasState { constant: -2, slope_scale: -1.5, clamp: 0.0 },

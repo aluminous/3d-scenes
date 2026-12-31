@@ -171,7 +171,8 @@ fn tile_at(p: vec2f, wide: vec2f, plan: vec4f, seed: f32) -> Tile {
 fn haze(c: vec3f, far: f32) -> vec3f {
     return c;
 }
-fn finish(c: vec3f, a: f32) -> vec4f { return vec4f(squeeze(c * view.ways.z), a); }
+// A little noise hides the steps between the shades that ten bits can tell apart.
+fn finish(c: vec3f, a: f32, at: vec2f) -> vec4f { return vec4f(squeeze(c) + (hash(at) - 0.5) / 1023.0, a); }
 
 @fragment
 fn tiles(in: Surface) -> @location(0) vec4f {
@@ -179,7 +180,7 @@ fn tiles(in: Surface) -> @location(0) vec4f {
     let far = length(to_eye);
     let wide = fwidth(in.tile);
     let up = normalize(in.up);
-    if ((in.marks.w & 128u) != 0u) { return finish(glowing(in, wide), 1.0); }
+    if ((in.marks.w & 128u) != 0u) { return finish(glowing(in, wide), 1.0, in.clip.xy); }
 
     let plan = tables.layouts[in.marks.y];
     var colour = tables.colours[in.marks.x];
@@ -229,7 +230,7 @@ fn tiles(in: Surface) -> @location(0) vec4f {
         let away = exp(-ABSORB * long);
         c = c * away + light * (1.0 - away) * vec3f(0.02, 0.10, 0.11);
     }
-    return finish(haze(c, far), 1.0);
+    return finish(haze(c, far), 1.0, in.clip.xy);
 }
 // Where the eye looks through the surface to see something under it.
 fn seen_through(p: vec3f) -> vec3f {
@@ -317,5 +318,5 @@ fn water(in: Water) -> @location(0) vec4f {
 
     let share = fresnel(max(dot(-v, n), 0.0));
     var c = mix(unsqueeze(below.xyz), above, share);
-    return vec4f(squeeze(c), 1.0);
+    return finish(c, 1.0, in.clip.xy);
 }
