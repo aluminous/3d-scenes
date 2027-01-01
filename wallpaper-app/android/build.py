@@ -4,7 +4,7 @@
 Needs ANDROID_HOME with an NDK, build-tools and a platform, a JDK, and Rust with the target for the phone.
 --quick  leaves out the slow optimizing, for trying things in an emulator
 --test   puts the test scene in too (it is always in when there is no other)
---trial  an app of its own, "Scenes trial", that can be installed beside the usual one
+--trial  an app of its own, "Everpane trial", that can be installed beside the usual one
 --bundle an app bundle (.aab) for Google Play instead of an app. It is not signed. Needs BUNDLETOOL, the path of bundletool-all-*.jar
 --package  the app's name to Android, app.scenes if nothing else is said
 --version  the version's number. Google Play takes each only once, and only upwards
@@ -152,7 +152,7 @@ for s, thumb, _ in scenes:
         </service>
 ''')
 (gen / "res/values/scenes.xml").write_text("<resources>\n" + "".join(words) + "</resources>\n")
-(gen / "AndroidManifest.xml").write_text((HERE / "AndroidManifest.xml").read_text().replace("@string/app", "Scenes trial" if trial else "@string/app").replace("        <!-- scenes -->\n", "".join(parts)))
+(gen / "AndroidManifest.xml").write_text((HERE / "AndroidManifest.xml").read_text().replace("@string/app", "Everpane trial" if trial else "@string/app").replace("        <!-- scenes -->\n", "".join(parts)))
 
 # ---- the Android side
 tools = None if check else newest("build-tools/[0-9]*[0-9]")

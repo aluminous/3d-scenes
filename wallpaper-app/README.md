@@ -1,6 +1,6 @@
 # Wallpaper app
 
-One Android app that holds the scenes as live wallpapers. Pick a scene, change its settings while it plays, and set it.
+Everpane, one Android app that holds the scenes as live wallpapers. Pick a scene, change its settings while it plays, and set it.
 
 - `INTERFACE.md` what a scene must offer. `SCENES.md` what is particular about each scene, and what phone graphics drivers get wrong.
 - `scenes/` one small library per scene: its core from the scene's own folder, plus a few lines that map its calls. `scenes/test` is a pretend scene that shows every input.
@@ -17,7 +17,7 @@ One Android app that holds the scenes as live wallpapers. Pick a scene, change i
 
 A scene's page in the app has the common controls of `../controls`, in a web page that lies over the picture (`Panel.java`, `panel.html`). Where that does not come up, as on a phone with an old WebView, a plain drawer with the same settings takes over.
 
-`android/build.py --trial` makes an app of its own, "Scenes trial", that can be installed beside the usual one. `--only=rolling-dunes` puts in only that scene; several go with commas. A scene that does not compile stops the build. `--skip-broken` makes the app without it instead, and installing that takes the wallpaper off the phone.
+`android/build.py --trial` makes an app of its own, "Everpane trial", that can be installed beside the usual one. `--only=rolling-dunes` puts in only that scene; several go with commas. A scene that does not compile stops the build. `--skip-broken` makes the app without it instead, and installing that takes the wallpaper off the phone.
 It needs an NDK, build-tools and platform 36 (or 36.1) in the SDK, a JDK (11 or later), Python 3, and `rustup target add aarch64-linux-android x86_64-linux-android`.
 The app is signed with a test key, `android/test.keystore`, made on the first build. A phone takes an update only from the same key. It is not for giving the app to others.
 

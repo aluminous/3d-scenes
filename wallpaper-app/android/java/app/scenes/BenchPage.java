@@ -195,7 +195,7 @@ public class BenchPage extends Activity {
         rows.removeAllViews();
         float most = 0;
         for (Case c : cases) if (!c.turns.isEmpty()) most = Math.max(most, c.mean(0));
-        StringBuilder all = new StringBuilder("3D scenes, benchmark of ").append(scene.name).append("\n").append(about).append("\n\n");
+        StringBuilder all = new StringBuilder("Everpane, benchmark of ").append(scene.name).append("\n").append(about).append("\n\n");
         for (Case c : cases) {
             String big = "\u2013", small = "";
             if (!c.turns.isEmpty()) {
