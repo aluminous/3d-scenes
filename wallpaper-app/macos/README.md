@@ -134,5 +134,5 @@ The windy hill and the unfinished city are ink on paper, and nothing in them is 
 - **MetalFX and HDR on a lit screen.** The display was locked when they were made: nobody has seen them in a window, nor how the picture follows the brightness of the screen.
 - **The controls on a lit screen.** `scenes controls` presses all of them, and a drag on a slider, clicks and keys have gone through a real window, but with the screen locked. Nobody has seen them over a scene yet, nor measured whether a clear view over the layer costs anything.
 - **More colors.** For the wide colors of a Mac's screen, each scene has to end its frame differently: P3 instead of sRGB.
-- Castaway cove, which has a scene library since 30 December and has not run on a Mac.
+- Castaway cove and the poolrooms, which have a scene library since 30 and 31 December and have not run on a Mac.
 - Heat and battery over hours, other Macs, and several screens at once.

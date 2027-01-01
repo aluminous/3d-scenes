@@ -1,0 +1,15 @@
+[package]
+name = "poolrooms"
+version = "0.1.0"
+edition = "2021"
+description = "Poolrooms: the maze, its light, the visitor and the renderer. No browser code, no window, no clock of its own."
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+controls = { path = "../../controls" }
+metalfx = { path = "../../metalfx" }
+timer = { path = "../../shared/timer" }
+wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
+
+[dev-dependencies]
+naga = { version = "31", features = ["wgsl-in"] }
