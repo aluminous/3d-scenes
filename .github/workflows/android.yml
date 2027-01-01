@@ -1,16 +1,10 @@
-# Builds the wallpaper app for phones: an app to try, and the bundle that Google Play wants. Both are kept with the run for some days.
+# Builds the wallpaper app for phones after each change on main, and on any branch when it is started by hand: an app to try, and the bundle that Google Play wants. Both are kept with the run for some days.
 # Nothing is published, and nothing here knows a secret, as it runs code from many crates.
 name: Android
 
 on:
   push:
     branches: [main]
-    paths:
-      - '**'
-      - '!**.md'
-      - '!.github/**'
-      - .github/workflows/android.yml
-  pull_request:
     paths:
       - '**'
       - '!**.md'
@@ -25,9 +19,9 @@ defaults:
   run:
     shell: bash # named, so that a failure inside a pipe counts
 
-concurrency:
+concurrency: # a newer push to main makes a build that still runs pointless
   group: android-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 env:
   PACKAGE: ${{ vars.ANDROID_PACKAGE || 'app.scenes' }}
