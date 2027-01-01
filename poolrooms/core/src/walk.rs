@@ -56,6 +56,8 @@ const LIFT: f64 = 3.3;
 const LEDGE: f64 = 2.2;
 /// How high the eyes of somebody are who slides on their back.
 const LYING: f64 = 2.;
+/// How far a step goes, and how much farther for every tile a second that one is faster: steps get longer rather than hurried.
+const PACES: [f64; 2] = [5.6, 0.15];
 /// Where the feet are while one swims.
 const AFLOAT: f64 = -8.9;
 /// How fast one falls, for every second.
@@ -229,7 +231,7 @@ impl Body {
         let to = (self.at[1] + mix(EYE, LYING, self.lies) - self.eyes) * (1. - (-dt * 10.).exp());
         self.eyes = (self.eyes + clamp(to, -60. * dt, 15. * dt)).max(1.4);
         let pace = self.speed[0].hypot(self.speed[1]);
-        self.steps += pace * dt / 5.2;
+        self.steps += pace * dt / (PACES[0] + PACES[1] * pace);
         self.swum += dt;
     }
 
@@ -367,6 +369,25 @@ mod tests {
             low = low.min(body.eye()[1]);
         }
         low
+    }
+
+    /// The eyes go up and down calmly, and whoever runs does not do so with every short step.
+    #[test]
+    fn steps_are_unhurried() {
+        for (pace, least, most) in [(5.4, 0.75, 0.95), (9.5, 1.2, 1.45), (20.9, 2.1, 2.5)] {
+            let mut body = Body::at(&Hall, [0., 1. + EYE, 0.]);
+            walk(&mut body, [-pace, 0.], 3.);
+            let (mut was, mut up, mut tops) = (body.eye()[1], true, 0);
+            for _ in 0..20 * 60 {
+                body.step(&Hall, [-pace, 0.], 1. / 60.);
+                let now = body.eye()[1];
+                tops += i32::from(up && now < was);
+                (up, was) = (now > was, now);
+            }
+            let often = f64::from(tops) / 20.;
+            println!("{pace} tiles a second: {often} times a second");
+            assert!((least..most).contains(&often), "{often} times a second at {pace}");
+        }
     }
 
     #[test]
