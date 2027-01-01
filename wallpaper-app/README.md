@@ -1,8 +1,8 @@
 <img src="brand/icon.svg" alt="" width="96">
 
-# Everpane, the wallpaper app
+# Everpane as live wallpapers
 
-One Android app that holds the scenes as live wallpapers. Pick a scene, change its settings while it plays, and set it.
+The scenes of [Everpane](../README.md) as wallpapers. On Android it is one app that holds them all: pick a scene, change its settings while it plays, and set it. The Mac has an early version in `macos/`, from the same parts.
 
 - `INTERFACE.md` what a scene must offer. `SCENES.md` what is particular about each scene, and what phone graphics drivers get wrong.
 - `scenes/` one small library per scene: its core from the scene's own folder, plus a few lines that map its calls. `scenes/test` is a pretend scene that shows every input.
