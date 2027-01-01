@@ -17,13 +17,14 @@ pub struct Hops {
 }
 
 impl Hops {
-    /// `common`: what all shaders know; `last`: the module that draws the finished picture, and `look` how it does. `all`: the
-    /// layout of what all shaders read.
-    pub fn new(gpu: &Gpu, common: &str, all: &BindGroupLayout, look: Look) -> Self {
+    /// `common`: what all shaders know; `look`: how the finished picture is drawn. `all`: the layout of what all shaders read, and
+    /// `beside` of what rocks do to the sand (`outcrops.rs`).
+    pub fn new(gpu: &Gpu, common: &str, all: &BindGroupLayout, beside: &BindGroupLayout, look: Look) -> Self {
         let writes = gpu.layout("hops", ShaderStages::COMPUTE, &[Kind::Output]);
         let reads = gpu.layout("hops", ShaderStages::VERTEX, &[Kind::Input]);
-        let text = format!("{common}{}{}", include_str!("shaders/hop.wgsl"), include_str!("shaders/hops.wgsl"));
-        let [step] = gpu.steps("hops", &text, &[all, &writes], ["cs"]);
+        let own =
+            [include_str!("shaders/beside.wgsl"), include_str!("shaders/hop.wgsl"), include_str!("shaders/hops.wgsl")];
+        let [step] = gpu.steps("hops", &(common.to_owned() + &own.concat()), &[all, &writes, beside], ["cs"]);
         let grains = gpu.buffer("hops", BufferUsages::STORAGE, HOPS as usize * EACH * 4);
         let groups = [&writes, &reads].map(|layout| gpu.bind("hops", layout, &[grains.as_entire_binding()]));
         let layouts: Vec<_> = look.layouts.iter().copied().chain([&reads]).collect();
@@ -39,12 +40,13 @@ impl Hops {
         Self { step, look, groups }
     }
 
-    /// `all`: what all shaders read.
-    pub fn step(&self, gpu: &Gpu, encoder: &mut CommandEncoder, all: &BindGroup) {
+    /// `all`: what all shaders read; `beside`: what rocks do to the sand.
+    pub fn step(&self, gpu: &Gpu, encoder: &mut CommandEncoder, all: &BindGroup, beside: &BindGroup) {
         let mut pass = gpu.work(encoder, "hops");
         pass.set_pipeline(&self.step);
         pass.set_bind_group(0, all, &[]);
         pass.set_bind_group(1, &self.groups[0], &[]);
+        pass.set_bind_group(2, beside, &[]);
         pass.dispatch_workgroups(HOPS.div_ceil(64), 1, 1);
     }
 

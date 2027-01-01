@@ -24,7 +24,7 @@ fn shaders_are_valid() {
             "rock.wgsl" => &["grain.wgsl", "common.wgsl", "beside.wgsl"],
             "smoke.wgsl" => &["grain.wgsl", "common.wgsl", "slice.wgsl", "running.wgsl"],
             "common.wgsl" | "tile.wgsl" => &["grain.wgsl"],
-            "hops.wgsl" => &["grain.wgsl", "common.wgsl", "hop.wgsl"],
+            "hops.wgsl" => &["grain.wgsl", "common.wgsl", "beside.wgsl", "hop.wgsl"],
             "hopping.wgsl" => &["grain.wgsl", "common.wgsl", "final.wgsl", "hop.wgsl"],
             _ => &["grain.wgsl", "common.wgsl"],
         };

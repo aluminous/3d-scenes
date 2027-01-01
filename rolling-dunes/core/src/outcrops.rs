@@ -188,7 +188,7 @@ impl Outcrops {
     pub fn new(gpu: &Gpu, module: &ShaderModule, noise: (&TextureView, &Sampler)) -> Self {
         let layout = gpu.layout(
             "beside rocks",
-            ShaderStages::VERTEX_FRAGMENT,
+            ShaderStages::VERTEX_FRAGMENT | ShaderStages::COMPUTE,
             &[Kind::Uniform, Kind::Depths, Kind::Nearest, Kind::Layers],
         );
         // with the numbers that `common.wgsl` gives them

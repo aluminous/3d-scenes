@@ -493,7 +493,6 @@ impl Scene {
             gpu.pipeline(&Look { label: "glare", module: &glare, fragment, layouts: &[&layout, &two], ..plain })
         });
         let finish = Look { label: "last", module: &last, layouts: &[&layout, &four], target: format, ..plain };
-        let hops = Hops::new(&gpu, &common, &layout, finish);
         let last = gpu.pipeline(&finish);
         let patterns: [fn(&Gpu) -> TextureView; 4] = [ripples, noise, tile::tile, moon::picture];
         let patterns = together(patterns, |make| make(&gpu)).try_into().expect("as many");
@@ -509,6 +508,7 @@ impl Scene {
         here.flight = flight;
         let mut outcrops = Outcrops::new(&gpu, &rock, (&patterns[1], &samplers[2]));
         outcrops.enter(&gpu, p.at, &mut here.land);
+        let hops = Hops::new(&gpu, &common, &layout, &outcrops.layout, finish);
         here.eyes = Self::eyes(&here.land, &p).into();
         let terrain = Terrain::new(Origin::default());
         let mut land = [None, None];
@@ -1506,7 +1506,7 @@ impl Scene {
         let sand = here.land.exact([0, 1].map(|k| f64::from(p.at[k]) + exact[k]));
         let hop = exact[2] - sand < 5. && now.wind > 0.05;
         if hop {
-            self.hops.step(gpu, &mut encoder, &here.group);
+            self.hops.step(gpu, &mut encoder, &here.group, self.outcrops.group());
         }
         {
             let mut pass = gpu.draw(&mut encoder, "last", target, None, None);
