@@ -26,10 +26,9 @@ struct Now {
 
 // How the pressure of the wind answers to the ground: with its height, and with its slope toward the wind. Three numbers
 // that, summed over ever larger points, come to 3.6 |k| for a wave of height, and 1.9 |k| for its slope
-const LIFT = 1.68;
-const LEAN = vec2f(0.72, 0.86);
+// LIFT: with its height. LEAN: with its slope
 const THRESHOLD = 0.55; // the pressure at which sand starts to move, against that on flat ground
-const POCKET = 0.249;   // behind a crest the air stands still up to a line that falls by this much: 14 degrees
+// STILL: behind a crest the air stands still up to a line that falls by this much: 14 degrees
 const FRONT = 0.8;      // before a wall it does so below a line that rises by this much: from about 1.2 heights away
 const REPOSE = 0.637;   // the slope at which sand comes to rest: 32.5 degrees
 const LOOK = 8;         // so many rows against the wind are looked at in one step
@@ -60,7 +59,7 @@ fn a_at(p: vec2i, rows: i32, size: vec2i) -> f32 {
   let size = vec2i(textureDimensions(a_t));
   let land = textureLoad(b_t, p, 0).xy;
   var roof = land.x + land.y;
-  let drop = n.way*POCKET;
+  let drop = n.way*STILL;
   roof = max(roof, a_at(p, 1, size) - drop);
   roof = max(roof, a_at(p, 2, size) - 2.*drop);
   roof = max(roof, a_at(p, 3, size) - 3.*drop);

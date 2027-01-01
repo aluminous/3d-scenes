@@ -188,7 +188,7 @@ impl Outcrops {
     pub fn new(gpu: &Gpu, module: &ShaderModule, noise: (&TextureView, &Sampler)) -> Self {
         let layout = gpu.layout(
             "beside rocks",
-            ShaderStages::VERTEX_FRAGMENT,
+            ShaderStages::VERTEX_FRAGMENT | ShaderStages::COMPUTE,
             &[Kind::Uniform, Kind::Depths, Kind::Nearest, Kind::Layers],
         );
         // with the numbers that `common.wgsl` gives them
@@ -792,5 +792,22 @@ impl Outcrops {
             pass.set_pipeline(change);
             both.iter().for_each(|(list, (_, some))| self.run(pass, some, list));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::numbers::{layout, ours};
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn what_shadows_need_is_the_same_for_the_shaders() {
+        let ours = ours! { super::Beside: boxes, eyes, wide, there, many, full, come };
+        let text = concat!(
+            include_str!("shaders/grain.wgsl"),
+            include_str!("shaders/common.wgsl"),
+            include_str!("shaders/beside.wgsl")
+        );
+        assert_eq!(layout(text, "Outcrops"), ours);
     }
 }

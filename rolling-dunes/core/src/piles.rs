@@ -4,7 +4,7 @@
 use crate::ahead::Gaze;
 use crate::crowd::{middle, Crowd};
 
-/// So many pictures there is room for. `PILES` in `beside.wgsl`.
+/// So many pictures there is room for.
 pub const PILES: usize = 10;
 /// So many should show at once. The room for the others is for those that are about to go.
 const MANY: usize = 8;

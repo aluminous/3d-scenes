@@ -132,7 +132,7 @@ impl Wallpaper {
     pub fn new(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> Self {
         let place = setting(first.settings, 0, 0.) as usize;
         let view = if place < PLACES.len() { place } else { 0 };
-        let gpu = Gpu { device, queue, timer: None };
+        let gpu = Gpu { device, queue, brief: true, timer: None };
         // the size does not matter yet
         let effort = Effort { fine: effort(quality).0, samples: 4, upscale: 1., metalfx: first.metalfx, turn: 3. };
         let mut scene = Scene::new(gpu, format, effort, [16, 16], view);

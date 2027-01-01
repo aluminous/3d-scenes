@@ -8,8 +8,8 @@ struct Frame {
   moon: vec4f,      // the same
   lamp: vec4f,      // the one of them that casts the shadows; the tangent of its height
   wind: vec4f,      // which way it blows; how hard, 0 to 1; seconds
-  levels: array<vec4f, 4>, // corner; 1 / side; side of a cell. No side: not there
-  windows: array<vec4f, 4>, // what is shown of each: from where to where. Toward its edges the wider one takes over
+  levels: array<vec4f, LEVELS>, // corner; 1 / side; side of a cell. No side: not there
+  windows: array<vec4f, LEVELS>, // what is shown of each: from where to where. Toward its edges the wider one takes over
   dims: vec4f,      // how much of each color a meter of air takes at the ground; the height of the dust
   ripples: vec4f,   // their length; how high they are, against what is usual; how far they have come; largest cell of the ground, against how far away it is
   look: vec4f,      // brightness; color, against what is true; share of the photo look; how strong the stars are
@@ -26,7 +26,7 @@ struct Frame {
   shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes; how wide those edges are, against the side of the level; 1 / how many pixels the land has
   exact: vec4f,     // how much higher the eye is than `eye.z` tells: for somebody who lies on the sand that is a lot; how high the ground is in the hollows, and how far up from there dust hangs that strong wind lifts
   // Where a finger went through the sand: where; seconds since; how wide
-  marks: array<vec4f, 48>,
+  marks: array<vec4f, MARKS>,
 }
 struct Light {
   sun: vec4f,       // on a sheet that faces it. In w: how bright what we see is
@@ -146,10 +146,9 @@ fn air_color(d: vec3f) -> vec3f {
 }
 
 // The same for what lies under this pixel of the land. `haze.wgsl` works it out for all of the picture
-const AIR = vec2f(192., 96.);
 fn air_at(pixel: vec2f) -> vec3f {
   let uv = pixel*f.shown.zw;
-  return textureSampleLevel(sky_t, smooth_, (select(uv, uv.yx, f.size.y > f.size.x)*(AIR - 1.) + 0.5)/AIR, 3, 0.).rgb;
+  return textureSampleLevel(sky_t, smooth_, (select(uv, uv.yx, f.size.y > f.size.x)*(SKY_SIZE - 1.) + 0.5)/SKY_SIZE, 3, 0.).rgb;
 }
 
 // The light of flying sand along `d`, if so much of the lamp comes to it. Grains send light onward, and dust among them
@@ -245,7 +244,6 @@ fn height_over(p: vec2f, less: f32) -> f32 {
 
 // How much of the lamp is to be seen from `high` above the ground. The shade is that of its lowest edge (`shadows.rs`): that
 // far up all of it can be seen, and the farther away what hides it, the longer it takes until none can
-const DISC = 0.012;
 fn lit(shade: vec2f, high: f32, cell: f32) -> f32 {
   return 1. - smoothstep(0., 1.5*DISC*shade.y + 0.36*cell*max(f.lamp.w, 0.12), shade.x - high);
 }

@@ -5,10 +5,10 @@ struct From_lamp { from_: vec4f, right: vec4f, up: vec4f, to: vec4f }
 // Along the same three ways the middle of what such a picture should tell of round the eye, and 1 / how far that goes from there.
 // The last two of both: along the light again, for all that it knows
 struct From_eye { at: vec4f, sure: vec4f }
-const PILES = 10; // for so many of them there is room for a picture of the sand beside it (`piles.rs`)
+// There is room for a picture of the sand beside so many of them: PILES. That and other numbers come from `numbers.rs`
 struct Outcrops {
-  boxes: array<From_lamp, 4>, // the finest first, and each round the one before
-  eyes: array<From_eye, 4>,
+  boxes: array<From_lamp, SHOTS>, // the finest first, and each round the one before
+  eyes: array<From_eye, SHOTS>,
   wide: array<vec4f, PILES>,  // the corner of a picture of the sand beside one of them; 1 / its side; which part of that is in use
   there: array<vec4f, PILES>, // how much of that sand has come, 0 to 1
   many: vec4f,           // how many there are of sand, and of the lamp; how long the longest shadow is, in meters
@@ -20,13 +20,11 @@ struct Outcrops {
 @group(2) @binding(2) var nearest_: sampler;
 @group(2) @binding(3) var sand_t: texture_2d_array<f32>; // the sand beside some rocks; then what comes first for the lamp
 
-const DARK = 2048.; // points along the side of the lamp's pictures
-const SHARED = 16.; // so many of them share one number that tells how far from the lamp the first thing is
-// The farther away what hides the lamp, the softer the edge of its shadow: so many meters for each
-const SOFT = 0.0065;
-// A picture tells of what is so many of its points away, or farther, up to where the next one takes over: there its edge is
+// DARK: points along the side of the lamp's pictures
+// SHARED: so many of them share one number that tells how far from the lamp the first thing is
+// SOFT: the farther away what hides the lamp, the softer the edge of its shadow. So many meters for each
+// SHARP: a picture tells of what is so many of its points away, or farther, up to where the next one takes over: there its edge is
 // about as soft as a point is wide. So none has to be blurred by many points, and none is too coarse
-const SHARP = 0.45/SOFT;
 // Whether such a picture knows all that throws a shadow there, 0 to 1: toward its edges less and less, also away from the lamp
 // and toward it. It stays where it is for a while, and then all of it goes on at once. So that nobody sees that, what is so far
 // from the eye that it would soon be missing counts as if it were

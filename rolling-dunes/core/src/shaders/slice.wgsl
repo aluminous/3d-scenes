@@ -4,7 +4,6 @@ const CLOSE = 0.8;
 const LONG = 60.;
 const LOW = vec2f(0.5, 0.42);  // so far it reaches down at the edge, and by so much more for each meter
 const HIGH = vec2f(0.5, 0.28); // and up
-const SLICES = 8.;
 fn in_slice(q: vec2f) -> vec2f {
   let x = max(q.x, 0.);
   let low = LOW.x + LOW.y*x;

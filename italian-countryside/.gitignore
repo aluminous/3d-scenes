@@ -1,0 +1,6 @@
+# made by cargo, web/build.sh and the tools
+target/
+out/
+/tools/work/
+__pycache__/
+node_modules/

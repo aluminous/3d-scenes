@@ -25,7 +25,7 @@ const STEP: f32 = 1. / 60.;
 const FADES: f32 = 80.;
 const SELDOM: u32 = 120;
 /// So many heaps can grow at the same time, and each for so many seconds.
-const HEAPS: usize = 8;
+pub const HEAPS: usize = 8;
 const GROWS: f32 = 2.;
 
 #[repr(C)]
@@ -270,5 +270,17 @@ impl Slides {
         pass.set_bind_group(1, &self.flow.1, &[]);
         pass.set_pipeline(&self.drawn.0);
         pass.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::numbers::{layout, ours};
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn what_slides_need_is_the_same_for_the_shader() {
+        let ours = ours! { super::Params: size, lamp, heaps };
+        assert_eq!(layout(include_str!("shaders/slides.wgsl"), "Slides"), ours);
     }
 }
