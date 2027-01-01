@@ -8,6 +8,9 @@ use crate::tiles::{BLOCK, CELL};
 /// Cells along the side of a block.
 pub const N: i32 = BLOCK / CELL;
 
+/// The smallest landmark, in cells.
+const SMALLEST: i32 = 20;
+
 /// Where two rooms touch: which ones, across which axis, and the cells behind the wall.
 type Wall = ([usize; 2], usize, Vec<[i32; 2]>);
 
@@ -319,8 +322,7 @@ impl Draft {
     }
 
     fn finish(mut self) -> Plan {
-        self.canals();
-        let hall = self.hall();
+        let hall = self.heart();
         self.roads(hall);
         self.fill();
         self.join();
@@ -328,6 +330,22 @@ impl Draft {
         self.plan
     }
 
+    /// The canals, and the landmark where they leave room for it.
+    fn heart(&mut self) -> usize {
+        // Where it is narrow between them they bend elsewhere, as often as it takes. A large hall is asked for first, then a
+        // little less each time. For some gates there is never room for more than five by four cells, but for all there is for these.
+        let mut least = 35;
+        loop {
+            self.canals();
+            if let Some(hall) = self.hall(least) {
+                return hall;
+            }
+            self.plan.rooms.clear();
+            self.plan.owner.fill(NOBODY);
+            self.streets = 0;
+            least = (least - 1).max(SMALLEST);
+        }
+    }
     /// Canals go from side to side and bend twice on the way, so that one never sees them end.
     fn canals(&mut self) {
         for way in [0, 1] {
@@ -372,8 +390,8 @@ impl Draft {
         }
     }
 
-    /// Finds room for the landmark.
-    fn hall(&mut self) -> usize {
+    /// Finds room for the landmark, so many cells at least.
+    fn hall(&mut self, least: i32) -> Option<usize> {
         let kind = self.plan.landmark;
         let sizes: &[[i32; 2]] = match kind {
             Kind::Columns => &[[8, 6], [7, 6], [7, 7]],
@@ -389,8 +407,8 @@ impl Draft {
         let mut sizes: Vec<_> = sizes.iter().flat_map(|&[a, b]| [[a, b], [b, a]]).collect();
         self.chance.shuffle(&mut sizes);
         // smaller ones where canals leave no room
-        sizes.extend([[6, 5], [5, 6], [5, 5], [5, 4], [4, 5], [4, 4], [4, 3], [3, 4], [3, 3]]);
-        for [w, d] in sizes {
+        sizes.extend([[6, 5], [5, 6], [5, 5], [5, 4], [4, 5]]);
+        for [w, d] in sizes.into_iter().filter(|[w, d]| w * d >= least) {
             let mut places: Vec<_> = (1..N - w).flat_map(|x| (1..N - d).map(move |z| [x, z])).collect();
             places.retain(|&[x, z]| (x..x + w).all(|x| (z..z + d).all(|z| self.free([x, z]))));
             if places.is_empty() {
@@ -400,10 +418,10 @@ impl Draft {
             let off = |p: &[i32; 2]| (p[0] * 2 + w - N).abs() + (p[1] * 2 + d - N).abs();
             self.chance.shuffle(&mut places);
             places.truncate(5);
-            let [x, z] = places.into_iter().min_by_key(off).expect("there is one");
-            return self.add([x, z, x + w, z + d], kind);
+            let [x, z] = places.into_iter().min_by_key(off)?;
+            return Some(self.add([x, z, x + w, z + d], kind));
         }
-        unreachable!("canals are only two cells wide")
+        None
     }
 
     /// Streets from every gate to the landmark, or to whatever street or canal they meet first.
