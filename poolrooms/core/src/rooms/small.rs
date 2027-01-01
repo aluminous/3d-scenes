@@ -49,7 +49,7 @@ impl Plot<'_> {
             for (y, way, side) in [(-24., [1., 0., 0.], -3.), (-15., [-1., 0., 0.], 3.), (-6., [1., 0., 0.], -3.)] {
                 self.s.lamp([u + side, y, v], way, 0.8, glow);
             }
-            self.look([u, 1.5], [u, -6., v + 2.], 74., 0.8);
+            self.look([u, 1.5], [u, -6., v + 2.], 74., 0.7);
         } else {
             let r = f64::from(w.min(d)) / 2. - 7.;
             self.round_pool([u, v], r, deep);
@@ -154,9 +154,13 @@ impl Plot<'_> {
         for (a, b) in [([0, 0], [w, thick]), ([0, d - thick], [w, d]), ([0, 0], [thick, d]), ([w - thick, 0], [w, d])] {
             self.s.fill([a[0], floor - 1, a[1]], [b[0], tall, b[1]]);
         }
+        let mut niches = Vec::new();
         for side in 0..4 {
             let long = self.long(side);
-            for lane in Self::lanes(long) {
+            // where nothing opens in a wall they can stand between the lanes, and so there is room for one in small rooms, too
+            let whole = self.clear(side, 0, long);
+            let places: Vec<_> = if whole { Self::piers(long).collect() } else { Self::lanes(long).collect() };
+            for lane in places {
                 let door = !self.clear(side, lane - 2, lane + 2);
                 let window = |g: &Gap| g.side == side && g.form == Form::Window && (g.at[0]..g.at[1]).contains(&lane);
                 let window = self.gaps.iter().any(window);
@@ -184,6 +188,7 @@ impl Plot<'_> {
                     s.arch([-4, 4], [floor, 8], [0, end], [Some(paint), None]);
                     s.fill([-4, floor - 1, 2], [4, floor.max(0) + 3, end]);
                     s.lamp([0., 9.5, f64::from(end) - 0.05], [0., 0., -1.], 0.55, LAMP_WARM);
+                    niches.push((side, f64::from(lane)));
                 }
             }
         }
@@ -193,6 +198,22 @@ impl Plot<'_> {
             self.lamps(pool, 6);
         }
         self.above([w / 2 - 5, d / 2 - 5, w / 2 + 5, d / 2 + 5]);
-        self.view(3., 66., 0.9);
+        // at one of them from the other side of the room, rather at one opposite to where one comes in
+        let [w, d] = [w, d].map(f64::from);
+        let place = |side: usize, along: f64, off: f64| match side {
+            0 => [along, off],
+            1 => [w - off, along],
+            2 => [along, d - off],
+            _ => [off, along],
+        };
+        match niches.into_iter().min_by_key(|n| [3, 1, 0, 1][n.0]) {
+            Some((side, lane)) => {
+                let aside = if self.chance.yes(0.5) { 6. } else { -6. };
+                let [u, v] = place(side, lane, self.rim);
+                let eye = place((side + 2) % 4, lane + aside, self.rim + 2.);
+                self.look(eye, [u, 5., v], 62., 0.9);
+            }
+            None => self.view(3., 66., 0.6),
+        }
     }
 }

@@ -29,9 +29,12 @@ pub fn choose(level: Level, plan: &mut Plan, chance: &mut Chance) {
 
     let count = plan.rooms.len();
     let leaves: Vec<bool> = (0..count).map(|i| plan.rooms[i].doors <= 1).collect();
-    // nor does anybody look into these from another room
-    let openings = |i| plan.doors.iter().filter(|d| d.rooms.contains(&Some(i))).count();
-    let shut: Vec<bool> = (0..count).map(|i| openings(i) <= 1).collect();
+    // these have a single opening, so nobody looks into them from another room: the direction in which one passes it
+    let only = |i| {
+        let mut openings = plan.doors.iter().filter(|d| d.rooms.contains(&Some(i)));
+        openings.next().filter(|_| openings.next().is_none()).map(|d| d.way)
+    };
+    let shut: Vec<Option<usize>> = (0..count).map(only).collect();
     // each street looks the same all along
     let streets = plan.rooms.iter().map(|r| r.street).max().unwrap_or(0) as usize + 1;
     let moods: Vec<Mood> = (0..streets).map(|_| street_light(weather, chance)).collect();
@@ -199,13 +202,15 @@ fn room_light(weather: Weather, deep: i32, leaf: bool, before: Mood, chance: &mu
     }
 }
 
-/// `shut`: whether there is only one opening.
-fn kind(room: &Room, shut: bool, chance: &mut Chance) -> Kind {
+/// `shut`: the direction in which one passes its opening, if there is only one.
+fn kind(room: &Room, shut: Option<usize>, chance: &mut Chance) -> Kind {
     use Kind::*;
     let [w, d] = room.size();
     let dark = matches!(room.mood, Mood::Glow | Mood::Dark | Mood::Dim);
     let sun = room.mood == Mood::Sun;
     let if_ = |yes: bool, weight: f64| if yes { weight } else { 0. };
+    // one comes in at an end of it, and has all of its length ahead
+    let ahead = shut == Some(usize::from(w < d));
     match (w.min(d), w.max(d)) {
         (1, 1) => chance.weigh(&[(Nook, 3.), (Well, if dark { 4. } else { 1.5 }), (Showers, 1.2)]),
         (1, 2) => chance.weigh(&[
@@ -213,7 +218,7 @@ fn kind(room: &Room, shut: bool, chance: &mut Chance) -> Kind {
             (Shallow, 2.),
             (Benches, 1.5),
             (Well, if_(dark, 1.5)),
-            (Stairs, if_(shut, 4.)),
+            (Stairs, if_(ahead, 7.)),
             (Nook, 1.),
         ]),
         (1, _) => chance.weigh(&[(Shallow, 2.), (Showers, 1.), (Benches, 2.)]),

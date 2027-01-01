@@ -26,6 +26,9 @@ pub const STEP: i32 = CELL;
 pub const LANE: i32 = 6;
 pub const PIER: i32 = 14;
 
+/// How far a view may turn aside, so that no pillar stands in the middle of it.
+const ASIDE: [f64; 7] = [0., 0.12, -0.12, 0.24, -0.24, 0.36, -0.36];
+
 /// An opening in a wall of a room.
 #[derive(Clone, Copy, Debug)]
 pub struct Gap {
@@ -347,17 +350,27 @@ impl<'a> Plot<'a> {
     /// A good place for a picture: from somewhere on the floor towards something. If something stands right in front of the eye, it
     /// steps aside.
     fn look(&mut self, eye: [f64; 2], to: V3, fov: f64, worth: f64) {
+        self.aim(eye, to, &[0.], fov, worth);
+    }
+    /// The same, but one may also turn aside, by one of these angles.
+    fn aim(&mut self, eye: [f64; 2], to: V3, turns: &[f64], fov: f64, worth: f64) {
         let steps = (0..81).map(|i| [f64::from(i % 9 - 4), f64::from(i / 9 - 4)].map(|n| n * 1.5));
         let places = steps.map(|[a, b]| ([eye[0] + a, eye[1] + b], a.hypot(b)));
         let inside = |[u, v]: [f64; 2]| {
             let ([w, d], near) = ([self.w, self.d].map(f64::from), 1.8 + self.rim);
             (near..w - near).contains(&u) && (near..d - near).contains(&v)
         };
+        let turned = |[u, v]: [f64; 2], by: f64| {
+            let ([a, b], (sin, cos)) = ([to[0] - u, to[2] - v], by.sin_cos());
+            [u + cos * a - sin * b, to[1], v + sin * a + cos * b]
+        };
         let best = places
             .filter(|(p, _)| inside(*p))
-            .map(|(p, off)| (p, self.hidden(p, [to[0], to[2]]) + off * 0.02))
-            .min_by(|a, b| a.1.total_cmp(&b.1));
-        let [u, v] = best.map_or(eye, |b| b.0);
+            .flat_map(|(p, off)| turns.iter().map(move |&by| (p, by, off * 0.02 + by.abs() * 0.2)))
+            .map(|(p, by, cost)| (p, turned(p, by), cost))
+            .map(|(p, to, cost)| (p, to, self.hidden(p, [to[0], to[2]]) + cost))
+            .min_by(|a, b| a.2.total_cmp(&b.2));
+        let ([u, v], to) = best.map_or((eye, to), |b| (b.0, b.1));
         self.s.spot([u, f64::from(self.floor) + EYE, v], to, fov, worth);
     }
     /// A picture of the whole room, from one of its ends or, if it is wide, from a corner. `y`: how high one looks.
@@ -381,7 +394,8 @@ impl<'a> Plot<'a> {
                 ([u[0], v[0]], [u[1], v[1]])
             }
         };
-        self.look(eye, [to[0], y, to[1]], fov, worth);
+        // a pillar may stand in the picture, but not in the middle of it
+        self.aim(eye, [to[0], y, to[1]], &ASIDE, fov, worth);
     }
     /// How much the posts nearby hide of a view.
     fn hidden(&self, eye: [f64; 2], to: [f64; 2]) -> f64 {

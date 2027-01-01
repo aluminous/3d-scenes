@@ -256,7 +256,7 @@ impl Plot<'_> {
         }
         let [m, n] = self.mid();
         self.look([f64::from(u) - 2., 3.], [f64::from(u) + 3., 4., n * 1.5], 60., 1.5);
-        self.look([2.5, 2.5], [m, 3., n], 62., 1.3);
+        self.aim([2.5, 2.5], [m, 3., n], &ASIDE, 62., 1.3);
     }
 
     /// Small square pools in rows, each with a light of its own.

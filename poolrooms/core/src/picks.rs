@@ -1,14 +1,16 @@
 //! Chooses places to look at: the good ones of the maze, and never one that is much like those just seen.
 
 use crate::chance::Chance;
-use crate::maze::{Kind, Level, Maze, Mood};
+use crate::maze::{Kind, Level, Maze, Mood, LANDMARKS};
 use crate::scene::Eye;
 use crate::site::Spot;
 use crate::stage::Light;
 
-/// How many blocks to look at before choosing, and how many places in each.
+/// How many blocks to look at before choosing, and how many places there must be to choose from.
 const BLOCKS: usize = 3;
-const EACH: usize = 6;
+const ENOUGH: usize = 6;
+/// The great halls are the best to look at, but there is only one of them in a block. So they come up this many times as often.
+const HALLS: f64 = 3.5;
 /// Pictures come from this many levels, and from blocks no farther away than this.
 const LEVELS: i32 = 7;
 const FAR: i32 = 60;
@@ -100,9 +102,9 @@ impl Picks {
             Some(Found { spot, kind, mood })
         });
         let light = self.light;
-        self.found.extend(spots.filter(|f| light.likes(f.mood) == 1.).take(EACH));
+        self.found.extend(spots.filter(|f| light.likes(f.mood) == 1.));
         self.looked += 1;
-        if self.looked < BLOCKS || self.found.len() < EACH {
+        if self.looked < BLOCKS || self.found.len() < ENOUGH {
             return None;
         }
         // the longer ago one has seen the like, the better
@@ -112,7 +114,8 @@ impl Picks {
                 let f = &self.found[i];
                 let kind = new(self.kinds.iter().rev().position(|k| *k == f.kind), 12);
                 let mood = new(self.moods.iter().rev().position(|m| *m == f.mood), 3);
-                (i, f.spot.worth.powi(2) * kind * mood)
+                let hall = if LANDMARKS.contains(&f.kind) { HALLS } else { 1. };
+                (i, f.spot.worth.powi(3) * hall * kind * mood)
             })
             .collect();
         let best = self.found.swap_remove(self.chance.weigh(&weights));
