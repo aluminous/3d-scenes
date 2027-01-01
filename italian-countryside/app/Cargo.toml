@@ -1,0 +1,14 @@
+[package]
+name = "italian-countryside-app"
+version.workspace = true
+edition.workspace = true
+description = "Italian countryside as a live wallpaper: the calls of wallpaper-app/INTERFACE.md, with all pictures inside."
+
+[lib]
+name = "italian_countryside_app"
+
+[dependencies]
+italian-countryside = { path = "../core" }
+controls = { path = "../../controls" }
+wgpu.workspace = true
+zune-jpeg = "0.5"

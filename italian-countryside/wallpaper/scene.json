@@ -1,0 +1,33 @@
+{
+  "id": "italian_countryside",
+  "name": "Strada bianca",
+  "about": "Italian countryside on a bright day in June: a white gravel path past poppies, over a green hill and through a wood to a waterfall.",
+  "color": "#7c9a48",
+  "theme": { "ink": "#3b2f22", "paper": "#fbf3e2", "accent": "#b5482a", "round": 12 },
+  "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution"],
+  "settings": [
+    {
+      "id": "place",
+      "name": "Place",
+      "choices": [
+        "Under the oak", "Poppies", "Across the plain", "Green hill", "Up to the farm", "Three trees", "Below the mountain", "Into the wood", "Brook in the wood", "Beside the stream", "Waterfall",
+        "Another each time"
+      ],
+      "default": 0,
+      "wallpaper_only": ["Another each time"]
+    },
+    { "id": "ride", "name": "Ride along the path", "choices": ["Off", "On"], "default": 0 },
+    { "id": "wind", "name": "Wind", "from": 0, "to": 1, "default": 0.35 },
+    { "id": "clouds", "name": "Clouds", "from": 0, "to": 1, "default": 0 }
+  ],
+  "live": [
+    { "id": "clouds", "step": 0.02, "words": [[0.02, "None"], [0.35, "A few wisps"], [0.7, "Thin wisps"], [1, "Long veils"]] },
+    { "id": "passes", "name": "Let the day pass", "toggle": true },
+    { "id": "hour", "from": 6.25, "to": 17.9, "default": 14.9, "about": "By the sun: it is highest at 12, and always up here." }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["place", "ride", "motion"] },
+    { "name": "Weather", "controls": ["hour", "passes", "clouds", "wind", "sound"] },
+    { "name": "Performance", "controls": ["performance"] }
+  ]
+}
