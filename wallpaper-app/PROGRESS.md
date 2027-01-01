@@ -49,7 +49,8 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The six forests are in. Drawn on a computer through the same calls, and seen on its page in an Android 14 emulator. The other checks above were not made with them, and setting them as wallpaper was not tried. The whole app for phones has 43.7 MB with them, 9.6 of which are theirs.
 
 - Castaway cove, the tropical seaside, is in. Drawn on a computer through the same calls: every view, the way between them, day and night, home screens, tilt, hands, shares of the pixels, HDR, and being made again for another quality. It compiles for Android, but has not run there.
-- Strada bianca, the Italian countryside, is in. Drawn on a computer through the same calls: several places, the ride, home screens, tilt, hands, all three qualities, and being made again. It has been built neither for Android nor for a Mac.
+- Strada bianca, the Italian countryside, is in. Drawn on a computer through the same calls: several places, the ride, home screens, tilt, hands, all three qualities, and being made again. It compiles for Android, but has not run there, and has not been built for a Mac.
+- The whole app is built on GitHub, for every pull request and on `main`: an app to try, and a bundle for Google Play (README, "Build"). Nothing is published from there.
 - Kept shaders, a second try for a shader that a driver refuses, and the real reason when a scene does not start (README, "When a scene does not start, or lacks something"). ABI 3. Software drivers keep nothing, so how much time it saves only a phone can tell.
 - A scene can add a comparison of its own to the benchmark, of the parts of its ray tracing (`benchmark` in `INTERFACE.md`).
 - The archipelago draws less on a slow or hot phone, as some other scenes do.

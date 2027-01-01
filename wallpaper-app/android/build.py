@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Builds the app, without Gradle. usage: build.py [arm64-v8a|x86_64] [--quick] [--test] [--check] [--trial] [--only=SCENE,...] [--skip-broken]
+"""Builds the app, without Gradle. usage: build.py [arm64-v8a|x86_64] [--quick] [--test] [--check] [--trial] [--bundle] [--only=SCENE,...] [--package=NAME] [--version=NUMBER] [--skip-broken]
 
 Needs ANDROID_HOME with an NDK, build-tools and a platform, a JDK, and Rust with the target for the phone.
 --quick  leaves out the slow optimizing, for trying things in an emulator
 --test   puts the test scene in too (it is always in when there is no other)
 --trial  an app of its own, "Scenes trial", that can be installed beside the usual one
+--bundle an app bundle (.aab) for Google Play instead of an app. It is not signed. Needs BUNDLETOOL, the path of bundletool-all-*.jar
+--package  the app's name to Android, app.scenes if nothing else is said
+--version  the version's number. Google Play takes each only once, and only upwards
 --only   only these scenes, by their folders
 --skip-broken  makes the app without the scenes that do not compile. Otherwise one of them stops the build: installing an app without a scene takes that wallpaper off the phone
 --check  does all that needs no Android tools beyond aapt2: checks every scene's files, makes the sources and compiles the Java.
@@ -20,9 +23,11 @@ HERE, OUT = APP / "android", APP / "out"
 MIN, TARGET = 30, 36
 flags = {a for a in sys.argv[1:] if a.startswith("--")}
 abi = next((a for a in sys.argv[1:] if not a.startswith("--")), "arm64-v8a")
-only = next((f[7:].split(",") for f in flags if f.startswith("--only=")), None)
-flags = {f for f in flags if not f.startswith("--only=")}
-if flags - {"--quick", "--test", "--check", "--trial", "--skip-broken"} or abi not in ("arm64-v8a", "x86_64"): sys.exit(__doc__)
+given = dict(f[2:].split("=", 1) for f in flags if "=" in f)
+flags = {f for f in flags if "=" not in f}
+only = given["only"].split(",") if "only" in given else None
+package, version = given.get("package", "app.scenes"), given.get("version", "1")
+if set(given) - {"only", "package", "version"} or not re.fullmatch(r"[a-z]\w*(\.[a-z]\w*)+", package) or not re.fullmatch(r"[1-9]\d{0,9}", version) or flags - {"--quick", "--test", "--check", "--trial", "--bundle", "--skip-broken"} or flags >= {"--trial", "--bundle"} or abi not in ("arm64-v8a", "x86_64"): sys.exit(__doc__)
 
 def run(*cmd, **kw):
     r = subprocess.run([str(c) for c in cmd], **kw)
@@ -92,7 +97,8 @@ def newest(pattern):
     found = sorted(sdk.glob(pattern), key=lambda p: [int(n) for n in re.findall(r"\d+", p.name)])
     need(found, "ANDROID_HOME", f"no {pattern} in {sdk}")
     return found[-1]
-check = "--check" in flags
+check, bundle = "--check" in flags, "--bundle" in flags
+if bundle: need(Path(os.environ.get("BUNDLETOOL", "")).is_file(), "BUNDLETOOL", "set it to the path of bundletool-all-*.jar")
 
 # ---- the Rust side: one library for the shell and one per scene, each built alone so that no scene's choices leak into another
 if not check:
@@ -158,11 +164,25 @@ run(aapt2, "compile", "--dir", HERE / "res", "-o", work / "res1.zip")
 run(aapt2, "compile", "--dir", gen / "res", "-o", work / "res2.zip")
 bare = work / "bare.apk"
 run(aapt2, "link", "-I", os.environ["ANDROID_RES"] if check else jar, "--manifest", gen / "AndroidManifest.xml", "-A", gen / "assets", "--min-sdk-version", MIN, "--target-sdk-version", TARGET,
-    *(["--rename-manifest-package", "app.scenes.trial"] if trial else []), "--version-code", "1", "--version-name", "0.1", "-o", bare, work / "res1.zip", work / "res2.zip")
+    *(["--proto-format"] if bundle else []), "--rename-manifest-package", package + (".trial" if trial else ""), "--version-code", version, "--version-name", f"0.1.{version}", "-o", bare, work / "res1.zip", work / "res2.zip")
 classes = work / "classes"
 run("javac", "-Xlint:-options", "-source", "11", "-target", "11", "-classpath", jar, "-d", classes, *HERE.glob("java/app/scenes/*.java"), *gen.glob("java/app/scenes/*.java"))
 if check: print("checked"); sys.exit()
 run(tools / "d8", "--release", "--min-api", MIN, "--lib", jar, "--output", work, *classes.rglob("*.class"))
+
+# ---- for Google Play: the same files in other places. Play makes an app of it for each phone, and signs that
+if bundle:
+    module = work / "base.zip"
+    with zipfile.ZipFile(bare) as a, zipfile.ZipFile(module, "w", zipfile.ZIP_DEFLATED) as z:
+        for n in a.namelist(): z.writestr("manifest/" + n if n == "AndroidManifest.xml" else n, a.read(n))
+        z.write(work / "classes.dex", "dex/classes.dex")
+        for l in libs: z.write(l, f"lib/{abi}/{l.name}")
+    # libraries stay uncompressed in the app, in pages of 16 KB
+    (work / "bundle.json").write_text(json.dumps({"optimizations": {"uncompressNativeLibraries": {"enabled": True, "alignment": "PAGE_ALIGNMENT_16K"}}}))
+    aab = OUT / f"scenes-{abi}{'-quick' if profile == 'quick' else ''}.aab"
+    run("java", "-jar", os.environ["BUNDLETOOL"], "build-bundle", f"--modules={module}", f"--config={work / 'bundle.json'}", f"--output={aab}", "--overwrite")
+    for f in libs + [aab]: print(f"{f.stat().st_size / 1e6:6.1f} MB  {f.name}")
+    print(aab); sys.exit()
 
 # ---- all in one file; libraries go in uncompressed, so Android runs them in place
 with zipfile.ZipFile(bare, "a", zipfile.ZIP_DEFLATED) as z:

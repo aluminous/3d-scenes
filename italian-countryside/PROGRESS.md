@@ -5,7 +5,7 @@ Written in Rust on wgpu from the start, so there is no older version to match. `
 ## Needs a person
 
 - **Speed on a real graphics card and on a phone.** Everything so far ran on software drivers, which show whether the picture is right but not how fast a real device draws it. Safari and Firefox are untested too.
-- **The wallpaper on a phone.** The library for the app is built and drawn on a computer only. There was no Android SDK or Mac at hand, so not even the app around it is built.
+- **The wallpaper on a phone.** The app with it is built for Android, but the scene has only been drawn on a computer. It has not been built for a Mac.
 - **A listen.** Nobody has heard the sound yet.
 
 ## What it costs

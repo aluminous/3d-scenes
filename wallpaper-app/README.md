@@ -21,6 +21,10 @@ A scene's page in the app has the common controls of `../controls`, in a web pag
 It needs an NDK, build-tools and platform 36 (or 36.1) in the SDK, a JDK (11 or later), Python 3, and `rustup target add aarch64-linux-android x86_64-linux-android`.
 The app is signed with a test key, `android/test.keystore`, made on the first build. A phone takes an update only from the same key. It is not for giving the app to others.
 
+`android/build.py --bundle` makes `out/scenes-arm64-v8a.aab` instead, the form in which Google Play wants new apps. It is not signed, and needs `BUNDLETOOL`, the path of [bundletool](https://github.com/google/bundletool/releases)'s jar. `--version=NUMBER` sets the version, which Play takes only upwards, and `--package=NAME` the app's name to Android. On Play that name can never be changed again.
+
+On GitHub the workflow "Android" (`.github/workflows/android.yml`) builds both for every pull request and on `main`. A run's page has the trial app for 14 days and the bundle for 7. Each run signs the trial app with a key of its own, so remove the last one from the phone before installing the next. The repository variable `ANDROID_PACKAGE` sets the name; without it, it is `app.scenes`.
+
 Tests: `cargo build -p scene-test && cargo test -p shell -p scene-test -p scene-archipelago` (some need a Vulkan driver; Mesa's software one will do).
 
 ## By hand
