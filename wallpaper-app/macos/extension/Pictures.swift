@@ -1,5 +1,6 @@
 import AppKit
 import Metal
+import os
 
 /// Something that draws into a layer. Nobody needs a window for it.
 protocol Picture: AnyObject {
@@ -13,45 +14,107 @@ protocol Picture: AnyObject {
     var problem: String { get }
 }
 
-/// A scene: Rust and wgpu, on a thread of its own.
-final class ScenePicture: Picture {
-    private let player: OpaquePointer
-    private var layer: CAMetalLayer? // the thread draws to it, so it has to outlive that
-    init(_ c: Choice, screen: Double, fps: Float = 30) {
-        player = player_new(c.library!.path, c.json!.path, Choice.caches.path, c.id, fps)
-        player_pace(player, Float(screen))
+/// A running scene: Rust and wgpu, on a thread of its own. All places that show the same one share it, as a scene takes hundreds of megabytes. Main thread, but for `write`.
+private final class Shared {
+    struct Place { var layer: CAMetalLayer, width, height: Int, scale: CGFloat, order: Int, visible = false, moving = false, since: UInt64? }
+    private struct Weak { weak var it: Shared? }
+    private static var all: [String: Weak] = [:], orders = 0
+    /// The preview has one of its own: it moves while the desktop rests, and is small.
+    static func named(_ c: Choice, alone: Bool) -> Shared {
+        if !alone, let it = all[c.id]?.it { return it }
+        let new = Shared(c)
+        if !alone { all[c.id] = Weak(it: new) }
+        return new
     }
-    deinit {
-        // waits until the thread has let go of the layer: the agent is not to wait for that
-        let (player, layer) = (player, layer)
-        DispatchQueue.global(qos: .utility).async { withExtendedLifetime(layer) { player_free(player) } }
-    }
+
     /// A scene starts to load with its first layer, and then can't be stopped. Who clicks through the tiles drops each of them sooner than this.
     private static let pause = 0.25
-    private var begun = false, next: (() -> Void)?
-    func show(in layer: CAMetalLayer, width: Int, height: Int, scale: CGFloat) {
-        next = { [unowned self] in
-            player_window(player, layer, UInt32(width), UInt32(height), Float(scale))
-            self.layer = layer
-        }
-        if begun { next!(); next = nil; return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.pause) { [weak self] in
-            guard let self, let next else { return }
-            (begun, self.next) = (true, nil)
-            next()
-        }
+    /// Displays come and go together, and each change lets go of all layers for a moment.
+    private static let moment = 0.05
+    let player: OpaquePointer
+    private var places: [ObjectIdentifier: Place] = [:], inUse: [Place] = [], begun = false, due = false
+    /// The size of the picture, for `write`.
+    let size = OSAllocatedUnfairLock(initialState: (0, 0))
+
+    private init(_ c: Choice) { player = player_new(c.library!.path, c.json!.path, Choice.caches.path, c.id, 30) }
+    deinit {
+        // waits until the thread has let go of the layers: the agent is not to wait for that
+        let (player, inUse) = (player, inUse)
+        DispatchQueue.global(qos: .utility).async { withExtendedLifetime(inUse) { player_free(player) } }
     }
-    func present(moving: Bool) {
-        let now = Calendar.current.dateComponents([.hour, .minute, .second], from: Date())
-        player_clock(player, Float(now.hour!) + Float(now.minute!) / 60 + Float(now.second!) / 3600)
-        player_present(player, moving)
+
+    func put(_ id: ObjectIdentifier, _ layer: CAMetalLayer, _ width: Int, _ height: Int, _ scale: CGFloat) {
+        let old = places[id]
+        if old == nil { Self.orders += 1 }
+        places[id] = Place(layer: layer, width: width, height: height, scale: scale, order: old?.order ?? Self.orders, visible: old?.visible ?? false, moving: old?.moving ?? false, since: old?.since)
+        arrange()
     }
-    func hide() { player_hide(player) }
-    func write(width: Int, height: Int, to: UnsafeMutablePointer<UInt8>, row: Int, patience: Float) -> Bool { player_picture(player, UInt32(width), UInt32(height), to, row, patience) }
-    var frames: UInt64 { player_frames(player) }
+    func present(_ id: ObjectIdentifier, visible: Bool, moving: Bool) {
+        guard let old = places[id] else { return }
+        (places[id]!.visible, places[id]!.moving) = (visible, moving)
+        let seen = places.values.filter(\.visible)
+        if seen.isEmpty { player_hide(player) } else {
+            let now = Calendar.current.dateComponents([.hour, .minute, .second], from: Date())
+            player_clock(player, Float(now.hour!) + Float(now.minute!) / 60 + Float(now.second!) / 3600)
+            player_present(player, seen.contains(where: \.moving))
+        }
+        if old.visible != visible { arrange() }
+    }
+    func leave(_ id: ObjectIdentifier) {
+        present(id, visible: false, moving: false)
+        places[id] = nil
+    }
+    func frames(_ id: ObjectIdentifier) -> UInt64 { places[id]?.since.map { player_frames(player) - $0 } ?? 0 }
+
+    private func arrange() {
+        if due { return }
+        due = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + (begun ? Self.moment : Self.pause)) { [weak self] in self?.arranged() }
+    }
+    /// The scene is drawn for the place with the most pixels, so none gets a picture that is too small.
+    private func arranged() {
+        due = false
+        let now = places.values.filter(\.visible).sorted { ($1.width * $1.height, $0.order) < ($0.width * $0.height, $1.order) }
+        // with nobody to see it, it keeps what it has: one of them may be back soon
+        if now.isEmpty || now.elementsEqual(inUse, by: { $0.layer === $1.layer && $0.width == $1.width && $0.height == $1.height && $0.scale == $1.scale }) { return }
+        begun = true
+        for (id, p) in places where p.visible && p.since == nil { places[id]!.since = player_frames(player) }
+        let all = now.map { ScenePlace(layer: Unmanaged.passUnretained($0.layer).toOpaque(), width: UInt32($0.width), height: UInt32($0.height), density: Float($0.scale)) }
+        player_windows(player, all, all.count)
+        inUse = now // and only now let go of those from before
+        size.withLock { $0 = (now[0].width, now[0].height) }
+        log("the scene draws \(now[0].width)x\(now[0].height)\(now.count > 1 ? ", also for " + now.dropFirst().map { "\($0.width)x\($0.height)" }.joined(separator: ", ") : "")")
+    }
+}
+
+/// One place's view of a scene.
+final class ScenePicture: Picture {
+    private let scene: Shared
+    private var id: ObjectIdentifier { ObjectIdentifier(self) }
+    init(_ c: Choice, screen: Double, alone: Bool) {
+        scene = .named(c, alone: alone)
+        player_pace(scene.player, Float(screen))
+    }
+    deinit {
+        let (scene, id) = (scene, id)
+        if Thread.isMainThread { scene.leave(id) } else { DispatchQueue.main.async { scene.leave(id) } }
+    }
+    func show(in layer: CAMetalLayer, width: Int, height: Int, scale: CGFloat) { scene.put(id, layer, width, height, scale) }
+    func present(moving: Bool) { scene.present(id, visible: true, moving: moving) }
+    func hide() { scene.present(id, visible: false, moving: false) }
+    func write(width: Int, height: Int, to: UnsafeMutablePointer<UInt8>, row: Int, patience: Float) -> Bool {
+        // the picture has the shape of the largest place, and is cut to that of the others
+        let (w, h) = scene.size.withLock { $0 }
+        if w == 0 || abs(w * height - h * width) < max(w, h) { return player_picture(scene.player, UInt32(width), UInt32(height), to, row, patience) }
+        guard let whole = still(width: w, height: h, { player_picture(self.scene.player, UInt32(w), UInt32(h), $0, $1, patience) }).flatMap(image(of:)),
+              let c = bitmap(to, width, height, row) else { return false }
+        fill(c, with: whole)
+        return true
+    }
+    var frames: UInt64 { scene.frames(id) }
     var problem: String {
         var text = [CChar](repeating: 0, count: 2048)
-        player_problem(player, &text, text.count)
+        player_problem(scene.player, &text, text.count)
         return String(cString: text)
     }
 }
@@ -166,17 +229,22 @@ func still(width: Int, height: Int, _ fill: (UnsafeMutablePointer<UInt8>, Int) -
     if let space = CGColorSpace(name: CGColorSpace.sRGB)?.copyPropertyList() { IOSurfaceSetValue(s, kIOSurfaceColorSpace, space) }
     return s
 }
-private func bitmap(_ s: IOSurface) -> CGContext? {
-    CGContext(data: s.baseAddress, width: s.width, height: s.height, bitsPerComponent: 8, bytesPerRow: s.bytesPerRow, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+private func bitmap(_ s: IOSurface) -> CGContext? { bitmap(s.baseAddress, s.width, s.height, s.bytesPerRow) }
+private func bitmap(_ to: UnsafeMutableRawPointer, _ width: Int, _ height: Int, _ row: Int) -> CGContext? {
+    CGContext(data: to, width: width, height: height, bitsPerComponent: 8, bytesPerRow: row, space: CGColorSpace(name: CGColorSpace.sRGB)!,
               bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
 }
 func image(of s: IOSurface) -> CGImage? { bitmap(s)?.makeImage() }
-/// A picture from a file, as large as it has to be to leave no edges. For when the scene has none yet.
+/// As large as it has to be to leave no edges.
+private func fill(_ c: CGContext, with image: CGImage) {
+    let by = max(CGFloat(c.width) / CGFloat(image.width), CGFloat(c.height) / CGFloat(image.height)), (w, h) = (CGFloat(image.width) * by, CGFloat(image.height) * by)
+    c.draw(image, in: CGRect(x: (CGFloat(c.width) - w) / 2, y: (CGFloat(c.height) - h) / 2, width: w, height: h))
+}
+/// A picture from a file. For when the scene has none yet.
 func still(width: Int, height: Int, of image: CGImage) -> IOSurface? {
     guard let s = still(width: width, height: height, { _, _ in true }), let c = bitmap(s) else { return nil }
-    let by = max(CGFloat(width) / CGFloat(image.width), CGFloat(height) / CGFloat(image.height)), (w, h) = (CGFloat(image.width) * by, CGFloat(image.height) * by)
     s.lock(options: [], seed: nil)
-    c.draw(image, in: CGRect(x: (CGFloat(width) - w) / 2, y: (CGFloat(height) - h) / 2, width: w, height: h))
+    fill(c, with: image)
     s.unlock(options: [], seed: nil)
     return s
 }

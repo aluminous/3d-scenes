@@ -53,5 +53,7 @@ if [ $check ]; then
   jobs=(); for s in "$@" metal-test; do "$me" --choices "$s" > "$out/choices-$s.txt" 2>&1 & jobs+=($!); done
   for job in "${jobs[@]}"; do wait "$job" || bad=1; done
   grep -h choices "$out"/choices-*.txt
+  # one after the other, as they also count frames
+  for s in "$@"; do "$me" --displays "$s" "$out" | grep -E "display|middle|still|plugged|seen" || true; [ "${PIPESTATUS[0]}" = 0 ] || bad=1; done
   exit $bad
 fi

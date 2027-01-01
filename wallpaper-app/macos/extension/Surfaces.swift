@@ -32,12 +32,14 @@ final class Surfaces {
     static let shared = Surfaces()
     /// A choice in System Settings drops a surface and asks for it again shortly after.
     private static let grace = 5.0
+    /// Only for the check, which looks at what arrives in them.
+    static var layer: () -> CAMetalLayer = { CAMetalLayer() }
     /// The preview is as small as a tile, but the agent asks for it in the size of the display.
     private static let preview = 960.0
 
     final class Surface {
         let id: UUID, context: CAContext, root = CALayer()
-        var wish: Wish, choice: Choice, picture: Picture, metal = CAMetalLayer(), end: DispatchWorkItem?
+        var wish: Wish, choice: Choice, picture: Picture, metal = Surfaces.layer(), end: DispatchWorkItem?
         init(id: UUID, context: CAContext, wish: Wish, choice: Choice, picture: Picture) { (self.id, self.context, self.wish, self.choice, self.picture) = (id, context, wish, choice, picture) }
         var points: CGSize { wish.size ?? CGSize(width: 1440, height: 900) }
         var scale: CGFloat { wish.scale ?? 2 }
@@ -47,7 +49,7 @@ final class Surfaces {
             let (w, h) = pixels, by = wish.preview == true ? min(Surfaces.preview / Double(w), 1) : 1
             return (max(Int(Double(w) * by), 1), max(Int(Double(h) * by), 1), scale * by)
         }
-        let began = CACurrentMediaTime()
+        var began = CACurrentMediaTime()
         var name: String { String(id.uuidString.prefix(4)) }
     }
     private var all: [UUID: Surface] = [:]
@@ -73,14 +75,19 @@ final class Surfaces {
         context.layer = s.root
         lay(s)
         move(s)
-        first(s)
         return context.contextId
     }
-    /// Notes when the first picture of the scene was there. Until then it shows the tile's.
-    private func first(_ s: Surface) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak s] in
-            guard let self, let s, s.end == nil else { return }
-            if s.picture.frames == 0 { first(s) } else { log("\(s.name) drew first after \(Int((CACurrentMediaTime() - s.began) * 1000)) ms") }
+    /// Until the scene has drawn something, the tile's picture is to be seen, and not the color that fills the layer while it loads.
+    private func first(_ s: Surface, _ metal: CAMetalLayer) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak s] in
+            guard let self, let s, s.metal === metal else { return }
+            if s.picture.frames == 0 { first(s, metal) } else {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                metal.opacity = 1
+                CATransaction.commit()
+                log("\(s.name) drew first after \(Int((CACurrentMediaTime() - s.began) * 1000)) ms")
+            }
         }
     }
     var count: Int { all.count }
@@ -122,14 +129,15 @@ final class Surfaces {
         if let new = s.wish.choice, new != choice {
             s.choice = .named(new)
             s.picture = picture(s.choice, s.wish)
-            s.metal = CAMetalLayer()
+            s.metal = Surfaces.layer()
+            s.began = CACurrentMediaTime()
             lay(s)
         } else if s.points != size || s.scale != scale { lay(s) }
         move(s)
     }
     private func picture(_ c: Choice, _ wish: Wish) -> Picture {
         let screen = wish.display.flatMap(CGDisplayCopyDisplayMode)?.refreshRate ?? 0
-        return c.library == nil ? Pattern() : ScenePicture(c, screen: screen > 0 ? screen : 60)
+        return c.library == nil ? Pattern() : ScenePicture(c, screen: screen > 0 ? screen : 60, alone: wish.preview == true)
     }
     /// The layers in the size that is asked for. The picture's layer gets no delegate: wgpu would take it for a view.
     private func lay(_ s: Surface) {
@@ -142,6 +150,10 @@ final class Surfaces {
         s.metal.frame = s.root.bounds
         s.metal.contentsScale = s.scale
         s.metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        if s.root.sublayers?.first !== s.metal {
+            s.metal.opacity = 0
+            first(s, s.metal)
+        }
         s.root.sublayers = [s.metal]
         CATransaction.commit()
         CATransaction.flush()

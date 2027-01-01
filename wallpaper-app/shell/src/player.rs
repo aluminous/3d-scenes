@@ -80,6 +80,7 @@ struct State {
     problem: Option<String>,
     loss: Option<String>, // why the graphics device was lost or did not start, until somebody asks
     wanted: Vec<Wanted>,
+    others: Vec<Arc<Window>>, // further ones that show the same as `window`
 }
 /// Somebody waits for a picture of this size, but not for ever.
 struct Wanted { width: u32, height: u32, until: Instant, to: Sender<Vec<u8>> }
@@ -130,7 +131,7 @@ impl Player {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 window: None, id: 0, held: 0, visible: false, fresh: false, resumed: false, tempo: Tempo::default(), covered: false, still: None, quit: false, rest: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
-                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], screen: f32::MAX, headroom: 1.0, hands: None, frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None, wanted: Vec::new(),
+                motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], screen: f32::MAX, headroom: 1.0, hands: None, frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None, wanted: Vec::new(), others: Vec::new(),
             }),
             wake: Condvar::new(),
         });
@@ -145,9 +146,11 @@ impl Player {
     fn change(&self, f: impl FnOnce(&mut State)) { f(&mut self.shared.lock()); self.shared.wake.notify_all(); }
 
     /// Hands over a window or takes it away. On return, the old one is no longer in use: Android frees it right after.
-    pub fn window(&self, window: Option<Window>) {
+    pub fn window(&self, window: Option<Window>) { self.windows(window, Vec::new()) }
+    /// The same for several windows that show one picture, as on two displays. It is drawn for the first, and cut to the shape of the `others`.
+    pub fn windows(&self, window: Option<Window>, others: Vec<Window>) {
         let mut s = self.shared.lock();
-        s.window = window.map(Arc::new);
+        (s.window, s.others) = (window.map(Arc::new), others.into_iter().map(Arc::new).collect());
         s.id += 1;
         self.shared.wake.notify_all();
         let current = s.id;
@@ -228,7 +231,7 @@ impl Drop for Scene { fn drop(&mut self) { unsafe { (self.api.close)(self.p) } }
 
 fn now_less(by: Duration) -> Option<Instant> { Instant::now().checked_sub(by) }
 
-struct Attached { id: u64, window: Arc<Window>, quality: u32, fps: f32, seen: Option<Seen> }
+struct Attached { id: u64, window: Arc<Window>, _others: Vec<Arc<Window>>, quality: u32, fps: f32, seen: Option<Seen> }
 /// The last frame that was drawn to a window, and the file for its picture.
 struct Seen { input: Input, still: PathBuf, covered: bool }
 /// How long a kept picture is good enough, unless settings have changed since. Making one costs a frame, and phones are put away many times an hour.
@@ -348,9 +351,11 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         let p = scene.as_ref().unwrap().p;
         if on.is_none() {
             s.held = id;
+            let others = if s.id == id { s.others.clone() } else { Vec::new() };
             drop(s);
             let ok = unsafe { (api.attach)(p, window.raw, window.width, window.height, window.density, look.quality) };
-            on = Some(Attached { id, window, quality: look.quality, fps: 0.0, seen: None });
+            if ok { for w in &others { unsafe { (api.also)(p, w.raw, w.width, w.height) }; } }
+            on = Some(Attached { id, window, _others: others, quality: look.quality, fps: 0.0, seen: None });
             busy = None;
             if !ok { release(&scene, &mut on); next = Instant::now() + Duration::from_millis(200); }
             s = shared.lock();

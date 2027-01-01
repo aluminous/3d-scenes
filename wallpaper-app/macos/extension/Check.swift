@@ -19,6 +19,26 @@ private final class Door: NSObject, NSXPCListenerDelegate, Giver {
     }
 }
 
+/// Remembers what was last drawn to it.
+private final class Kept: CAMetalLayer {
+    private(set) var last: CAMetalDrawable?
+    override func nextDrawable() -> CAMetalDrawable? {
+        let next = super.nextDrawable()
+        if let next { last = next }
+        return next
+    }
+    /// Its pixels, as BGRA.
+    func pixels() -> (bytes: [UInt8], width: Int, height: Int)? {
+        guard let t = last?.texture, !t.isFramebufferOnly, let queue = t.device.makeCommandQueue(), let commands = queue.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder(),
+              let to = t.device.makeBuffer(length: t.width * t.height * 4, options: .storageModeShared) else { return nil }
+        blit.copy(from: t, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: t.width, height: t.height, depth: 1), to: to, destinationOffset: 0, destinationBytesPerRow: t.width * 4, destinationBytesPerImage: to.length)
+        blit.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        return (Array(UnsafeRawBufferPointer(start: to.contents(), count: to.length)), t.width, t.height)
+    }
+}
+
 @main enum Check {
     static func main() {
         setvbuf(stdout, nil, _IONBF, 0)
@@ -75,15 +95,92 @@ private final class Door: NSObject, NSXPCListenerDelegate, Giver {
             return memory()
         }
         if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--choices" {
-            let id = CommandLine.arguments[2], once = choices(id, 2, 30, drawn: true), slow = choices(id, 8, 30, drawn: true), fast = choices(id, 50, 0.15, drawn: false)
-            check("\(id): \(once) MB after 2 choices, \(slow) after 8 more, \(fast) after 50 fast ones", slow < once + 40 && fast < once + 40 && Surfaces.shared.count == 0)
+            let id = CommandLine.arguments[2]
+            _ = choices(id, 4, 30, drawn: true)
+            // The first rounds fill what the system keeps for the next time. After that some 10 MB stay each time the scene is loaded, which is once a round; see README.md.
+            let rounds = (0..<4).map { _ in choices(id, 50, 0.1, drawn: false) }
+            check("\(id): MB after each round of 50 fast choices: \(rounds)", rounds[3] < rounds[1] + 50 && Surfaces.shared.count == 0)
+            exit(well ? 0 : 1)
+        }
+
+        // --displays scene: what it takes as the wallpaper of two displays, a MacBook's own and one in 4K
+        if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--displays" {
+            let id = CommandLine.arguments[2], places = [(CGSize(width: 1710, height: 1112), CGFloat(2)), (CGSize(width: 3840, height: 2160), 1)].map { (size, scale) -> (UUID, Wish) in
+                var wish = Wish(nil)
+                (wish.size, wish.scale, wish.mode, wish.activity, wish.choice) = (size, scale, "locked", "active", id)
+                return (UUID(), wish)
+            }
+            var layers: [Kept] = []
+            Surfaces.layer = { let l = Kept(); layers.append(l); return l }
+            autoreleasepool { for (place, wish) in places { _ = Surfaces.shared.acquire(place, wish) } }
+            func frames() -> [UInt64] { places.map { Surfaces.shared.frames($0.0) } }
+            run(60) { frames().allSatisfy { $0 > 30 } }
+            let begun = frames()
+            var most = 0
+            for _ in 0..<12 { run(0.5); most = max(most, memory()) }
+            let moved = zip(frames(), begun).map { $0 - $1 }
+            autoreleasepool { for (place, var wish) in places { wish.mode = "default"; Surfaces.shared.update(place, wish) } }
+            run(5)
+            let rest = frames()
+            run(3)
+            print("       \(id) on two displays: \(moved) frames in 6 s, \(most) MB in motion, \(memory()) MB at rest")
+            check("\(id): draws on both displays, and nothing at rest", moved.allSatisfy { $0 > 60 } && frames() == rest)
+
+            // both show the same picture, and the smaller one the middle of it, in its own shape
+            let (small, large) = (layers[0].pixels(), layers[1].pixels())
+            if let small, let large, small.width <= large.width, small.height <= large.height {
+                let (x, y) = ((large.width - small.width) / 2, (large.height - small.height) / 2)
+                let same = (0..<small.height).allSatisfy { i in
+                    let (a, b) = (i * small.width * 4, ((i + y) * large.width + x) * 4)
+                    return small.bytes[a..<a + small.width * 4] == large.bytes[b..<b + small.width * 4]
+                }
+                let colors = Set(stride(from: 0, to: small.bytes.count, by: 4004).map { small.bytes[$0..<$0 + 3].map { $0 } }).count
+                check("\(id): \(small.width)x\(small.height) is the middle of \(large.width)x\(large.height), with \(colors) colors", same && colors > 20 && abs(Double(small.width) / Double(small.height) - 1710 / 1112) < 0.002)
+            } else { check("\(id): both layers can be read", false) }
+
+            // a still for the smaller one has its shape, too
+            var got: IOSurface?, done = false
+            Surfaces.shared.snapshot(places[0].0) { s in DispatchQueue.main.async { got = s; done = true } }
+            run(5) { done }
+            if let got, let image = image(of: got), CommandLine.arguments.count > 3 {
+                try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: CommandLine.arguments[3]).appendingPathComponent("\(id)-display.png"))
+            }
+            check("\(id): a still of \(got?.width ?? 0)x\(got?.height ?? 0)", got?.width == 3420 && got?.height == 2224)
+
+            // the large display is unplugged: the other one gets the scene to itself, and still moves when locked
+            autoreleasepool { Surfaces.shared.invalidate(places[1].0) }
+            run(7)
+            let before = Surfaces.shared.frames(places[0].0)
+            autoreleasepool { var wish = places[0].1; wish.mode = "locked"; Surfaces.shared.update(places[0].0, wish) }
+            run(3)
+            let alone = layers[0].last?.texture
+            check("\(id): the layers are to be seen", layers[0].opacity == 1 && layers[1].opacity == 1)
+            check("\(id): goes on with one display, \(Surfaces.shared.frames(places[0].0) - before) frames in 3 s at \(alone?.width ?? 0)x\(alone?.height ?? 0), \(memory()) MB", Surfaces.shared.frames(places[0].0) - before > 45 && Surfaces.shared.count == 1)
+
+            // plugged in and out again and again, for a while with it at rest and for a while moving
+            func plug(_ n: Int) -> Int {
+                for i in 0..<n {
+                    let id = UUID()
+                    autoreleasepool { var wish = places[1].1; wish.mode = i % 2 == 0 ? "locked" : "default"; _ = Surfaces.shared.acquire(id, wish) }
+                    run(0.7)
+                    autoreleasepool { Surfaces.shared.invalidate(id) }
+                    run(0.5)
+                }
+                run(8)
+                return memory()
+            }
+            layers = [] // they would keep what was drawn
+            Surfaces.layer = { CAMetalLayer() }
+            let all = [plug(4), plug(8), plug(8)]
+            print("       \(id): plugged in and out, MB after each round: \(all)")
+            check("\(id): plugged in and out 16 more times, \(all.last! - all[0]) MB more", all.last! - all[0] < 100 && Surfaces.shared.count == 1)
             exit(well ? 0 : 1)
         }
 
         // all at once, to be done sooner; each on a layer that no window has
         let all = Choice.all.map { choice -> (choice: Choice, picture: Picture, remote: CAContext) in
             let root = CALayer(), layer = CAMetalLayer(), remote = CAContext.remoteContext(options: [:])!
-            let picture: Picture = choice.library == nil ? Pattern() : ScenePicture(choice, screen: 60)
+            let picture: Picture = choice.library == nil ? Pattern() : ScenePicture(choice, screen: 60, alone: true)
             root.frame = CGRect(x: 0, y: 0, width: 640, height: 400)
             layer.frame = root.bounds
             root.addSublayer(layer)

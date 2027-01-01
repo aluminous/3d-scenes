@@ -21,9 +21,13 @@ pub unsafe extern "C" fn player_new(library: *const c_char, json: *const c_char,
     p.look(Look { fps, settings, ..Default::default() });
     Box::into_raw(Box::new(p))
 }
+/// A layer and its size in pixels. The same as in `host.h`.
+#[repr(C)]
+pub struct Place { layer: *mut c_void, width: u32, height: u32, density: f32 }
 #[no_mangle]
-pub unsafe extern "C" fn player_window(p: *const Player, layer: *mut c_void, width: u32, height: u32, density: f32) {
-    (*p).window((!layer.is_null()).then_some(Window { raw: layer, width, height, density }));
+pub unsafe extern "C" fn player_windows(p: *const Player, places: *const Place, count: usize) {
+    let mut all = (0..count).map(|i| &*places.add(i)).map(|w| Window { raw: w.layer, width: w.width, height: w.height, density: w.density });
+    (*p).windows(all.next(), all.collect());
 }
 #[no_mangle]
 pub unsafe extern "C" fn player_clock(p: *const Player, hour: f32) { (*p).clock(hour, 1.0 / 3600.0) }

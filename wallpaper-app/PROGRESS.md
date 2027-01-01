@@ -70,6 +70,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - A choice of resolution and of up to as many frames a second as the screen shows. Every scene follows the resolution now.
 - HDR in Android's app, with a switch (README, "HDR"). In an Android 17 emulator, whose screen has no HDR, so the switch was forced on there: Android gets the window in linear extended sRGB, white and all colors look the same as without, and a start that fails switches it off again. **Nobody has seen it brighter than white on a phone yet.** Live wallpapers can't have it; the README says why.
 - Baked light in the brutalist city and the tabletop city, with a switch on the Mac and on Android that makes way for ray tracing and the other way round. ABI 9. The Mac's part and Android's Java have only been compiled, against Apple's target and Android 16's classes: nobody has pressed the switch on a device yet.
+- One scene can draw for several windows, cut to the shape of each, for the displays of a Mac (`macos/extension/README.md`). ABI 10: a call `also`. Android never makes it, and there it has only been compiled.
 
 ## Speed on a phone
 

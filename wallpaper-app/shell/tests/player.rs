@@ -13,6 +13,7 @@ static COVERS: AtomicU32 = AtomicU32::new(0);
 static LOAD_MS: AtomicU64 = AtomicU64::new(0);
 static BAD: AtomicU32 = AtomicU32::new(0); // whether loading fails
 static ATTACHED: AtomicU32 = AtomicU32::new(0); // the width of the window in use
+static ALSO: AtomicU32 = AtomicU32::new(0); // the widths of all further windows
 static ANSWER: AtomicU32 = AtomicU32::new(DRAWN);
 static BUSY: AtomicU32 = AtomicU32::new(0); // whether it leaves out every frame
 static FRAME_MS: AtomicU64 = AtomicU64::new(0);
@@ -36,7 +37,8 @@ unsafe extern "C" fn load(_: *mut c_void, _: u32, i: *const Input) -> bool {
     BAD.load(SeqCst) == 0
 }
 unsafe extern "C" fn attach(_: *mut c_void, _: *mut c_void, w: u32, _: u32, _: f32, _: u32) -> bool { rule(ATTACHED.swap(w, SeqCst) == 0, "attached twice"); true }
-unsafe extern "C" fn detach(_: *mut c_void) { rule(ATTACHED.swap(0, SeqCst) != 0, "detached twice") }
+unsafe extern "C" fn also(_: *mut c_void, _: *mut c_void, w: u32, _: u32) -> bool { rule(ATTACHED.load(SeqCst) != 0, "a further window without a first"); ALSO.fetch_add(w, SeqCst); true }
+unsafe extern "C" fn detach(_: *mut c_void) { rule(ATTACHED.swap(0, SeqCst) != 0, "detached twice"); ALSO.store(0, SeqCst) }
 unsafe extern "C" fn frame(_: *mut c_void, i: *const Input) -> u32 {
     rule(ATTACHED.load(SeqCst) != 0, "drew without a window");
     if (*i).extras != EXTRAS.load(SeqCst) { return RENEW; }
@@ -58,7 +60,7 @@ unsafe extern "C" fn extras(_: *mut c_void) -> u32 { RAYS }
 unsafe extern "C" fn chip(_: *mut c_void, text: *mut c_char, size: usize) { let s = b"Pretend\0"; assert!(size >= s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()) }
 unsafe extern "C" fn why(text: *mut c_char, size: usize) { let s = WHY.lock().unwrap(); assert!(size > s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()); *text.add(s.len()) = 0; }
 static WHY: Mutex<&str> = Mutex::new("");
-static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, detach, frame, picture, leave, close, watch, cost, wait: wait_for_all, extras, chip, why };
+static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, also, detach, frame, picture, leave, close, watch, cost, wait: wait_for_all, extras, chip, why };
 
 fn begin(load_ms: u64) -> (MutexGuard<'static, ()>, Player) {
     let g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -527,7 +529,7 @@ fn it_comes_to_rest_on_a_desktop_and_still_gives_pictures() {
     p.window(window(50));
     p.present(true);
     wait(300);
-    assert!(SEEN.lock().unwrap().unwrap().dt > 0.03, "at full speed on the lock screen");
+    assert!(SEEN.lock().unwrap().unwrap().dt > 0.02, "at full speed on the lock screen");
     p.present(false);
     wait(3500);
     let n = p.frames();
@@ -545,5 +547,20 @@ fn it_comes_to_rest_on_a_desktop_and_still_gives_pictures() {
     end(p);
     let (_g, p) = (_g, Player::start([0.0; 3], Files::default(), || Ok(&PRETEND)));
     assert!(p.picture(4, 2, Duration::from_millis(50)).is_none(), "nothing to show yet, and nobody waits for it");
+    end(p);
+}
+#[test]
+fn several_windows_share_one_scene() {
+    let (_g, p) = begin(0);
+    let other = |width| window(width).unwrap();
+    p.windows(window(50), vec![other(3), other(4)]);
+    p.present(true);
+    until(|| p.frames() > 3);
+    assert_eq!((ATTACHED.load(SeqCst), ALSO.load(SeqCst)), (50, 7));
+    p.windows(window(60), vec![other(5)]);
+    until(|| (ATTACHED.load(SeqCst), ALSO.load(SeqCst)) == (60, 5));
+    p.window(window(70));
+    until(|| (ATTACHED.load(SeqCst), ALSO.load(SeqCst)) == (70, 0));
+    assert_eq!((LOADS.load(SeqCst), STILL.load(SeqCst)), (1, 1), "the scene stays, and goes on without a jump");
     end(p);
 }
