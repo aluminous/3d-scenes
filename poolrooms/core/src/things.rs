@@ -34,19 +34,49 @@ impl What {
         What::Lounger,
         What::Rope,
     ];
-    /// The discs that it takes up on the water: how far ahead of its middle each is, and how wide, half of it. None if it does not
-    /// float.
-    pub fn hull(self) -> &'static [(f64, f64)] {
+    /// Discs that cover all of it on the water: where each is, along the `x` and `z` of its shape, and how wide, half of it. None if
+    /// it does not float.
+    pub fn hull(self) -> &'static [V3] {
         match self {
-            What::Duck => &[(0., 1.5)],
-            What::Ball => &[(0., 1.4)],
-            What::Ring => &[(0., 3.6)],
-            What::Bed => &[(-3.6, 2.6), (0., 2.4), (3.6, 2.6)],
-            What::Noodle => &[(-4., 0.8), (0., 0.8), (4., 0.8)],
+            What::Duck => &[[0., -0.45, 1.4], [0., 0.6, 1.4]],
+            What::Ball => &[[0., 0., 1.4]],
+            What::Ring => &[[0., 0., 3.6]],
+            What::Bed => &[
+                [0., -3.4, 2.75],
+                [0., -1.1, 2.7],
+                [0., 1.1, 2.7],
+                [0., 3.4, 2.75],
+                // its corners
+                [-1.35, -5.1, 1.3],
+                [1.35, -5.1, 1.3],
+                [-1.35, 5.1, 1.3],
+                [1.35, 5.1, 1.3],
+            ],
+            What::Noodle => &[
+                [-0.21, -4.6, 0.7],
+                [-0.04, -3.45, 0.7],
+                [0.05, -2.3, 0.7],
+                [0.20, -1.15, 0.7],
+                [0.40, 0., 0.7],
+                [0.51, 1.15, 0.7],
+                [0.37, 2.3, 0.7],
+                [-0.02, 3.45, 0.7],
+                [-0.51, 4.6, 0.7],
+            ],
             _ => &[],
         }
     }
-    /// How high its middle is above the water, or above the floor.
+    /// How far up and down something that floats reaches from its middle.
+    fn reach(self) -> [f64; 2] {
+        match self {
+            What::Duck => [-0.64, 1.95],
+            What::Ball => [-1.35, 1.35],
+            What::Ring => [-0.84, 0.84],
+            What::Bed => [-0.45, 0.85],
+            _ => [-0.24, 0.24],
+        }
+    }
+    /// How high the middle of something that floats is above the water.
     fn high(self) -> f64 {
         match self {
             What::Duck => 0.05,
@@ -159,15 +189,65 @@ struct Live {
     own: f64,
 }
 
-/// Whether there is water at a place, and nothing on it.
-fn free(ground: &dyn Ground, [x, z]: [f64; 2]) -> bool {
-    ground.column(x.floor() as i32, z.floor() as i32) & stack(-1, 2) == 0
+impl Thing {
+    /// Lines in the water that nothing floats through: a rope, and a ladder from one rail to the other, in front and behind, where
+    /// the floor may be under water, too.
+    fn lines(&self) -> impl Iterator<Item = [[f64; 2]; 2]> {
+        let ([x, _, z], (sin, cos)) = (self.at, self.turn.sin_cos());
+        let at = |side: f64, on: f64| [x + cos * side + sin * on, z + sin * side - cos * on];
+        let lines = match self.kind {
+            What::Ladder => [1., -1.3].map(|on| Some([at(-1.6, on), at(1.6, on)])),
+            What::Rope => [Some([at(0., 0.), at(0., self.size)]), None],
+            _ => [None; 2],
+        };
+        lines.into_iter().flatten()
+    }
 }
-/// How many places on the rim of a disc are looked at.
-const RIM: i32 = 12;
-fn around() -> impl Iterator<Item = [f64; 2]> {
-    (0..RIM).map(|k| f64::from(k) * TAU / f64::from(RIM)).map(|a| [a.sin(), a.cos()])
+/// How thick such a line is, half of it.
+const LINE: f64 = 0.45;
+
+/// A disc on the water: its middle, and how wide it is, half of it.
+type Disc = ([f64; 2], f64);
+/// How deep a disc is in something else, and which way leads out of it.
+type Touch = (f64, [f64; 2]);
+
+/// What lies at `q` and is `s` thick touches a disc, if it is near enough.
+fn touch((p, r): Disc, (q, s): Disc) -> Option<Touch> {
+    let way = [p[0] - q[0], p[1] - q[1]];
+    let far = way[0].hypot(way[1]);
+    (far < r + s).then(|| (r + s - far, way.map(|v| v / far.max(1e-9))))
 }
+fn deepest<T>(all: impl Iterator<Item = (Touch, T)>) -> Option<(Touch, T)> {
+    all.max_by(|a, b| a.0 .0.total_cmp(&b.0 .0))
+}
+
+/// What holds up everything that floats.
+struct Shore<'a> {
+    ground: &'a dyn Ground,
+    lines: Vec<[[f64; 2]; 2]>,
+}
+impl Shore<'_> {
+    /// Every tile that is in the way of a disc. `heights`: where it is.
+    fn walls(&self, (p, r): Disc, heights: u128) -> impl Iterator<Item = Touch> + '_ {
+        let [xs, zs] = p.map(|v| (v - r).floor() as i32..=(v + r).floor() as i32);
+        let tiles = zs.flat_map(move |z| xs.clone().map(move |x| [x, z]));
+        let solid = tiles.filter(move |[x, z]| self.ground.column(*x, *z) & heights != 0);
+        // the place in it that is nearest
+        solid
+            .filter_map(move |t| touch((p, r), ([0, 1].map(|i| clamp(p[i], f64::from(t[i]), f64::from(t[i] + 1))), 0.)))
+    }
+    fn ropes(&self, (p, r): Disc) -> impl Iterator<Item = Touch> + '_ {
+        self.lines.iter().filter_map(move |[a, b]| {
+            let (on, to) = ([b[0] - a[0], b[1] - a[1]], [p[0] - a[0], p[1] - a[1]]);
+            let share = (to[0] * on[0] + to[1] * on[1]) / (on[0] * on[0] + on[1] * on[1]).max(1e-9);
+            let share = clamp(share, 0., 1.);
+            touch((p, r), ([a[0] + on[0] * share, a[1] + on[1] * share], LINE))
+        })
+    }
+}
+
+/// What is hit gives back a little: 1 would be nothing, and 2 all.
+const BOUNCE: f64 = 1.3;
 
 impl Live {
     fn new(home: Thing) -> Self {
@@ -178,70 +258,94 @@ impl Live {
         let afloat = home.kind.hull().is_empty();
         Self { home, at: [x, z], turn: home.turn, speed: [0.; 2], spin: 0., rolled, afloat, own }
     }
-    /// The middles of its discs, seen from its own, and how wide they are.
-    fn hull(&self, turn: f64) -> impl Iterator<Item = ([f64; 2], f64)> + use<> {
+    /// Its discs, seen from its middle.
+    fn arms(&self) -> impl Iterator<Item = Disc> + use<> {
         let (size, kind) = (self.home.size, self.home.kind);
-        let (sin, cos) = turn.sin_cos();
-        kind.hull().iter().map(move |(on, r)| ([sin * on * size, -cos * on * size], r * size))
+        let (sin, cos) = self.turn.sin_cos();
+        // `x` of a shape points to its left
+        kind.hull().iter().map(move |[x, z, r]| ([(sin * z - cos * x) * size, -(cos * z + sin * x) * size], r * size))
     }
-    fn fits(&self, ground: &dyn Ground, at: [f64; 2], turn: f64) -> bool {
-        self.hull(turn).all(|(arm, r)| {
-            let p = [at[0] + arm[0], at[1] + arm[1]];
-            free(ground, p) && around().all(|d| free(ground, [p[0] + d[0] * r, p[1] + d[1] * r]))
-        })
+    fn on(&self, arm: [f64; 2]) -> [f64; 2] {
+        [self.at[0] + arm[0], self.at[1] + arm[1]]
     }
-    /// Looks for a place on the water, as near as there is one.
-    fn launch(&mut self, ground: &dyn Ground) {
+    fn discs(&self) -> impl Iterator<Item = Disc> + use<> {
+        let at = self.at;
+        self.arms().map(move |(arm, r)| ([at[0] + arm[0], at[1] + arm[1]], r))
+    }
+    /// How high its middle is above the water.
+    fn lift(&self) -> f64 {
+        // the larger they are, the less of them is under water
+        self.home.kind.high() * self.home.size + (self.home.size - 1.) * 0.3
+    }
+    /// The heights where something solid is in its way.
+    fn heights(&self) -> u128 {
+        // it sways, and not even the flattest get under what lies right above the water
+        let [low, high] = self.home.kind.reach().map(|v| v * self.home.size + self.lift());
+        stack((low - 0.15).floor() as i32, ((high + 0.15).ceil() as i32).max(2))
+    }
+
+    /// Looks for a place on the water, as near as there is one. `taken`: the discs of the others.
+    fn launch(&mut self, shore: &Shore, taken: &[Disc]) {
+        /// How much room there is around it.
+        const ROOM: f64 = 0.2;
         let [x, _, z] = self.home.at;
-        let places = (0..260).map(|i| {
+        for i in 0..260 {
             // a spiral
             let (r, a) = (f64::from(i).sqrt() * 0.95, f64::from(i) * 2.39996);
-            [x + a.sin() * r, z + a.cos() * r]
-        });
-        let found = places
-            .flat_map(|p| [0., 0.8, -0.8, 1.6].map(|t| (p, self.home.turn + t)))
-            .find(|(p, turn)| self.fits(ground, *p, *turn));
-        if let Some((at, turn)) = found {
-            (self.at, self.turn, self.afloat) = (at, turn, true);
+            self.at = [x + a.sin() * r, z + a.cos() * r];
+            for more in [0., 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6] {
+                self.turn = self.home.turn + more;
+                let fits = |(p, r): Disc| {
+                    let disc = (p, r + ROOM);
+                    let other = || taken.iter().any(|t| touch(disc, *t).is_some());
+                    !other() && shore.ropes(disc).next().is_none() && shore.walls(disc, self.heights()).next().is_none()
+                };
+                if self.discs().all(fits) {
+                    self.afloat = true;
+                    return;
+                }
+            }
         }
     }
+
+    /// How fast one of its places moves that way.
+    fn pace(&self, arm: [f64; 2], way: [f64; 2]) -> f64 {
+        let lever = arm[0] * way[1] - arm[1] * way[0];
+        self.speed[0] * way[0] + self.speed[1] * way[1] + self.spin * lever
+    }
+    /// Moves one of its places that way: by `far`, and so much `faster`. Some of that turns it.
+    fn push(&mut self, arm: [f64; 2], way: [f64; 2], far: f64, faster: f64) {
+        let long = self.home.kind.size()[2] * self.home.size;
+        // to the right means that what is ahead moves to the right
+        let lever = (arm[0] * way[1] - arm[1] * way[0]) / (long * long);
+        let weight = 1. + lever * lever * long * long;
+        for i in 0..2 {
+            self.at[i] += way[i] * far / weight;
+            self.speed[i] += way[i] * faster / weight;
+        }
+        self.turn += lever * far / weight;
+        self.spin += lever * faster / weight;
+    }
     /// Drifts on for a moment. `who`: somebody who is in the water, too.
-    fn drift(&mut self, ground: &dyn Ground, time: f64, dt: f64, who: Option<[f64; 2]>) {
+    fn drift(&mut self, time: f64, dt: f64, who: Option<[f64; 2]>) {
         // slow currents, not quite the same for everyone
         let t = time * 0.06 + self.own;
         let flow = [(t * 1.3).sin() + 0.6 * (t * 2.9 + 1.7).sin(), (t * 1.1 + 4.).cos() + 0.6 * (t * 2.3).sin()];
-        let mut push: [f64; 2] = std::array::from_fn(|i| (flow[i] * 0.2 - self.speed[i]) * 0.45);
-        let mut twist = (0.05 * (t * 1.7).sin() - self.spin) * 0.35;
-        let long = self.home.kind.size()[2];
-        let mut shove = |arm: [f64; 2], force: [f64; 2]| {
-            push = [push[0] + force[0], push[1] + force[1]];
-            // to the right means that what is ahead moves to the right
-            twist += (arm[0] * force[1] - arm[1] * force[0]) / (long * long);
-        };
-        for (arm, r) in self.hull(self.turn) {
-            let p = [self.at[0] + arm[0], self.at[1] + arm[1]];
-            // walls push it back
-            for d in around().filter(|d| !free(ground, [p[0] + d[0] * r, p[1] + d[1] * r])) {
-                shove(arm, d.map(|v| -v * 7.));
-            }
-            if let Some(who) = who {
-                let way = [p[0] - who[0], p[1] - who[1]];
-                let far = way[0].hypot(way[1]).max(0.1);
-                let deep = clamp(r + 2.4 - far, 0., 3.);
-                shove(arm, way.map(|v| v / far * deep * 9.));
+        for (speed, flow) in self.speed.iter_mut().zip(flow) {
+            *speed += (flow * 0.2 - *speed) * 0.45 * dt;
+        }
+        self.spin += (0.05 * (t * 1.7).sin() - self.spin) * 0.35 * dt;
+        if let Some(who) = who {
+            let near = self.arms().filter_map(|(arm, r)| Some((touch((self.on(arm), r), (who, 2.4))?, arm)));
+            if let Some(((deep, out), arm)) = deepest(near) {
+                self.push(arm, out, 0., deep.min(3.) * 9. * dt);
             }
         }
         for i in 0..2 {
-            self.speed[i] = clamp(self.speed[i] + push[i] * dt, -9., 9.);
+            self.speed[i] = clamp(self.speed[i], -9., 9.);
+            self.at[i] += self.speed[i] * dt;
         }
-        self.spin = clamp(self.spin + twist * dt, -2., 2.);
-        let next = [0, 1].map(|i| self.at[i] + self.speed[i] * dt);
-        // never into a wall, whatever pushes
-        if free(ground, next) {
-            self.at = next;
-        } else {
-            self.speed = self.speed.map(|v| v * -0.3);
-        }
+        self.spin = clamp(self.spin, -2., 2.);
         self.turn += self.spin * dt;
         if self.home.kind == What::Ball {
             let pace = self.speed[0].hypot(self.speed[1]);
@@ -251,15 +355,34 @@ impl Live {
             }
         }
     }
+    /// What of the shore it touches most, and at which of its discs.
+    fn aground(&self, shore: &Shore) -> Option<(Touch, [f64; 2])> {
+        deepest(self.arms().flat_map(|(arm, r)| {
+            let disc = (self.on(arm), r);
+            shore.walls(disc, self.heights()).chain(shore.ropes(disc)).map(move |t| (t, arm))
+        }))
+    }
+    /// Stops at the shore. `was`: where it was before, and how it was turned.
+    fn stop(&mut self, shore: &Shore, was: ([f64; 2], f64)) {
+        for _ in 0..4 {
+            let Some(((deep, out), arm)) = self.aground(shore) else { return };
+            let pace = self.pace(arm, out);
+            self.push(arm, out, deep, (pace * -BOUNCE).max(0.));
+        }
+        if self.aground(shore).is_some_and(|t| t.0 .0 > 0.05) {
+            // it is stuck
+            (self.at, self.turn, self.speed, self.spin) = (was.0, was.1, [0.; 2], 0.);
+        }
+    }
     /// Where its middle is, and how it is turned. `wind`: how high the waves are.
     fn pose(&self, time: f64, wind: f64) -> (V3, Turn) {
-        let Thing { at: [_, y, _], kind, size, .. } = self.home;
-        let mut at = [self.at[0], y + kind.high() * size, self.at[1]];
+        let Thing { at: [_, y, _], kind, .. } = self.home;
+        let mut at = [self.at[0], y, self.at[1]];
         // its front is where `z` points in its shape
         let mut turn = turning([0., 1., 0.], PI - self.turn);
         if !kind.hull().is_empty() {
             let t = time + self.own * 9.;
-            at[1] += wind.min(2.) * (0.035 * (t * 1.3).sin() + 0.025 * (t * 2.1).sin());
+            at[1] += self.lift() + wind.min(2.) * (0.035 * (t * 1.3).sin() + 0.025 * (t * 2.1).sin());
             let much = wind.min(2.) * 0.05 / (1. + kind.size()[2] * 0.25);
             let sway = after(
                 turning([1., 0., 0.], much * (t * 1.15).sin()),
@@ -324,51 +447,63 @@ pub struct Things {
 impl Things {
     /// Takes in what has come near, forgets what has gone, and lets the others drift. `who`: somebody in the water, x and z.
     pub fn step(&mut self, near: &Near, time: f64, dt: f64, who: Option<[f64; 2]>) {
-        let there = || near.chunks().flat_map(|c| &c.things);
-        self.live.retain(|l| there().any(|t| *t == l.home));
-        for thing in there() {
+        let there: Vec<_> = near.chunks().flat_map(|c| &c.things).copied().collect();
+        self.go_on(near, &there, time, dt, who);
+    }
+    fn go_on(&mut self, ground: &dyn Ground, there: &[Thing], time: f64, dt: f64, who: Option<[f64; 2]>) {
+        self.live.retain(|l| there.contains(&l.home));
+        let known = self.live.len();
+        for thing in there {
             if !self.live.iter().any(|l| l.home == *thing) {
                 self.live.push(Live::new(*thing));
-                self.tried = f64::MIN;
+            }
+        }
+        let shore = Shore { ground, lines: self.live.iter().flat_map(|l| l.home.lines()).collect() };
+        if self.live.len() > known {
+            self.tried = f64::MIN;
+            // a rope may have come last
+            for l in &mut self.live {
+                l.afloat &= !l.discs().any(|d| shore.ropes(d).any(|t| t.0 > 0.1));
             }
         }
         if (time - self.tried).abs() > 1. {
             // the maze around it may not have been built yet
             self.tried = time;
-            for l in self.live.iter_mut().filter(|l| !l.afloat) {
-                l.launch(near);
+            for i in 0..self.live.len() {
+                if !self.live[i].afloat {
+                    let taken: Vec<_> = self.live.iter().filter(|l| l.afloat).flat_map(Live::discs).collect();
+                    self.live[i].launch(&shore, &taken);
+                }
             }
         }
         let steps = (dt * 30.).ceil().clamp(1., 15.);
         let dt = dt.min(0.5) / steps;
         for _ in 0..steps as i32 {
-            for l in self.live.iter_mut().filter(|l| l.afloat && !l.home.kind.hull().is_empty()) {
-                l.drift(near, time, dt, who);
+            let was: Vec<_> = self.live.iter().map(|l| (l.at, l.turn)).collect();
+            let floats = |l: &Live| l.afloat && !l.home.kind.hull().is_empty();
+            for l in self.live.iter_mut().filter(|l| floats(l)) {
+                l.drift(time, dt, who);
             }
-            self.crowd(dt);
+            self.crowd();
+            for (l, was) in self.live.iter_mut().zip(was).filter(|(l, _)| floats(l)) {
+                l.stop(&shore, was);
+            }
         }
     }
     /// They push each other away.
-    fn crowd(&mut self, dt: f64) {
-        for i in 0..self.live.len() {
-            for j in 0..i {
-                let (a, b) = (&self.live[i], &self.live[j]);
-                if !a.afloat || !b.afloat {
-                    continue;
-                }
-                let mut force = [0.; 2];
-                for (p, r) in a.hull(a.turn) {
-                    for (q, s) in b.hull(b.turn) {
-                        let way = [0, 1].map(|k| a.at[k] + p[k] - b.at[k] - q[k]);
-                        let far = way[0].hypot(way[1]).max(0.01);
-                        let deep = clamp(r + s - far, 0., 1.);
-                        force = [0, 1].map(|k| force[k] + way[k] / far * deep * 5.);
-                    }
-                }
-                for k in 0..2 {
-                    self.live[i].speed[k] += force[k] * dt;
-                    self.live[j].speed[k] -= force[k] * dt;
-                }
+    fn crowd(&mut self) {
+        for i in 1..self.live.len() {
+            let (rest, [a, ..]) = self.live.split_at_mut(i) else { return };
+            if !a.afloat {
+                continue;
+            }
+            for b in rest.iter_mut().filter(|b| b.afloat) {
+                let pairs = a.arms().flat_map(|(p, r)| b.arms().map(move |(q, s)| [(p, r), (q, s)]));
+                let touching = pairs.filter_map(|[(p, r), (q, s)]| Some((touch((a.on(p), r), (b.on(q), s))?, [p, q])));
+                let Some(((deep, out), [p, q])) = deepest(touching) else { continue };
+                let faster = ((b.pace(q, out) - a.pace(p, out)) * BOUNCE).max(0.);
+                a.push(p, out, deep / 2., faster / 2.);
+                b.push(q, out.map(|v| -v), deep / 2., faster / 2.);
             }
         }
     }
@@ -436,14 +571,59 @@ impl Things {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maze::{Level, Maze};
     use crate::scene::QUALITIES;
     use crate::shaders::{self, tests::same};
+    use crate::walk::testing::Land;
 
     #[test]
     fn shaders_know_the_same_fields() {
         let shader = shaders::scene(QUALITIES[0]);
         same!(One, "Thing" in shader, at turn size skins);
         same!(List, "Things" in shader, count all);
+    }
+
+    /// All the corners of something as it lies there.
+    fn corners(shapes: &Shapes, one: &Live, time: f64) -> Vec<V3> {
+        let of = shapes.of(one.home.kind, f64::MAX);
+        let mut which = shapes.indices[of.start as usize..of.end as usize].to_vec();
+        which.sort_unstable();
+        which.dedup();
+        let (at, [x, y, z, w]) = one.pose(time, 1.);
+        let turned = |p: V3| {
+            let t = mul(cross([x, y, z], p), 2.);
+            add(p, add(mul(t, w), cross([x, y, z], t)))
+        };
+        let point = |i: u32| mul(shapes.points[i as usize].at.map(f64::from), one.home.size);
+        which.into_iter().map(|i| add(at, turned(point(i)))).collect()
+    }
+    fn floating() -> impl Iterator<Item = What> {
+        What::ALL.into_iter().filter(|k| !k.hull().is_empty())
+    }
+
+    #[test]
+    fn discs_cover_all_of_it() {
+        let shapes = Shapes::new();
+        for kind in floating() {
+            let mut one = Live::new(Thing { at: [7., 0., -3.], turn: 0.7, kind, look: 0, size: 1.5 });
+            let mut out = 0f64;
+            for p in (0..20).flat_map(|i| corners(&shapes, &one, f64::from(i))) {
+                let off = one.discs().map(|(at, r)| (p[0] - at[0]).hypot(p[2] - at[1]) - r).fold(f64::MAX, f64::min);
+                out = out.max(off);
+                let y = p[1].floor() as i32;
+                assert!(one.heights() & stack(y, y + 1) != 0, "{kind:?} {p:?}");
+            }
+            // and they do not go much farther than it does
+            one.turn = 0.;
+            let end = |way: [f64; 2], at: [f64; 2]| (at[0] - 7.) * way[0] + (at[1] + 3.) * way[1];
+            let more = [[1., 0.], [-1., 0.], [0., 1.], [0., -1.]].map(|way| {
+                let shape = corners(&shapes, &one, 0.).iter().map(|p| end(way, [p[0], p[2]])).fold(f64::MIN, f64::max);
+                one.discs().map(|(at, r)| end(way, at) + r).fold(f64::MIN, f64::max) - shape
+            });
+            println!("{kind:?}: {out:.2} out of them, {more:.2?} beyond it");
+            assert!(out < 0.05, "{kind:?} {out}");
+            assert!(more.iter().all(|m| (-0.05..0.9).contains(m)), "{kind:?} {more:?}");
+        }
     }
 
     /// Water from wall to wall, with a pillar in it.
@@ -462,35 +642,82 @@ mod tests {
 
     #[test]
     fn whatever_floats_stays_on_the_water() {
-        for (i, kind) in What::ALL.into_iter().filter(|k| !k.hull().is_empty()).enumerate() {
+        for (i, kind) in floating().enumerate() {
             // it is put into the pillar, and finds a place beside it
             let home = Thing { at: [20., 0., 10.], turn: 0.4, kind, look: 0, size: 1. };
-            let mut one = Live::new(home);
-            one.launch(&Pond);
-            assert!(one.afloat, "{kind:?}");
-            let mut moved = 0.;
-            let mut worst = 0f64;
+            let rope = Thing { at: [31., 0., 20.], turn: 0., kind: What::Rope, look: 0, size: 20. };
+            let mut all = Things::default();
+            let shore = Shore { ground: &Pond, lines: rope.lines().collect() };
+            let (mut moved, mut turned) = (0., 0.);
+            let mut who = None;
             for step in 0..20 * 600 {
                 let time = f64::from(step) / 20.;
-                let was = one.at;
+                let was = all.live.first().map(|one| (one.at, one.turn));
+                all.go_on(&Pond, &[home, rope], time, 1. / 20., who);
+                let one = &all.live[0];
+                assert!(one.afloat, "{kind:?}");
+                if let Some((at, turn)) = was {
+                    moved += (one.at[0] - at[0]).hypot(one.at[1] - at[1]);
+                    turned += (one.turn - turn).abs();
+                }
                 // somebody swims past, and into it
-                let who = (100. ..160.).contains(&time).then(|| [one.at[0] + 3., one.at[1] + f64::from(i as i32) - 2.]);
-                one.drift(&Pond, time, 1. / 20., who);
-                moved += (one.at[0] - was[0]).hypot(one.at[1] - was[1]);
-                // how much of its rim is in a wall
-                let rims = one.hull(one.turn).count() as f64 * f64::from(RIM);
-                let inside = one
-                    .hull(one.turn)
-                    .flat_map(|(arm, r)| around().map(move |d| [arm[0] + d[0] * r * 0.8, arm[1] + d[1] * r * 0.8]))
-                    .filter(|p| !free(&Pond, [one.at[0] + p[0], one.at[1] + p[1]]))
-                    .count();
-                if !(100. ..162.).contains(&time) {
-                    worst = worst.max(inside as f64 / rims);
+                who = (100. ..160.).contains(&time).then(|| [one.at[0] + 3., one.at[1] + f64::from(i as i32) - 2.]);
+                let deep = one.aground(&shore).map_or(0., |t| t.0 .0);
+                assert!(deep < 0.06, "{kind:?} is {deep} deep in something after {time} s");
+            }
+            println!("{kind:?}: {moved:.0} tiles in ten minutes, turned by {turned:.1}");
+            assert!((10. ..400.).contains(&moved), "{kind:?} moved {moved}");
+        }
+    }
+
+    /// In the rooms as they are: nothing that floats stands in a wall, in a pillar, in a slide, in a rope or in something else that
+    /// floats, neither at first nor later.
+    #[test]
+    fn nothing_floats_into_anything() {
+        let shapes = Shapes::new();
+        let (mut count, mut without, mut far) = (0, 0, vec![]);
+        for level in [(3, 0), (7, 1), (7, 2), (5, 3)].map(|(seed, deep)| Level { seed, deep }) {
+            let maze = Maze::new(level);
+            let land = Land::new(&maze);
+            for block in (0..36).map(|i| [i % 6, i / 6]) {
+                let there = maze.survey(block).things;
+                let mut all = Things::default();
+                for step in 0..20 * 40 {
+                    let time = f64::from(step) / 20.;
+                    all.go_on(&land, &there, time, if step == 0 { 0. } else { 1. / 20. }, None);
+                    if step % 200 != 0 {
+                        continue;
+                    }
+                    let lines = there.iter().flat_map(Thing::lines).collect();
+                    let shore = Shore { ground: &land, lines };
+                    let floats: Vec<_> = all.live.iter().filter(|l| !l.home.kind.hull().is_empty()).collect();
+                    if step == 0 {
+                        count += floats.len();
+                        without += floats.iter().filter(|l| !l.afloat).count();
+                    }
+                    for (i, one) in floats.iter().enumerate().filter(|(_, l)| l.afloat) {
+                        let what =
+                            format!("{level:?} {block:?} {:?} size {} after {time} s", one.home.kind, one.home.size);
+                        if step == 0 {
+                            far.push((one.at[0] - one.home.at[0]).hypot(one.at[1] - one.home.at[2]));
+                        }
+                        let deep = one.aground(&shore).map_or(0., |t| t.0 .0);
+                        assert!(deep < 0.06, "{what}: {deep} deep");
+                        for p in corners(&shapes, one, time) {
+                            let [x, y, z] = p.map(|v| v.floor() as i32);
+                            assert!(land.column(x, z) & stack(y, y + 1) == 0, "{what}: {p:?} is solid");
+                        }
+                        let others = floats[..i].iter().filter(|l| l.afloat).flat_map(|l| l.discs());
+                        let pairs = others.flat_map(|a| one.discs().filter_map(move |b| touch(a, b)));
+                        let most = pairs.map(|t| t.0).fold(0., f64::max);
+                        assert!(most < 0.3, "{what}: {most} deep in another");
+                    }
                 }
             }
-            println!("{kind:?}: {moved:.0} tiles in ten minutes, at most {:.0} % of its rim in a wall", worst * 100.);
-            assert!((10. ..400.).contains(&moved), "{kind:?} moved {moved}");
-            assert!(worst < 0.2, "{kind:?} {worst}");
         }
+        far.sort_by(f64::total_cmp);
+        let [half, most] = [far.len() / 2, far.len() - 1].map(|i| far[i]);
+        println!("{count} toys, {without} without a place; half of them within {half:.1} tiles of theirs, all within {most:.1}");
+        assert!(count > 300 && without * 50 < count, "{without} of {count}");
     }
 }

@@ -32,15 +32,21 @@ impl Plot<'_> {
             (What::Bed, fits(16, 2.)),
             (What::Noodle, fits(12, 1.5)),
         ];
+        // some ducks are far too large, but not between lanes, and not in most small pools
+        let large = match self.kind {
+            Kind::Basin => 0.,
+            Kind::Baths | Kind::Bridge | Kind::Canal | Kind::DarkPool => 0.6,
+            _ => fits(18, 0.6),
+        };
         let kind = c.weigh(&toys);
         let at = self.somewhere(water, 5, &mut c);
-        self.float(kind, at, &mut c);
+        self.float(kind, at, large, &mut c);
         // sometimes there were two of them
         if wide >= 14 && c.yes(0.25) {
             let toys = toys.map(|(what, often)| (what, if what == kind { 0. } else { often }));
             let near = [0, 1].map(|i| at[i] + c.between(-9., 9.));
             let kind = c.weigh(&toys);
-            self.float(kind, near, &mut c);
+            self.float(kind, near, large, &mut c);
         }
         self.look_at(at, 0.9 + 0.3 * c.unit());
     }
@@ -62,10 +68,10 @@ impl Plot<'_> {
             c.between(f64::from(a + rim), f64::from(b - rim))
         })
     }
-    fn float(&mut self, kind: What, [u, v]: [f64; 2], c: &mut Chance) {
-        // some ducks are far too large
+    /// `large`: how often a duck is the largest there is, where 4 of them are not.
+    fn float(&mut self, kind: What, [u, v]: [f64; 2], large: f64, c: &mut Chance) {
         let size = match kind {
-            What::Duck => c.weigh(&[(1., 3.), (1.5, 1.), (3.2, 0.6)]),
+            What::Duck => c.weigh(&[(1., 3.), (1.5, 1.), (3.2, large)]),
             _ => 1.,
         };
         let (turn, look) = (c.between(0., TAU), c.whole(0, 9) as u8);
