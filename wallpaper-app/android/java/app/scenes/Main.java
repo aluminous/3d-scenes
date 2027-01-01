@@ -3,10 +3,13 @@ package app.scenes;
 import android.app.Activity;
 import android.app.WallpaperInfo;
 import android.app.WallpaperManager;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Insets;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -15,11 +18,15 @@ import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.util.List;
 
-/** The picker: a picture of every scene. */
+/** The picker: a picture of every scene, and the way to the privacy policy, which Google Play wants to be in the app. */
 public class Main extends Activity {
+    /** wallpaper-app/privacy.html, as the site has it. */
+    private static final String PRIVACY = "https://aluminous.github.io/3d-scenes/everpane/privacy/";
     private BaseAdapter cards;
 
     @Override protected void onCreate(Bundle b) {
@@ -37,7 +44,6 @@ public class Main extends Activity {
         grid.setVerticalSpacing(gap);
         grid.setClipToPadding(false);
         grid.setSelector(android.R.color.transparent);
-        Ui.inset(grid, gap);
         cards = new BaseAdapter() {
             @Override public int getCount() { return scenes.size(); }
             @Override public Object getItem(int i) { return scenes.get(i); }
@@ -51,7 +57,26 @@ public class Main extends Activity {
         };
         grid.setAdapter(cards);
         grid.setOnItemClickListener((p, v, i, id) -> startActivity(new Intent(this, ScenePage.class).putExtra("scene", scenes.get(i).id)));
-        setContentView(grid);
+        TextView privacy = Ui.text(this, "Privacy policy", 14, Ui.SOFT);
+        privacy.setGravity(Gravity.CENTER);
+        privacy.setOnClickListener(v -> privacy());
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        page.addView(privacy, new LinearLayout.LayoutParams(-1, -2));
+        int line = Ui.dp(this, 15);
+        page.setOnApplyWindowInsetsListener((v, in) -> {
+            Insets s = Ui.bars(in);
+            grid.setPadding(gap + s.left, gap + s.top, gap + s.right, gap);
+            privacy.setPadding(gap + s.left, line, gap + s.right, line + s.bottom);
+            return in;
+        });
+        setContentView(page);
+    }
+    /** Opens it in the phone's browser: the app itself has no internet. */
+    private void privacy() {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY))); }
+        catch (ActivityNotFoundException e) { Ui.copy(this, "Privacy policy", PRIVACY); Toast.makeText(this, "No browser found. The address is copied.", Toast.LENGTH_LONG).show(); }
     }
     @Override protected void onResume() { super.onResume(); cards.notifyDataSetChanged(); }
 
