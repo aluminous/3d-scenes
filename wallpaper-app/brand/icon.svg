@@ -1,0 +1,12 @@
+<!-- the app's icon, as in android/res/drawable/icon.xml: a window with four panes, one sun in the light of dawn, noon, night and dusk -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="512" height="512">
+  <rect x="18" y="18" width="72" height="72" rx="16" fill="#161B3D"/>
+  <path fill="#FF9EAA" d="M34,30h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+  <path fill="#FFE3C9" d="M52,52h-13.5a13.5,13.5 0,0 1,13.5 -13.5z"/>
+  <path fill="#7CC7F5" d="M60,30h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+  <path fill="#FFF6C2" d="M56,52v-13.5a13.5,13.5 0,0 1,13.5 13.5z"/>
+  <path fill="#3E4A9E" d="M60,56h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+  <path fill="#F3EFFF" d="M56,56h13.5a13.5,13.5 0,0 1,-13.5 13.5z"/>
+  <path fill="#F2743E" d="M34,56h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+  <path fill="#FFD25E" d="M52,56v13.5a13.5,13.5 0,0 1,-13.5 -13.5z"/>
+</svg>

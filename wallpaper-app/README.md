@@ -1,6 +1,8 @@
-# Wallpaper app
+<img src="brand/icon.svg" alt="" width="96">
 
-Everpane, one Android app that holds the scenes as live wallpapers. Pick a scene, change its settings while it plays, and set it.
+# Everpane, the wallpaper app
+
+One Android app that holds the scenes as live wallpapers. Pick a scene, change its settings while it plays, and set it.
 
 - `INTERFACE.md` what a scene must offer. `SCENES.md` what is particular about each scene, and what phone graphics drivers get wrong.
 - `scenes/` one small library per scene: its core from the scene's own folder, plus a few lines that map its calls. `scenes/test` is a pretend scene that shows every input.
@@ -10,6 +12,7 @@ Everpane, one Android app that holds the scenes as live wallpapers. Pick a scene
 - `macos/` a trial of the same on a Mac, on Metal. See its README.
 - `tools/panel.py` puts the page with the controls together, for the app, for a Mac and for the test of the controls.
 - `tools/pictures.py` draws a scene library on a computer, through the same calls the app makes.
+- `brand/` the icon, the banner, which Google Play and the repository's README show, and `social.png`, made from it for links to the repository. The app's own icon is `android/res/drawable/icon.xml`: change both.
 - `privacy.html` Everpane's privacy policy. `.github/pages/pages.py` publishes it at https://aluminous.github.io/3d-scenes/everpane/privacy/, the address Google Play has and the line under the app's pictures (`Main.java`) opens. Whoever changes what the app stores, reads or sends changes it too.
 
 ## Build
