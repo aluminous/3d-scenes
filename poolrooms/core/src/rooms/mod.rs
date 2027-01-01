@@ -19,6 +19,8 @@ use crate::maze::{Form, Kind, Mood, Room, Style, VAULT};
 use crate::site::{Frame, Site, Works, BORE};
 use crate::tiles::*;
 
+/// Where steps lead down on all sides, lamps are in the front of the one that is so high: its middle is 5 tiles below the water.
+const FRONT_LIT: i32 = -6;
 /// How high the eyes are above the floor.
 pub const EYE: f64 = 10.8;
 /// From one lane to the next, and where the first lane and the first pier are.
@@ -283,8 +285,9 @@ impl<'a> Plot<'a> {
             }
         }
     }
-    /// Lamps in the walls of a pool. They shine towards its middle.
-    fn lamps(&mut self, [u0, v0, u1, v1]: [i32; 4], deep: i32) {
+    /// Lamps in the walls of a pool, no deeper than 5 tiles below the water. They shine towards its middle. `steps`: at which side of
+    /// it steps lead down, if there are any, and how far they go.
+    fn lamps(&mut self, [u0, v0, u1, v1]: [i32; 4], deep: i32, steps: Option<(usize, i32)>) {
         let often = match self.mood {
             Mood::Glow => 1.,
             Mood::Dim | Mood::Dark => 0.6,
@@ -296,12 +299,19 @@ impl<'a> Plot<'a> {
         let glow = self.wet_lamp;
         let y = -f64::from((deep - 2).clamp(2, 5));
         let along_u = u1 - u0 >= v1 - v0;
-        let (a, b) = if along_u { (u0, u1) } else { (v0, v1) };
+        let (mut a, mut b) = if along_u { (u0, u1) } else { (v0, v1) };
+        let walls = if along_u { [0, 2] } else { [3, 1] };
+        let hidden = steps.and_then(|(side, _)| walls.iter().position(|w| *w == side));
+        match steps {
+            Some((0 | 3, far)) if hidden.is_none() => a += far,
+            Some((_, far)) if hidden.is_none() => b -= far,
+            _ => {}
+        }
         let count = ((b - a) / 14).max(1);
         for i in 0..count {
             let at = f64::from(a) + (f64::from(i) + 0.5) * f64::from(b - a) / f64::from(count);
-            // now on one side, now on the other
-            let far = i % 2 == 1;
+            // now on one side, now on the other, unless one of them is behind the steps
+            let far = hidden.map_or(i % 2 == 1, |wall| wall == 0);
             let (place, way) = match (along_u, far) {
                 (true, false) => ([at, y, f64::from(v0)], [0., 0., 1.]),
                 (true, true) => ([at, y, f64::from(v1)], [0., 0., -1.]),

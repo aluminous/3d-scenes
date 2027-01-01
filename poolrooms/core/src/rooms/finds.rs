@@ -104,7 +104,8 @@ impl Plot<'_> {
         let (a, e) = (f64::from(along), f64::from(edge));
         let [w, d] = [self.w, self.d].map(f64::from);
         let ([u, v], turn) = [([a, e], PI), ([w - e, a], -PI / 2.), ([a, d - e], 0.), ([e, a], PI / 2.)][side];
-        self.s.thing(Thing { at: [u, 1., v], turn, kind: What::Ladder, look: 0, size: 1. });
+        // the floor may be under water
+        self.s.thing(Thing { at: [u, f64::from(self.floor), v], turn, kind: What::Ladder, look: 0, size: 1. });
     }
     /// A lifebuoy on a wall, where nothing opens.
     pub(super) fn buoy(&mut self, side: usize) {
@@ -119,8 +120,9 @@ impl Plot<'_> {
     pub(super) fn lounger(&mut self, side: usize, from: i32, other: bool) {
         let long = self.long(side);
         let place = |l: i32| self.at_wall(side, [l - 6, l + 6], [from - 2, from + 2], [3, 5]);
-        // it may end at a corner, and there may be a door around it
-        let free = lanes(long).filter(|l| self.clear(side, l - 9, l + 9) && self.beside(place(*l)));
+        // not in a corner, where a bench may be along the next wall
+        let inner = lanes(long).filter(|l| (9..=long - 9).contains(l));
+        let free = inner.filter(|l| self.clear(side, l - 9, l + 9) && self.beside(place(*l)));
         let Some(at) = free.min_by_key(|l| (l - long / 2).abs()) else { return };
         let [a, b] = place(at);
         self.s.block(a, b);
@@ -132,9 +134,96 @@ impl Plot<'_> {
 
 #[cfg(test)]
 mod tests {
+    use crate::math::*;
     use crate::maze::{Level, Maze};
+    use crate::solid::stack;
     use crate::things::What;
+    use crate::track::sides;
+    use crate::walk::{testing::Land, Ground};
     use std::collections::BTreeMap;
+
+    /// Lamps are in walls that are there, and nothing stands in front of them.
+    #[test]
+    fn lamps_shine_out_of_walls() {
+        let mut all = 0;
+        for level in [(3, 0), (7, 1), (7, 2)].map(|(seed, deep)| Level { seed, deep }) {
+            let maze = Maze::new(level);
+            for block in (0..36).map(|i| [i % 6, i / 6]) {
+                let land = Land::new(&maze);
+                for l in maze.survey(block).lamps {
+                    all += 1;
+                    let [right, up] = sides(l.up);
+                    // around its rim, and so far in front of it: round walls are off by up to a tile here
+                    let solid = |on: f64| {
+                        let rim = (0..8).map(|k| f64::from(k) * TAU / 8.).map(move |a| {
+                            let off = add(mul(right, a.cos()), mul(up, a.sin()));
+                            add(add(l.at, mul(off, l.radius)), mul(l.up, on)).map(|p| p.floor() as i32)
+                        });
+                        rim.filter(|[x, y, z]| land.column(*x, *z) & stack(*y, y + 1) != 0).count()
+                    };
+                    assert!(solid(-1.5) == 8 && solid(1.5) == 0, "{level:?} {l:?}");
+                }
+            }
+        }
+        println!("{all} lamps");
+        assert!(all > 1000, "{all}");
+    }
+
+    /// Ladders and loungers stand on a floor, with air above them, lifebuoys hang on a wall, and ropes lie on water from end to end.
+    #[test]
+    fn nothing_hangs_in_the_air() {
+        let mut found: BTreeMap<String, usize> = BTreeMap::new();
+        for level in [(3, 0), (7, 1), (7, 2)].map(|(seed, deep)| Level { seed, deep }) {
+            let maze = Maze::new(level);
+            let land = Land::new(&maze);
+            for block in (0..36).map(|i| [i % 6, i / 6]) {
+                for t in maze.survey(block).things.into_iter().filter(|t| t.kind.hull().is_empty()) {
+                    *found.entry(format!("{:?}", t.kind)).or_default() += 1;
+                    let (sin, cos) = t.turn.sin_cos();
+                    // whether something is solid, and nothing: so far to the right, ahead, and between two heights above its place
+                    let column = |side: f64, on: f64| {
+                        let [x, z] = [t.at[0] + cos * side + sin * on, t.at[2] + sin * side - cos * on];
+                        land.column(x.floor() as i32, z.floor() as i32)
+                    };
+                    let y = t.at[1].floor() as i32;
+                    let free = |side: f64, on: f64, a: i32, b: i32| column(side, on) & stack(y + a, y + b) == 0;
+                    let solid = |side: f64, on: f64, a: i32, b: i32| {
+                        column(side, on) & stack(y + a, y + b) == stack(y + a, y + b)
+                    };
+                    let what = || format!("{level:?} {t:?}");
+                    match t.kind {
+                        What::Ladder => {
+                            for side in [-1.6, 1.6] {
+                                assert!(solid(side, -1.3, -1, 0) && free(side, -1.3, 0, 6), "feet of {}", what());
+                                assert!(free(side, 1., -4, 6), "steps of {}", what());
+                            }
+                        }
+                        What::Lounger => {
+                            for (side, on) in [(-1.8, -4.8), (1.8, -4.8), (-1.8, 4.8), (1.8, 4.8)] {
+                                assert!(solid(side, on, -1, 0), "feet of {}", what());
+                                // in between nobody can walk, because of the lounger itself
+                                assert!(free(side, on, 0, 2) && free(side, on, 4, 8), "{} is in a wall", what());
+                            }
+                        }
+                        What::Buoy => {
+                            for side in [-2.2, 2.2] {
+                                assert!(solid(side, -0.5, -2, 3), "nothing behind {}", what());
+                                assert!(free(side, 0.5, -2, 3), "something in front of {}", what());
+                            }
+                        }
+                        What::Rope => {
+                            let along = (0..t.size as i32).map(|i| f64::from(i) + 0.5);
+                            assert!(along.into_iter().all(|on| free(0., on, -2, 2)), "{} leaves the water", what());
+                            assert!(!free(0., -0.5, 0, 1) && !free(0., t.size + 0.5, 0, 1), "ends of {}", what());
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+            }
+        }
+        println!("{found:?}");
+        assert!(found.len() == 4 && found.values().all(|n| *n > 10), "{found:?}");
+    }
 
     /// They are something to come across: there is one now and then, but most rooms have none.
     #[test]

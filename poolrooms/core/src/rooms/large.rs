@@ -38,7 +38,7 @@ impl Plot<'_> {
                 if w.min(d) >= 28 {
                     let pool = [w / 2 - 6, d / 2 - 6, w / 2 + 6, d / 2 + 6];
                     self.pool(pool, 14);
-                    self.lamps(pool, 14);
+                    self.lamps(pool, 14, None);
                 }
             }
             _ => {
@@ -87,7 +87,7 @@ impl Plot<'_> {
         for i in 0..count {
             self.s.fill([8, -deep, 8 + i * 2], [w - 8, -1 - i * 2, 10 + i * 2]);
         }
-        self.lamps(pool, deep);
+        self.lamps(pool, deep, Some((0, count * 2)));
         self.above([11, 12, w - 11, d - 10]);
         if self.chance.yes(0.5) && w >= 28 {
             for (u, v) in [(6, 6), (w - 6, 6), (6, d - 6), (w - 6, d - 6)] {
@@ -107,14 +107,17 @@ impl Plot<'_> {
         let least = w.min(d);
         let mut inset = 6;
         let mut y = -1;
+        let mut lit = None;
         while least - 2 * inset > 10 && y > -14 {
             self.s.carve([inset, y, inset], [w - inset, y + 2, d - inset]);
+            lit = lit.or((y == FRONT_LIT).then_some(inset));
             inset += 2;
             y -= if y == -1 { 1 } else { 2 };
         }
         self.s.carve([inset, y - 3, inset], [w - inset, y + 2, d - inset]);
         self.waters.push([7, 7, w - 7, d - 7]);
-        self.lamps([inset, inset, w - inset, d - inset], 3 - y);
+        let lit = lit.unwrap_or(inset);
+        self.lamps([lit, lit, w - lit, d - lit], 3 - y, None);
         self.above([w / 2 - least / 5, d / 2 - least / 5, w / 2 + least / 5, d / 2 + least / 5]);
         if least >= 44 {
             for (u, v) in [(PIER, PIER), (w - PIER, PIER), (PIER, d - PIER), (w - PIER, d - PIER)] {
@@ -139,7 +142,7 @@ impl Plot<'_> {
         for pool in [[6, 7, mid - 3, d - 7], [mid + 3, 7, w - 6, d - 7]] {
             self.pool(pool, deep);
             self.s.stairs([pool[0], pool[2]], d - 13, [-deep, -deep + 4], [2, 3]);
-            self.lamps(pool, deep);
+            self.lamps(pool, deep, Some((2, 6)));
         }
         if vaulted {
             if self.clear(2, mid - 6, mid + 6) {
@@ -190,7 +193,7 @@ impl Plot<'_> {
         for v in [lane - 5, lane + 5] {
             self.s.fill([mid - 2, -16, v - 1], [mid + 2, 0, v + 1]);
         }
-        self.lamps([0, lane - 9, w, lane + 9], 8);
+        self.lamps([0, lane - 9, w, lane + 9], 8, None);
         if self.finds.yes(0.4) {
             self.ladder(0, w / 4, lane - 9);
         }
@@ -224,7 +227,7 @@ impl Plot<'_> {
                 }
             }
         }
-        self.lamps(pool, deep);
+        self.lamps(pool, deep, None);
         if self.finds.yes(0.4) {
             self.ladder(3, d / 2, 6);
         }
@@ -250,7 +253,7 @@ impl Plot<'_> {
                 } else if floor > 0 && self.inner(u, v) {
                     let pool = [u - 5, v - 5, u + 5, v + 5];
                     self.pool(pool, 7);
-                    self.lamps(pool, 7);
+                    self.lamps(pool, 7, None);
                 }
             }
         }

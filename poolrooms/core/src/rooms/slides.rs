@@ -172,7 +172,9 @@ impl Plot<'_> {
         let accent = self.s.works.paints[self.s.paint as usize].accent;
         let mut s = self.s.from(on_wall[0], on_wall[1]);
         let mut s = s.turned(quarters);
-        s.fill([-HALF - 2, -14, -BLOCK - FRONT], [HALF + 2, floor, 0]);
+        let (a, b) = ([-HALF - 2, -14, -BLOCK - FRONT], [HALF + 2, floor, 0]);
+        s.fill(a, b);
+        s.unlight(a, b);
         s.fill([-HALF, floor - 2, -BLOCK], [HALF, high, 0]);
         s.cover([-HALF, high - 1, -BLOCK], [HALF, high, 0], skin(accent, SQUARE));
         let mut way = Track::new([0., f64::from(floor.max(0)) + IN, f64::from(-BLOCK) - 0.6], PI, 0.);
@@ -208,7 +210,7 @@ impl Plot<'_> {
         for side in [1, 3] {
             self.windows(side, [18, tall - 5], 5);
         }
-        self.lamps(pool, 10);
+        self.lamps(pool, 10, Some((0, 10)));
         // side by side, as many as there is room for, with their ends in the middle of the hall
         let mut colours = PLASTICS;
         self.chance.shuffle(&mut colours);
@@ -302,9 +304,9 @@ impl Plot<'_> {
         // the way out of it is at one side
         for i in 0..4 {
             let (a, b) = if right { (w - 8 - i * 2, w - 6) } else { (6, 8 + i * 2) };
-            self.s.fill([a, -14, 5], [b, -7 + 2 * i, d - 5]);
+            self.s.fill([a, -14, 5], [b, -1 - 2 * i, d - 5]);
         }
-        self.lamps(pool, 12);
+        self.lamps(pool, 12, Some((if right { 1 } else { 3 }, 8)));
         self.above([w / 2 - 8, 6, w / 2 + 8, d - 14]);
         let colour = self.chance.pick(&PLASTICS);
         let u = way.end().at[0];
@@ -327,7 +329,7 @@ impl Plot<'_> {
             for (a, b) in [(2, at - 5), (at + 5, w - 2)] {
                 if b - a >= 4 && self.clear(0, a, b) {
                     self.pool([a, 2, b, end], 8);
-                    self.lamps([a, 2, b, end], 8);
+                    self.lamps([a, 2, b, end], 8, None);
                 }
             }
         }

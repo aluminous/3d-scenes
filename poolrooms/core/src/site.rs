@@ -578,6 +578,12 @@ impl Site<'_> {
             self.works.lamps.push(lamp);
         }
     }
+    /// Takes away the lamps in a box, which something now stands in front of.
+    pub fn unlight(&mut self, a: [i32; 3], b: [i32; 3]) {
+        let Cuboid { lo, hi } = self.frame.cuboid(a, b);
+        let out = |l: &Lamp, i: usize| l.at[i] + l.radius < f64::from(lo[i]) || l.at[i] - l.radius > f64::from(hi[i]);
+        self.works.lamps.retain(|l| (0..3).any(|i| out(l, i)));
+    }
     /// Puts something there. Its place and turn are in the room's own directions.
     pub fn thing(&mut self, thing: Thing) {
         let ahead = self.frame.way(ahead(thing.turn, 0.));

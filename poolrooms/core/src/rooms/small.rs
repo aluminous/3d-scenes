@@ -18,7 +18,7 @@ impl Plot<'_> {
             0 => {
                 // a tub, just large enough for one
                 self.pool([3, d - 8, w - 3, d - 2], 5);
-                self.lamps([3, d - 8, w - 3, d - 2], 5);
+                self.lamps([3, d - 8, w - 3, d - 2], 5, None);
                 self.above([4, d - 8, w - 4, d - 3]);
             }
             1 => {
@@ -195,7 +195,7 @@ impl Plot<'_> {
         let pool = [10, 10, w - 10, d - 10];
         if w.min(d) >= 28 && floor > 0 {
             self.pool(pool, 6);
-            self.lamps(pool, 6);
+            self.lamps(pool, 6, None);
         }
         self.above([w / 2 - 5, d / 2 - 5, w / 2 + 5, d / 2 + 5]);
         // at one of them from the other side of the room, rather at one opposite to where one comes in

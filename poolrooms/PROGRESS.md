@@ -19,8 +19,11 @@
 | No gaps in walls | 8.9 million rays over 12 levels, from places where one can be | none gets out |
 | The graphics card and the processor see the same maze | the same million rays on both | none differs |
 | Rings of tile around round openings are whole | 12,363 rings, against ceilings, vaults and walls beside them | all of them |
+| Toys float free | 21,186 of them on 6,400 blocks, where they begin, and after they have drifted for 40 seconds | none is in a wall, a pillar, a slide, a rope, a ladder or another toy. 22 find no room in their pool, and are not shown |
+| Nothing hangs in the air | 259,403 lamps, 11,645 ladders, 3,364 lifebuoys, 1,536 ropes and 892 loungers on 4,800 blocks | every lamp is in a wall, with nothing in front of it, and the others stand, hang and float where they should |
 | Strolls | 1,400 of 10 minutes | nobody gets into a wall, or stands still for longer than 2.2 seconds. They come through 19 to 60 rooms, 38 as a rule, and mostly take two slides |
 | | 12 of them, by what they look at | near walls 11 % of the time; 4 % of it in deep water |
+| | 267 that begin with the drop out of a slide | everybody gets out of the water, within 20 seconds |
 | What pictures show | 600 first pictures of a wallpaper, and 600 of a slideshow | 28 and 29 of the 29 kinds of rooms. Sun in 24 and 22 %, slides in 18 and 14 %, dark rooms in 3 and 5 %. Toys in 6 % of a slideshow |
 | Long use | an hour of strolling, down to the 13th level, and an hour of pictures, some 220 of them, both at low quality; memory read every two minutes | it stays level: on the card 68 to 71 MB, up to 111 during a ride, and 101 to 122 with pictures; the program some 430 and 390 MB |
 | Rust and the shaders agree on the data they share | field by field | yes |

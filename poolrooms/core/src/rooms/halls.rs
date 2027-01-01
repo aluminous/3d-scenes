@@ -105,7 +105,7 @@ impl Plot<'_> {
         if self.mood == Mood::Sun {
             self.above([w / 2 - 12, d / 2 - 14, w / 2 + 12, d / 2 + 14]);
         }
-        self.lamps([u0, v0, u1, v1], 8);
+        self.lamps([u0, v0, u1, v1], 8, None);
         for side in [1, 3] {
             for v in [v0 + 9, v1 - 9] {
                 self.ladder(side, v, 11);
@@ -182,8 +182,10 @@ impl Plot<'_> {
         self.shell();
         let mut inset = 10;
         let mut y = -1;
+        let mut lit = None;
         while w.min(d) - 2 * inset > 34 && y > -20 {
             self.s.carve([inset, y, inset], [w - inset, y + 3, d - inset]);
+            lit = lit.or((y == FRONT_LIT).then_some(inset));
             inset += 3;
             y -= if y == -1 { 1 } else { 2 };
         }
@@ -205,7 +207,8 @@ impl Plot<'_> {
             self.post([f64::from(u), f64::from(v)], 2.6, [-12, tall]);
         }
         self.waters.push([12, 12, w - 12, d - 12]);
-        self.lamps([inset, inset, w - inset, d - inset], 4 - y);
+        let lit = lit.unwrap_or(inset);
+        self.lamps([lit, lit, w - lit, d - lit], 4 - y, None);
         let [m, n] = self.mid();
         self.look([5., 5.], [m, 2., n], 64., 1.5);
         self.look([m + 3., 4.], [m, 0., n], 66., 1.3);
@@ -241,10 +244,12 @@ impl Plot<'_> {
                 }
             }
         }
+        let ways = [u, v];
         for (i, u) in (0..).zip(Self::lanes(w)) {
             for (j, v) in (0..).zip(Self::lanes(d)) {
                 match self.mood {
-                    Mood::Glow if (i * 2 + j) % 5 == 1 => {
+                    // not under the ways
+                    Mood::Glow if (i * 2 + j) % 4 == 1 && u != ways[0] && v != ways[1] => {
                         let glow = self.wet_lamp;
                         self.s.lamp([f64::from(u), -12.95, f64::from(v)], [0., 1., 0.], 1.2, glow);
                     }
@@ -346,7 +351,7 @@ impl Plot<'_> {
         for i in 0..3 {
             self.s.fill([pool[0], -8, 9 + 2 * i], [pool[2], -1 - 2 * i, 11 + 2 * i]);
         }
-        self.lamps(pool, 8);
+        self.lamps(pool, 8, Some((0, 6)));
         // windows above the arches, or light between beams
         let glow = self.pane();
         let mid = (a + b) / 2;
