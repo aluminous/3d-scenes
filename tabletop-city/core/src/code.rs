@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use tabletop_gen::mat::{flag, kind, layer};
 
+use crate::baked::{COUNTRY, COUNTRY_BIT};
 use crate::rays::{moves, sort, stands};
 
 /// How something changes smoothly.
@@ -31,6 +32,7 @@ pub fn numbers() -> String {
     for (list, all) in [("LAYER", layer::ALL), ("KIND", kind::ALL), ("FLAG", flag::ALL)] {
         all.iter().for_each(|(name, number)| put(format_args!("const {list}_{name} = {number};\n")));
     }
+    put(format_args!("const COUNTRY = {COUNTRY}.;\nconst COUNTRY_BIT = {COUNTRY_BIT}u;\n"));
     let looked_for = [
         ("CITY", stands::CITY),
         ("SHEETS", stands::SHEETS),

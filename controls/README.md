@@ -25,7 +25,7 @@ What the scenes share: how one moves in them, and how they keep pace with the gr
 
 Keys go by their place on the keyboard, so they lie together on every layout.
 
-What "move" means is up to the scene. One walks in the yard, on the hill and in the forests, flies in the unfinished city, changes the pace along the avenue of the brutalist city, walks or flies over the rolling dunes, slides over the tabletop city, walks and swims through the poolrooms, and steers the yacht in the cube.
+What "move" means is up to the scene. One walks in the yard, on the hill and in the forests, flies in the unfinished city, changes the pace along the avenue of the brutalist city, walks or flies over the rolling dunes and through the Italian countryside, slides over the tabletop city, walks and swims through the poolrooms, and steers the yacht in the cube.
 
 ## Use it in a scene
 
@@ -56,7 +56,7 @@ To use them:
 
 All pages have these. In the app, and in a window on a Mac, they lie over the scene in a web page, `wallpaper-app/android/panel.html`.
 
-`hands.js` is behind the pages of the overgrown yard, the brutalist city, the rolling dunes, the archipelago, the unfinished city, the six forests and the poolrooms. The other pages have the same keys, but still listen to them with code of their own.
+`hands.js` is behind the pages of the overgrown yard, the brutalist city, the rolling dunes, the archipelago, the unfinished city, the six forests, the Italian countryside and the poolrooms. The other pages have the same keys, but still listen to them with code of their own.
 
 A change in here counts as one of every scene that uses it when pages are published, see `.github/pages/pages.py`.
 

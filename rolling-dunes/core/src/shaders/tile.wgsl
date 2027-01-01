@@ -14,7 +14,7 @@ struct Out {
 struct Point { @location(0) color: vec4f, @builtin(frag_depth) high: f32 }
 @fragment fn fs(v: Out) -> Point {
   let own = vec2i(v.own & 32767, 77);
-  let wide = v.ball.y*2.*0.35*1.6/1.2; // in millimeters, `tile.rs`
+  let wide = v.ball.y*2.*GRAIN_MM*HEAP_DEEP/1.2; // in millimeters, `tile.rs`
   let sides = sides(own, wide);
   let q = any_turn(three(own, 3u));
   let s = strike(own, turn_back(q, vec3f(v.p, 2.))/sides, turn_back(q, vec3f(0., 0., -1.))/sides, worn(own, wide));

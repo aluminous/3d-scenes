@@ -3,7 +3,7 @@
 
 pages.py plan SITE [NAMES]     which scenes to build, as lines for $GITHUB_OUTPUT. NAMES: "all", or some scenes, to build them regardless
 pages.py build SCENE OUT       builds one scene into OUT/SCENE
-pages.py assemble BUILT SITE   replaces the scenes in SITE that BUILT holds, drops those that are gone, writes the list of scenes
+pages.py assemble BUILT SITE   replaces the scenes in SITE that BUILT holds, drops those that are gone, writes the list of scenes, copies PAGES
 
 scenes.json has one shell command per scene. It runs in the scene's folder and puts the page into $OUT.
 SITE is what is published now. Each scene there has a file .source, with a hash of what it was built from: a scene has changed when
@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCENES = json.loads((ROOT / '.github/pages/scenes.json').read_text())
 NOT_PAGES = {'wallpaper-app', 'controls', 'metalfx', 'shared'}
+# pages that are no scenes: where each is in the site, and its file. They go out as they are, and are not in the list of scenes.
+PAGES = {'everpane/privacy': 'wallpaper-app/privacy.html'} # Google Play has this address
 # what several scenes are built with: a change there is one of theirs, too
 SHARED = ['controls', 'metalfx', 'shared/canvas', 'shared/timer', 'shared/web']
 
@@ -47,6 +49,11 @@ def published(site):
     return {f.parent.name: f.read_text().strip() for f in Path(site).glob('*/.source')}
 
 
+def page_changed(site, where):
+    there = Path(site) / where / 'index.html'
+    return not there.is_file() or there.read_bytes() != (ROOT / PAGES[where]).read_bytes()
+
+
 def plan(site, names=''):
     names = names.split()
     if unknown := set(names) - {'all', *SCENES}:
@@ -54,7 +61,7 @@ def plan(site, names=''):
     now = published(site)
     build = [s for s in SCENES if 'all' in names or s in names or (not names and now.get(s) != source(s))]
     print('scenes=' + json.dumps(build))
-    print('publish=' + json.dumps(bool(build or set(now) - set(SCENES))))
+    print('publish=' + json.dumps(bool(build or set(now) - set(SCENES) or any(page_changed(site, p) for p in PAGES))))
     folders = {d.name for d in ROOT.iterdir() if d.is_dir() and not d.name.startswith('.')}
     tracked = set(subprocess.check_output(['git', 'ls-tree', '-d', '--name-only', 'HEAD'], cwd=ROOT, text=True).split())
     for new in sorted(folders & tracked - set(SCENES) - NOT_PAGES):
@@ -78,6 +85,9 @@ def assemble(built, site):
             shutil.rmtree(site / scene, ignore_errors=True)
             shutil.copytree(built / scene, site / scene)
             (site / scene / '.source').write_text(source(scene) + '\n')
+    for where, file in PAGES.items():
+        (site / where).mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / file, site / where / 'index.html')
     links = []
     for scene in sorted(published(site)):
         title = re.search(r'<title>(.*?)</title>', (site / scene / 'index.html').read_text(), re.S)

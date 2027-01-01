@@ -13,6 +13,7 @@ web/build.sh OUT              # the page as static files, to be served over HTTP
 cargo test                    # quick checks of the core
 cargo run --profile quick -p native -- shots tools/shots.txt out/new      # pictures without a window
 cargo run --profile quick -p native -- shots tools/shots.txt out/ray rays # the same with rays, see below
+cargo run --profile quick -p native -- shots tools/shots.txt out/baked rays=baked # or with light that rays find only once
 cargo run --profile quick -p native -- shots tools/shots.txt out/two gsr2 0.5  # with GSR 2, half as many pixels along each edge
 cargo run --profile quick -p native -- time tools/shots.txt passes        # how long each step of a frame takes
 cargo run --profile quick -p native -- wallpaper out/wallpaper            # the live wallpaper: pictures, time and memory
@@ -78,6 +79,15 @@ The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limi
 - `rays.rs` keeps the city a second time, as trees of boxes around its triangles: one for each stretch and each kind of thing, built once, and one above them all, built in every frame. People bend, so those nearby are posed on the graphics card first.
 - There are two files of shaders for each of the four, with the same functions in both: one ends in `_guess`, the other in `_traced`.
 - A face that a ray has met has one color all over. `color_of` in `rays.rs` and `met.wgsl` repeat what the materials say, so a change of a material belongs there as well.
+
+### Baked light
+
+`Traced::BAKED` is for those who want most of that look for about the price of a frame without rays. It has a switch of its own in the wallpaper app. It takes the place of the four above: no ray goes out for a pixel. Buildings stand still, so rays look only once for how much light from all sides reaches each of their faces, and the lighting looks it up (`baked.rs`).
+
+- Every face outdoors has a tile in a large picture, with a texel in each corner at least and otherwise about one per meter. It holds the light of the sky, straight or thrown back by others, what sunny places throw back, and what lit windows shed.
+- A few tiles are filled in every frame (`Quality::baked` texels), the nearest stretch first, as far as 330 m away. What is not there yet is guessed, and the found light fades in. What a round of rays has found is smoothed within each face before it counts (`settle.wgsl`), and three more rounds follow when nothing else is due.
+- All of it is relative to how bright sky and sun are, so clouds and dusk need no new look. Rays go out again only when the sun has moved by 2 degrees, which is about eight minutes, or when clearly more or fewer windows are lit.
+- Sun and moon still throw their shadows through the shadow maps, which are sharper than one texel per meter. People, cars, trees and grass are lit as without rays, and so are rooms.
 
 ### GSR 2
 

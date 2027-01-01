@@ -23,7 +23,7 @@ import android.widget.TextView;
 
 /** The few controls the two screens are made of. */
 final class Ui {
-    static final int INK = 0xFF14181F, SOFT = 0xFFB9C2CF, ACCENT = 0xFFFFD58A, FAINT = 0x24FFFFFF;
+    static final int INK = 0xFF161B3D, SOFT = 0xFFB9C2CF, ACCENT = 0xFFFFD25E, FAINT = 0x24FFFFFF;
     interface Pick { void at(int index); }
     interface Slide { void to(float value); }
 

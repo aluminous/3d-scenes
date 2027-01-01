@@ -31,6 +31,9 @@ struct Surface {
     indoors: bool,
     sky_indoors: f32,   // light from the sky that gets inside to this point
     pores: f32,         // 1 is a closed surface
+    baked: bool,        // whether rays have found out once and for all what gets there, see render/baked.rs:
+    from_sky: f32,      // from the sky, straight or not, compared with open ground
+    thrown: f32,        // from sunny places, and from lit windows, see baked_share.wgsl
 }
 
 // ---- the sky behind everything
@@ -308,11 +311,22 @@ fn paint_light(in: Full) -> @location(0) vec4f {
     m.color = color.rgb * color.rgb;
     m.glow = glow.rgb;
     m.pores = glow.a;
+    var kind = shape.w;
+    if LOOKS_UP_BAKED && glow.a < -0.5 {
+        // see `painted` in city.wgsl
+        m.baked = true;
+        let steps = floor(-glow.a - 1.0);
+        let sky = -glow.a - 1.0 - steps;
+        m.pores = steps / 7.0;
+        kind = floor(shape.w);
+        m.from_sky = sky * sky;
+        m.thrown = (shape.w - kind) * (shape.w - kind);
+    }
     m.normal = unfold(shape.xy);
     m.roughness = shape.z;
-    m.indoors = shape.w > 4.5 && shape.w < 6.0;
-    m.sky_indoors = shape.w - INDOORS;
-    m.kind = select(shape.w, INDOORS, m.indoors);
+    m.indoors = kind > 4.5 && kind < 6.0;
+    m.sky_indoors = kind - INDOORS;
+    m.kind = select(kind, INDOORS, m.indoors);
 
     // where an edge runs between the pixels, their places do not tell which way the surface faces
     let facing_us = plane * -sign(dot(plane, s.v));
@@ -333,7 +347,9 @@ fn paint_light(in: Full) -> @location(0) vec4f {
     if !m.indoors {
         let around_here = s.p.xz + (vec2f(s.turn, s.turn2) - 0.5) * 1.4 + m.normal.xz * 0.6;
         roof = ease(0.6, 2.2, city_height(around_here) - s.world.y);
-        if !LOOKS_AROUND || frame.flash > 0.0 {
+        if m.baked {
+            s.sky = m.from_sky;
+        } else if !LOOKS_AROUND || frame.flash > 0.0 {
             s.sky = sky_seen(s, m.normal);
         }
     }

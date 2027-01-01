@@ -177,7 +177,7 @@ final class Stage implements SharedPreferences.OnSharedPreferenceChangeListener,
      */
     private void prove() {
         later.removeCallbacks(prove);
-        boolean still = visible && extras != 0 && frames() < proven, rays = (extras & Scene.RAYS) != 0;
+        boolean still = visible && extras != 0 && frames() < proven, rays = (extras & Scene.TRACED) != 0;
         String loss = still || rays ? Native.loss(player) : null;
         if (loss != null) { scene.takeBack(context, loss); return; } // which leads back here, by way of `look`
         if (still != trying) scene.trial(context, trying = still);

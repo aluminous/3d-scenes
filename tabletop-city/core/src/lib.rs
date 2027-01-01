@@ -3,6 +3,7 @@
 //! The crate `tabletop-gen` lays out the city; this one lights it, moves the camera and paints it with WebGPU.
 //! There is no browser code here, no window, no thread and no clock: whoever shows the city passes the time in.
 
+pub mod baked;
 mod bindings;
 pub mod camera;
 mod code;

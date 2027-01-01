@@ -3,14 +3,15 @@
 //!     wallpaper OUT.png key=value ...
 //!
 //! The keys, all of them optional: `size=1080x2400  density=2.625  quality=2  hour=12  page=0.5  tilt=0/0
-//! settings=0/0/0/0/0.4  before=0/0/0/0/0.4  frames=40  rays=0  gsr2=0`. So many frames pass, a thirtieth of a second
-//! each, before the picture is taken. Until half of them have passed, the settings are those of `before`, `page` and
-//! `tilt` are in the middle; with `hour=12/22` it is noon until then. `rays=1` traces rays, if the graphics card can;
-//! `gsr2=1` lets GSR 2 put the pictures together.
+//! settings=0/0/0/0/0.4  before=0/0/0/0/0.4  frames=40  rays=0  baked=0  gsr2=0`. So many frames pass, a thirtieth of
+//! a second each, before the picture is taken. Until half of them have passed, the settings are those of `before`, `page` and
+//! `tilt` are in the middle; with `hour=12/22` it is noon until then. `rays=1` traces rays, if the graphics card can,
+//! and `baked=1` only bakes light; `gsr2=1` lets GSR 2 put the pictures together.
 
 use std::time::Instant;
 
 use native::*;
+use tabletop_city::rays::Traced;
 use tabletop_city::wallpaper::{Input, Wallpaper};
 
 fn main() {
@@ -36,10 +37,11 @@ fn main() {
         tilt: [0.0; 2],
         gsr2,
         metalfx: false,
+        traced: if one("baked", 0.0) > 0.5 { Traced::BAKED } else { Traced::ALL },
         moves: Default::default(),
     };
 
-    let (gpu, card) = open(one("rays", 0.0) > 0.5);
+    let (gpu, card) = open(one("rays", 0.0) + one("baked", 0.0) > 0.5);
     let start = Instant::now();
     let mut wallpaper = Wallpaper::new(gpu.device.clone(), gpu.queue.clone(), FORMAT, quality, &input);
     wait(&gpu.device);

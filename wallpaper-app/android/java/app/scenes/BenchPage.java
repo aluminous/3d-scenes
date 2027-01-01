@@ -19,7 +19,7 @@ import java.util.Locale;
 /** Measures how fast scenes can be drawn, changing one thing at a time. The drawing happens out of sight, so the display's own pace does not limit it. */
 public class BenchPage extends Activity {
     private static final String[] DETAIL = { "Low", "Medium", "High" };
-    private static final String EXTRAS = "Ray tracing and GSR 2";
+    private static final String EXTRAS = "Ray tracing, baked light and GSR 2";
     /** A frame that takes longer, in milliseconds, is measured only once: a second turn would tell nothing new, and take long. */
     private static final float SLOW = 200;
     /** One thing to measure, and what came of its two turns. */
@@ -93,7 +93,7 @@ public class BenchPage extends Activity {
         float[] now = scene.values(chosen);
         if (subject == 0) for (int i = 0; i < 3; i++) l.add(new Case(scene, DETAIL[i], i, hour, now, extras));
         else if (subject == subjects.size() - 1) for (Scene s : Scene.all(this)) l.add(new Case(s, s.name, quality, Stage.hour(s.chosen(this)), s.values(s.chosen(this)), s.extras(s.chosen(this))));
-        else if (subjects.get(subject).equals(EXTRAS)) { for (int e = 0; e <= compared(); e++) if ((e & ~compared()) == 0) l.add(new Case(scene, Scene.names(e), quality, hour, now, e)); }
+        else if (subjects.get(subject).equals(EXTRAS)) { for (int e = 0; e <= compared(); e++) if ((e & ~compared()) == 0 && (e & Scene.TRACED) != Scene.TRACED) l.add(new Case(scene, Scene.names(e), quality, hour, now, e)); }
         else if (own()) for (Scene.Trial t : scene.trials) l.add(new Case(scene, t.name, quality, Float.isNaN(t.hour) ? hour : t.hour, now, t.extras));
         else if (subject < first) for (int h = 0; h < 24; h += 6) l.add(new Case(scene, h + ":00", quality, h, now, extras));
         else {
@@ -109,7 +109,7 @@ public class BenchPage extends Activity {
     }
 
     /** The extras that EXTRAS compares. HDR is not one: it is about how bright the picture may get, and is off in everything that is measured here. */
-    private int compared() { return scene.can & (Scene.RAYS | Scene.GSR2); }
+    private int compared() { return scene.can & (Scene.TRACED | Scene.GSR2); }
     private boolean own() { return subjects.get(subject).equals(scene.trialsName); }
 
     private void start() {
@@ -186,7 +186,7 @@ public class BenchPage extends Activity {
             if (subject != i + (scene.hour ? 2 : 1)) s.append("\n").append(t.name).append(": ").append(t.choices != null ? t.choices[Math.min(Math.max(Math.round(v[i]), 0), t.choices.length - 1)] : String.format(Locale.ROOT, "%.2f", v[i]));
         }
         int on = scene.extras(chosen);
-        if (!subjects.get(subject).equals(EXTRAS) && !own()) for (int e : new int[] { Scene.RAYS, Scene.GSR2 }) if ((scene.can & e) != 0) s.append("\n").append(Scene.names(e)).append((on & e) != 0 ? ": on" : ": off");
+        if (!subjects.get(subject).equals(EXTRAS) && !own()) for (int e : new int[] { Scene.RAYS, Scene.BAKED, Scene.GSR2 }) if ((scene.can & e) != 0) s.append("\n").append(Scene.names(e)).append((on & e) != 0 ? ": on" : ": off");
         return s.toString();
     }
     private void show(String now, String about) {
@@ -195,7 +195,7 @@ public class BenchPage extends Activity {
         rows.removeAllViews();
         float most = 0;
         for (Case c : cases) if (!c.turns.isEmpty()) most = Math.max(most, c.mean(0));
-        StringBuilder all = new StringBuilder("3D scenes, benchmark of ").append(scene.name).append("\n").append(about).append("\n\n");
+        StringBuilder all = new StringBuilder("Everpane, benchmark of ").append(scene.name).append("\n").append(about).append("\n\n");
         for (Case c : cases) {
             String big = "\u2013", small = "";
             if (!c.turns.isEmpty()) {

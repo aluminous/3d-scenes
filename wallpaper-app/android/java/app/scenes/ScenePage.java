@@ -35,8 +35,8 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
     private SharedPreferences chosen, general; // for this scene, and for the app
     private Stage stage;
     private SurfaceView view;
-    private View hour, rays, gsr2, hdr; // all but the first: switches for what the scene can do besides, if it can
-    private TextView speed, aboutRays;
+    private View hour, rays, baked, gsr2, hdr; // all but the first: switches for what the scene can do besides, if it can
+    private TextView speed, aboutRays, aboutBaked;
     private FrameLayout root;
     private Hands hands;
     private Panel panel; // or a Drawer, on phones that can't show the panel
@@ -112,7 +112,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
                 panel = null;
                 addDrawer();
                 if (hands != null) hands.onTap = hands.onH = () -> {};
-                if (rays != null) view.post(able);
+                if ((scene.can & Scene.TRACED) != 0) view.post(able);
             }
         });
         root.addView(panel, new FrameLayout.LayoutParams(-1, -1));
@@ -128,7 +128,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         stage.show(true);
         watch(true);
         view.postDelayed(check, 4000);
-        if ((scene.can & Scene.RAYS) != 0) view.post(able);
+        if ((scene.can & Scene.TRACED) != 0) view.post(able);
         if (panel != null) panel.onResume();
     }
     @Override protected void onStop() {
@@ -185,6 +185,10 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
             list.addView(rays = extra(Scene.names(Scene.RAYS), "rays"));
             list.addView(aboutRays = note("True reflections, soft shadows and light from all sides. Much more work for the phone."));
         }
+        if ((scene.can & Scene.BAKED) != 0) {
+            list.addView(baked = extra(Scene.names(Scene.BAKED), "baked"));
+            list.addView(aboutBaked = note("Light from all sides, as rays find it, but looked for only when the sun has moved on. Hardly any more work. Ray tracing takes its place."));
+        }
         if ((scene.can & Scene.GSR2) != 0) {
             list.addView(gsr2 = extra(Scene.names(Scene.GSR2), "gsr2"));
             TextView about = note("Draws fewer pixels and fills in the others: less work for the phone, and a little softer. Snapdragon Game Super Resolution 2, by Qualcomm. Tap here for its license.");
@@ -205,7 +209,14 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
 
     private void bench() { measuring = true; startActivity(new Intent(this, BenchPage.class).putExtra("scene", scene.id)); }
     private void license() { message("The license of GSR 2", Scene.asset(this, "gsr2-license.txt")); }
-    private View extra(String name, String key) { return Ui.choice(this, name, new String[] { "Off", "On" }, chosen.getBoolean(key, false) ? 1 : 0, i -> chosen.edit().putBoolean(key, i == 1).apply()); }
+    private View extra(String name, String key) { return Ui.choice(this, name, new String[] { "Off", "On" }, chosen.getBoolean(key, false) ? 1 : 0, i -> {
+        SharedPreferences.Editor e = chosen.edit();
+        Scene.choose(e, key, i == 1);
+        e.apply();
+        // the other one of the two may be off now
+        if (key.equals("rays")) baked = again(baked, Scene.names(Scene.BAKED), "baked");
+        if (key.equals("baked")) rays = again(rays, Scene.names(Scene.RAYS), "rays");
+    }); }
     /** Puts a switch up once more, as it is set now. */
     private View again(View old, String name, String key) {
         if (old == null) return null; // the panel sees it by itself
@@ -227,14 +238,18 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         @Override public void run() {
             int can = stage.extras();
             if (can < 0) view.postDelayed(this, 500);
-            else if ((can & Scene.RAYS) == 0) {
-                if (chosen.getBoolean("rays", false)) { // a quick finger, or the driver has changed its mind
-                    chosen.edit().putBoolean("rays", false).apply();
+            else if ((can & Scene.TRACED) == 0) {
+                if (chosen.getBoolean("rays", false) || chosen.getBoolean("baked", false)) { // a quick finger, or the driver has changed its mind
+                    chosen.edit().putBoolean("rays", false).putBoolean("baked", false).apply();
                     rays = again(rays, Scene.names(Scene.RAYS), "rays");
+                    baked = again(baked, Scene.names(Scene.BAKED), "baked");
                 }
                 String why = "This phone's graphics chip can't trace rays, or its driver doesn't say so.";
                 if (panel != null) panel.noRays(why);
-                else { Ui.off(rays); aboutRays.setText(why); }
+                else {
+                    if (rays != null) { Ui.off(rays); aboutRays.setText(why); }
+                    if (baked != null) { Ui.off(baked); aboutBaked.setText(why); }
+                }
             }
         }
     };
@@ -316,6 +331,7 @@ public class ScenePage extends Activity implements SurfaceHolder.Callback {
         String loss = chosen.getString("why", "");
         chosen.edit().remove("fell").remove("why").apply();
         if (which == Scene.RAYS) rays = again(rays, Scene.names(which), "rays");
+        else if (which == Scene.BAKED) baked = again(baked, Scene.names(which), "baked");
         else if (which == Scene.GSR2) gsr2 = again(gsr2, Scene.names(which), "gsr2");
         else hdr = again(hdr, Scene.names(which), "hdr");
         String title = Scene.names(which) + " is switched off again";

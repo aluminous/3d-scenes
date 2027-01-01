@@ -24,14 +24,14 @@ fn shaders_are_valid() {
             "rock.wgsl" => &["grain.wgsl", "common.wgsl", "beside.wgsl"],
             "smoke.wgsl" => &["grain.wgsl", "common.wgsl", "slice.wgsl", "running.wgsl"],
             "common.wgsl" | "tile.wgsl" => &["grain.wgsl"],
-            "hops.wgsl" => &["grain.wgsl", "common.wgsl", "hop.wgsl"],
+            "hops.wgsl" => &["grain.wgsl", "common.wgsl", "beside.wgsl", "hop.wgsl"],
             "hopping.wgsl" => &["grain.wgsl", "common.wgsl", "final.wgsl", "hop.wgsl"],
             _ => &["grain.wgsl", "common.wgsl"],
         };
         let text: String = before.iter().copied().chain([&*name]).map(read).collect();
         // for a screen that ends at white, and for one that can be brighter
         for screen in [TextureFormat::Rgba8Unorm, TextureFormat::Rgba16Float] {
-            let text = metalfx::brighter(screen) + &text;
+            let text = metalfx::brighter(screen) + &text + &rolling_dunes::numbers::numbers();
             match naga::front::wgsl::parse_str(&text) {
                 Err(e) => wrong.push(format!("{name}: {}", e.emit_to_string(&text))),
                 Ok(module) => {

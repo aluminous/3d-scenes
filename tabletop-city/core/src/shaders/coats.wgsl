@@ -54,3 +54,8 @@ fn room_light(cell: vec2f, layer: i32, seed: f32, other: f32, blend: f32) -> vec
     }
     return vec4f(colour, on * (.35 + .95 * own));
 }
+
+// Glows of windows and lamps come out this strong, see `paper` and `realistic`.
+fn shining(colour: vec3f, look: f32) -> vec3f {
+    return mix(mix(vec3f(1., .60, .30), colour, .35) * .8, colour * 1.15, look);
+}

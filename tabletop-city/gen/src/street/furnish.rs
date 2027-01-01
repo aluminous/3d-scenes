@@ -1,7 +1,7 @@
 //! Puts up what stands along the streets and paths.
 
 use super::site::{tree_cells, Site};
-use super::{Kit, Prop};
+use super::{Kit, Prop, PropKind};
 use crate::cells::Cells;
 use crate::people::Folk;
 use crate::prelude::*;
@@ -66,7 +66,7 @@ pub struct Crew<'a> {
     pub pads: Vec<Vec<P2>>,
 }
 impl Crew<'_> {
-    pub fn add(&mut self, kind: &'static str, prop: Prop) {
+    pub fn add(&mut self, kind: PropKind, prop: Prop) {
         self.kit.list.entry(kind).or_default().push(prop);
     }
     /// Somebody who sits or stands there.
@@ -83,7 +83,7 @@ impl Crew<'_> {
             if [-1.9, 0.0, 1.9].iter().any(|t| self.site.driven([x + ux * t, y, z + uz * t], 2.15)) {
                 continue;
             }
-            let kind = if self.rng.chance(0.56) { "lot0" } else { "lot4" };
+            let kind = if self.rng.chance(0.56) { PropKind::LotSaloon } else { PropKind::LotEstate };
             self.add(kind, Prop { col: Some(lot.tint), ..Prop::new(lot.p, [ux * k, 0.0, uz * k], 0.97) });
         }
     }

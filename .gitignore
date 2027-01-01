@@ -1,0 +1,5 @@
+.gitsecret/keys/random_seed
+!*.secret
+wallpaper-app/android/keys/signing.env
+wallpaper-app/android/keys/everpane.p12
+.gitsecret/keys/pubring.kbx~

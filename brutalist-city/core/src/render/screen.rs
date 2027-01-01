@@ -244,7 +244,7 @@ fn joined(traces: bool, parts: &[&str]) -> String {
 }
 
 /// What a shader has to know about anything that a ray has met, and what it reads for that.
-const MET: &str = wgsl!("panes" "side" "rays" "lamp" "met");
+const MET: &str = wgsl!("panes" "side" "rays" "lamp" "shine" "met");
 const MET_SLOTS: [Slot; 6] = [Scene, Sides, Members, Sheets, Lamps, LampsAlong];
 
 /// The layouts of the first group, which holds the frame, and of the one with a view.
@@ -254,7 +254,16 @@ pub struct Layouts<'a> {
 }
 
 impl Passes {
-    fn new(gpu: &Gpu, layouts: &Layouts, format: TextureFormat, traced: Traced, gsr2: bool, metalfx: bool) -> Self {
+    #[allow(clippy::too_many_arguments)] // everything comes together here
+    fn new(
+        gpu: &Gpu,
+        layouts: &Layouts,
+        format: TextureFormat,
+        traced: Traced,
+        baked: bool,
+        gsr2: bool,
+        metalfx: bool,
+    ) -> Self {
         let layout_for = |stage, label, slots: &[Slot]| {
             let kinds: Vec<_> = slots.iter().map(|s| (*s as u32, s.kind())).collect();
             gpu.layout(label, stage, &kinds)
@@ -332,7 +341,13 @@ impl Passes {
             );
             let [met, mirror] =
                 if traced.mirrors { [MET, wgsl!("mirror_traced")] } else { ["", wgsl!("mirror_guess")] };
-            let all_round = if traced.sky { wgsl!("all_round_traced") } else { wgsl!("all_round_guess") };
+            let all_round = if traced.sky {
+                wgsl!("all_round_traced")
+            } else if baked {
+                wgsl!("baked_share" "all_round_baked")
+            } else {
+                wgsl!("all_round_guess")
+            };
             let module = gpu.module("light", &joined(traced.mirrors, &[parts, met, mirror, all_round]));
             let slots = if traced.mirrors { SLOTS } else { &SLOTS[..SLOTS.len() - MET_SLOTS.len()] };
             layer("light", &module, "paint_light", None, slots)
@@ -685,8 +700,8 @@ pub struct Context<'a> {
 }
 
 impl Screen {
-    /// `rays`: what these meet and what for, on a card that can trace them. `gsr2`: whether that puts the frames together, and
-    /// `metalfx`: whether MetalFX does in its place.
+    /// `rays`: what these meet and what for, on a card that can trace them. `baked`: whether the city knows its light, see
+    /// baked.rs. `gsr2`: whether that puts the frames together, and `metalfx`: whether MetalFX does in its place.
     #[allow(clippy::too_many_arguments)] // everything comes together here
     pub fn new(
         gpu: &Gpu,
@@ -695,11 +710,12 @@ impl Screen {
         shadow_texels: u32,
         sizes: Sizes,
         rays: Option<(Rays, Traced)>,
+        baked: bool,
         gsr2: bool,
         metalfx: bool,
     ) -> Self {
         let (rays, traced) = rays.unzip();
-        let passes = Passes::new(gpu, layouts, format, traced.unwrap_or(Traced::NONE), gsr2, metalfx);
+        let passes = Passes::new(gpu, layouts, format, traced.unwrap_or(Traced::NONE), baked, gsr2, metalfx);
         let fixed = Fixed::new(gpu, &passes, rays.as_ref(), shadow_texels);
         let chain = Chain::new(gpu, &passes, &fixed, rays.as_ref(), sizes);
         Self { passes, fixed, chain, rays }

@@ -7,12 +7,15 @@
 //!     place=river  seed=7  size=1280x800  style=0  light=day  view=overview  blur=13  map=0
 //!     at=40/10/-200/-0.27/0.225/1240  step=0.016  steps=1  frames=0
 //!     small=0  samples=4  maps=512  slant=8  shade=4096  sky=6144x1280  rays=sky/sun/mirrors  gsr2=0.5  turn=0
+//!     pages=4  texels=8192  rounds=4
 //!
 //! `light` is day, golden, night, or a time such as 18.5. `at` puts the camera anywhere: the spot it looks at, azimuth,
 //! elevation, distance. `steps` frames of `step` seconds pass before the picture is taken; the camera follows at once. `turn`:
 //! how far it goes round with each of them, to end up at its place, in radians.
 //! `frames`: how many to time after that. `small` takes the settings for phones. `rays`: what is found out with rays, if the
-//! graphics card can trace them; `rays=all` stands for all of it. `gsr2`: so many pixels are drawn for each one that is shown,
+//! graphics card can trace them; `rays=all` stands for all of it, and `rays=baked` for light that is only looked for
+//! once: `pages` is how much room there is for it, `texels` how much is found in each frame, `rounds` how often rays go out
+//! before the picture is taken. `gsr2`: so many pixels are drawn for each one that is shown,
 //! along an edge, and Qualcomm's GSR 2 fills in the rest. The last line but for `turn`, and `place` and `seed` count only in the
 //! first picture; the share of `gsr2` counts in each of them.
 
@@ -20,6 +23,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use native::*;
+use tabletop_city::baked::Effort;
 use tabletop_city::camera::Pose;
 use tabletop_city::gen::city::{PlaceId, DEFAULT_SEED};
 use tabletop_city::gen::world::World;
@@ -68,6 +72,7 @@ impl<'a> Shot<'a> {
                 "sky" => traced.sky = true,
                 "sun" => traced.sun = true,
                 "mirrors" => traced.mirrors = true,
+                "baked" => traced = Traced::BAKED,
                 _ => panic!("no rays for {part}"),
             }
         }
@@ -102,6 +107,10 @@ fn main() {
         shade: quality.shade.map(|s| first.number("shade", s.into()) as u32),
         sky: first.size("sky").unwrap_or(quality.sky),
         traced,
+        baked: Effort {
+            pages: first.number("pages", quality.baked.pages.into()) as u32,
+            texels: first.number("texels", 8192.0) as u32,
+        },
         gsr2: first.0.contains_key("gsr2"),
         ..quality
     };
@@ -146,6 +155,9 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
     scene.map = shot.number("map", 0.0) as u32;
 
     let step = shot.number("step", 0.016);
+    let begun = Instant::now();
+    scene.bake(shot.number("rounds", 4.0) as u32);
+    let baked = begun.elapsed().as_secs_f64();
     let frame = |scene: &mut Scene| {
         let (start, work) = (Instant::now(), work());
         scene.frame(&view, step);
@@ -160,7 +172,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         first = frame(scene)[1];
     }
     save(path, &scene.gpu, &target);
-    let mut report = format!("clouds {clouds:.1} s, last frame {first:.0} ms");
+    let mut report = format!("clouds {clouds:.1} s, baked in {baked:.1} s, last frame {first:.0} ms");
     let count = shot.number("frames", 0.0) as usize;
     if count > 0 {
         passes(&scene.gpu);

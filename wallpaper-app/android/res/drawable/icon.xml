@@ -1,7 +1,11 @@
-<!-- a hill, the sea and a low sun -->
+<!-- a window with four panes, one sun in the light of dawn, noon, night and dusk -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#2B4C7E" android:pathData="M0,0h108v108h-108z"/>
-    <path android:fillColor="#FFD58A" android:pathData="M54,38m-13,0a13,13 0,1 1,26 0a13,13 0,1 1,-26 0"/>
-    <path android:fillColor="#6FA98C" android:pathData="M0,72 C22,46 40,50 62,68 C78,80 94,70 108,64 L108,108 L0,108 Z"/>
-    <path android:fillColor="#1E7F98" android:pathData="M0,80 C20,74 34,84 54,80 C74,76 88,84 108,79 L108,108 L0,108 Z"/>
+    <path android:fillColor="#FF9EAA" android:pathData="M34,30h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFE3C9" android:pathData="M52,52h-13.5a13.5,13.5 0,0 1,13.5 -13.5z"/>
+    <path android:fillColor="#7CC7F5" android:pathData="M60,30h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFF6C2" android:pathData="M56,52v-13.5a13.5,13.5 0,0 1,13.5 13.5z"/>
+    <path android:fillColor="#3E4A9E" android:pathData="M60,56h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#F3EFFF" android:pathData="M56,56h13.5a13.5,13.5 0,0 1,-13.5 13.5z"/>
+    <path android:fillColor="#F2743E" android:pathData="M34,56h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFD25E" android:pathData="M52,56v13.5a13.5,13.5 0,0 1,-13.5 -13.5z"/>
 </vector>

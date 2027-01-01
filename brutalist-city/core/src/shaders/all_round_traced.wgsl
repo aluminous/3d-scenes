@@ -3,6 +3,8 @@
 
 /// Whether rays have found out what gets there.
 const LOOKS_AROUND = true;
+/// Whether they have done so for good.
+const LOOKS_UP_BAKED = false;
 
 /// Light from all sides, then how dark corners are.
 fn found_around(here: vec2i, uv: vec2f, s: Spot, m: Surface) -> vec4f {

@@ -51,6 +51,7 @@ fn frame(&mut self, target: &wgpu::TextureView, input: &Input);
 - if it has something brighter than white to show: go beyond 1 where `format` is `Rgba16Float`, with `metalfx::brighter` ([`metalfx`](../metalfx/README.md) at the top of the repository). The adapter fits that to what the screen can do (`headroom`), so the scene need not ask.
 - work within `Limits::downlevel_defaults()` (compute is fine) or say which limits it raises, and treat every `Features` flag as optional.
 - if it can trace rays: do so whenever the device has `Features::EXPERIMENTAL_RAY_QUERY`, and only then. The app asks for that feature only while rays are switched on, and makes the scene again when that changes. Say which limits rays need on top.
+- if it can find light with rays once and then only look it up: do so while `BAKED` is in `extras` and `RAYS` is not. The device can trace rays then, too. That is meant to cost hardly more than no rays at all, so nothing may be traced in every frame once all is found.
 - if it can draw fewer pixels than it shows and fill in the others with Qualcomm's GSR 2: do so while `gsr2` is true. The app makes the scene again when that changes, so only `new` has to look. Say where its license lies, for the app has to show it.
 - if it has such switches: go on where it was when it is made again for one, so that people can compare. That takes two more calls, which the adapter knows as `leave` and `again` (`Core` in `adapter/adapter.rs`): the old scene gives away whatever does not belong to its graphics device, such as the camera, the clock and all that moves, and the new one is made with that. Its first frame has a `dt` of 0 all the same, and must not jump for it. Without these calls a scene begins anew. Both cities have them.
 - if it does so, it can let `metalfx::Temporal` do the same while `metalfx` is true. A scene that does not has nothing to do: the adapter gives it a smaller window and lets MetalFX make the picture larger.
@@ -68,7 +69,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 {
   "id": "windy_hill", "name": "Windy hill", "about": "One line for the picker.",
   "color": "#7fb2d9",
-  "uses": ["hour", "tilt", "down", "page", "touch", "look", "zoom", "walk", "fly", "resolution", "rays", "gsr2", "hdr"],
+  "uses": ["hour", "tilt", "down", "page", "touch", "look", "zoom", "walk", "fly", "resolution", "rays", "baked", "gsr2", "hdr"],
   "settings": [
     { "name": "Wind", "from": 0, "to": 1, "default": 0.4 },
     { "name": "Season", "choices": ["Spring", "Summer", "Autumn"], "default": 1 }
@@ -76,7 +77,7 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 }
 ```
 
-`uses` lists the inputs the scene reads, `rays` if it can trace them, `gsr2` if it can use that, and `hdr` if it goes beyond white. Four words say what can be done by hand: `look`, `zoom`, `walk` (the app shows a thumb stick) and `fly` (buttons for up and down); the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
+`uses` lists the inputs the scene reads, `rays` if it can trace them, `baked` if it can bake light with them, `gsr2` if it can use that, and `hdr` if it goes beyond white. Four words say what can be done by hand: `look`, `zoom`, `walk` (the app shows a thumb stick) and `fly` (buttons for up and down); the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
 
 **The common controls** are made from `sections`, `theme` and `live`, which can be left out. They are the same in the app and on the scene's web page. (The two examples here are parts of one file.)
 

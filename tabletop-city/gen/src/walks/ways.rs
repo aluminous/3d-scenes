@@ -3,7 +3,6 @@
 
 use std::collections::HashSet;
 
-
 use super::roofs::Roofs;
 use crate::cells::{Bounds, Cells};
 use crate::landmarks::bridge_end;

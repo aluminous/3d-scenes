@@ -7,6 +7,7 @@ macos/build.sh                                   # makes out/macos, with the pro
 out/macos/scenes play windy-hill                 # a window, with its speed in the title
 out/macos/scenes play windy-hill desktop=1       # as wallpaper, behind the icons
 out/macos/scenes play tabletop-city rays=1       # with rays; the key R and the controls switch them on and off
+out/macos/scenes play tabletop-city baked=1      # with light that rays find only now and then; the key L
 out/macos/scenes play tabletop-city gsr2=1       # with GSR 2; the key G
 out/macos/scenes play windy-hill metalfx=1        # with MetalFX, in every scene; the key M
 out/macos/scenes play shipping-yard hdr=1        # brighter than white, in the scenes that can; the key B
@@ -27,7 +28,7 @@ They are the ones of the web pages and of the Android app, in the same page (`an
 
 - A click on the scene, H or Escape puts them aside; H or the button that stays brings them back to where one was. Tab, the arrows and Space work in them.
 - Whatever begins on the controls is theirs, everything else is for the scene. A key goes to the page only if it does something there, so one can still walk after a click on a button.
-- Under "Performance" are also MetalFX and HDR, where a scene can do them. GSR 2 and MetalFX do the same, so one makes way for the other.
+- Under "Performance" are also MetalFX and HDR, where a scene can do them. GSR 2 and MetalFX do the same, so one makes way for the other. So do ray tracing and baked light (`baked=1`, the key L).
 - What the options say is how the controls stand at first. Nothing is kept for the next start.
 - If the web view fails, the scene goes on without the controls, and the keys still work.
 - The wallpaper, `desktop=1`, has none.

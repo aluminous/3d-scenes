@@ -65,13 +65,11 @@ impl Scout<'_> {
             })
         };
         let mut spots = Vec::new();
-        for (kind, worth) in [("cafe", 3.0), ("kiosk", 5.0), ("stop", 0.0), ("bench", -1.0)] {
-            for o in kit.list.get(kind).into_iter().flatten() {
-                let [x, y, z] = o.p;
-                let life = people_near(x, z).min(14) as f64 * 0.42;
-                let gloom = if below_towers(x, z) { 2.5 } else { 0.0 };
-                spots.push(Spot { worth: worth + life - radius(x, z) / 420.0 - gloom, p: [x, y + 1.0, z] });
-            }
+        for (worth, o) in kit.with(|k| k.lively) {
+            let [x, y, z] = o.p;
+            let life = people_near(x, z).min(14) as f64 * 0.42;
+            let gloom = if below_towers(x, z) { 2.5 } else { 0.0 };
+            spots.push(Spot { worth: worth + life - radius(x, z) / 420.0 - gloom, p: [x, y + 1.0, z] });
         }
         spots
     }

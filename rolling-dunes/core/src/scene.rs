@@ -493,7 +493,6 @@ impl Scene {
             gpu.pipeline(&Look { label: "glare", module: &glare, fragment, layouts: &[&layout, &two], ..plain })
         });
         let finish = Look { label: "last", module: &last, layouts: &[&layout, &four], target: format, ..plain };
-        let hops = Hops::new(&gpu, &common, &layout, finish);
         let last = gpu.pipeline(&finish);
         let patterns: [fn(&Gpu) -> TextureView; 4] = [ripples, noise, tile::tile, moon::picture];
         let patterns = together(patterns, |make| make(&gpu)).try_into().expect("as many");
@@ -509,6 +508,7 @@ impl Scene {
         here.flight = flight;
         let mut outcrops = Outcrops::new(&gpu, &rock, (&patterns[1], &samplers[2]));
         outcrops.enter(&gpu, p.at, &mut here.land);
+        let hops = Hops::new(&gpu, &common, &layout, &outcrops.layout, finish);
         here.eyes = Self::eyes(&here.land, &p).into();
         let terrain = Terrain::new(Origin::default());
         let mut land = [None, None];
@@ -743,15 +743,12 @@ impl Scene {
         };
         let samples = if up.is_some() { 1 } else { effort.samples };
         // with several samples to a pixel nothing reads it: it is needed only while the land is drawn, and stays on the
-        // graphics chip if that can do so. Browsers may not know this yet
-        const PASSING: TextureUsages = if cfg!(target_arch = "wasm32") {
-            TextureUsages::RENDER_ATTACHMENT
-        } else {
-            TextureUsages::RENDER_ATTACHMENT.union(TextureUsages::TRANSIENT_ATTACHMENT)
-        };
+        // graphics chip if that can do so
+        let mut passing = TextureUsages::RENDER_ATTACHMENT;
+        passing.set(TextureUsages::TRANSIENT_ATTACHMENT, gpu.brief);
         let own = |format| {
             let size = [drawn[0], drawn[1], 1];
-            let usage = if samples > 1 { PASSING } else { usage };
+            let usage = if samples > 1 { passing } else { usage };
             let t = gpu.texture("land", size, format, usage, 1, samples);
             t.create_view(&Default::default())
         };
@@ -1506,7 +1503,7 @@ impl Scene {
         let sand = here.land.exact([0, 1].map(|k| f64::from(p.at[k]) + exact[k]));
         let hop = exact[2] - sand < 5. && now.wind > 0.05;
         if hop {
-            self.hops.step(gpu, &mut encoder, &here.group);
+            self.hops.step(gpu, &mut encoder, &here.group, self.outcrops.group());
         }
         {
             let mut pass = gpu.draw(&mut encoder, "last", target, None, None);
@@ -1519,5 +1516,20 @@ impl Scene {
             }
         }
         gpu.submit(encoder);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::numbers::{layout, ours};
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn frame_is_the_same_for_the_shaders() {
+        let ours = ours! { super::Frame:
+            clip, right, up, ahead, eye, sun, moon, lamp, wind, levels, windows, dims, ripples, look, white, size, sand, touch, middle,
+            slide, slid = slide + 1, face, shown, exact, marks,
+        };
+        assert_eq!(layout(super::COMMON, "Frame"), ours);
     }
 }

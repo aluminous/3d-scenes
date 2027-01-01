@@ -27,13 +27,24 @@ pub struct Traced {
     pub sun: bool,
     /// What water and glass mirror.
     pub mirrors: bool,
+    /// Without any of these: how much light comes from all sides is found once and then only looked up, see `baked.rs`.
+    pub baked: bool,
 }
 impl Traced {
-    pub const ALL: Self = Self { sky: true, sun: true, mirrors: true };
-    pub const NONE: Self = Self { sky: false, sun: false, mirrors: false };
+    pub const ALL: Self = Self { sky: true, sun: true, mirrors: true, baked: false };
+    pub const NONE: Self = Self { sky: false, sun: false, mirrors: false, baked: false };
+    pub const BAKED: Self = Self { baked: true, ..Self::NONE };
 
     pub fn any(self) -> bool {
         self != Self::NONE
+    }
+    /// Whether rays go out from the pixels of every picture.
+    pub fn seeks(self) -> bool {
+        self.sky || self.sun || self.mirrors
+    }
+    /// Whether light is baked. Rays from every pixel know better.
+    pub fn bakes(self) -> bool {
+        self.baked && !self.seeks()
     }
 }
 
@@ -155,7 +166,7 @@ impl Rays {
         }
 
         let moving = scene("moving scene", most);
-        let movers = gpu.buffer("movers", BufferUsages::STORAGE, (most * size_of::<Member>()) as u64);
+        let movers = gpu.buffer("movers", BufferUsages::STORAGE, (most.max(1) * size_of::<Member>()) as u64);
         let members = gpu.filled("squares", BufferUsages::STORAGE, &members);
         let kinds = [Kind::Scene, Kind::Scene, Kind::List, Kind::List, Kind::List, Kind::List];
         let layout = gpu.layout("rays", ShaderStages::FRAGMENT, &kinds);
@@ -194,6 +205,10 @@ impl Rays {
         }
     }
 
+    /// Whether what stands still is there for rays to meet.
+    pub fn stands(&self) -> bool {
+        self.stands
+    }
     /// Makes the scene, and all nets that are missing.
     pub fn build(&mut self, gpu: &Gpu, encoder: &mut CommandEncoder) {
         for i in self.list.len()..self.before {

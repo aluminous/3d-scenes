@@ -5,6 +5,7 @@ use tabletop_gen::city::{PlaceId, View, DEFAULT_SEED};
 use tabletop_gen::world::World;
 use wgpu::*;
 
+use crate::baked::Effort;
 use crate::camera::{Camera, Steer};
 use crate::gpu::Gpu;
 use crate::light::Hour;
@@ -29,6 +30,8 @@ pub struct Input<'a> {
     pub gsr2: bool,
     /// Whether Apple's MetalFX does that in its place. Only `new` looks at it, too.
     pub metalfx: bool,
+    /// What is found out with rays, if the device can trace them. Only `new` looks at it, as well.
+    pub traced: Traced,
     /// What the visitor does. On a home screen, where `on` is 0, the city only plays.
     pub moves: Moves,
 }
@@ -133,14 +136,13 @@ const DRAWN: f64 = 0.5;
 /// also saves work on the blur.
 const FEWEST: f64 = 0.35;
 
-/// How much work goes into a picture, and how many of its pixels go to a dp. A device that can trace rays does so at every
-/// quality: the app asks for one only if that is switched on.
+/// How much work goes into a picture, and how many of its pixels go to a dp.
 fn effort(quality: u32) -> (Quality, f64) {
-    let small = Quality { traced: Traced::ALL, ..Quality::SMALL };
+    let small = Quality::SMALL;
     match quality {
         0 => (Quality { samples: 1, ..small }, 1.0),
         1 => (small, 1.5),
-        _ => (Quality { maps: 512, sky: [4096, 1024], ..small }, 2.0),
+        _ => (Quality { maps: 512, sky: [4096, 1024], baked: Effort { pages: 4, texels: 4096 }, ..small }, 2.0),
     }
 }
 /// A setting, or its default if there is none.
@@ -229,7 +231,8 @@ impl Wallpaper {
     }
 
     fn scene(device: Device, queue: Queue, format: TextureFormat, quality: u32, first: &Input) -> (Scene, Quality) {
-        let quality = Quality { gsr2: first.gsr2 || first.metalfx, metalfx: first.metalfx, ..effort(quality).0 };
+        let (gsr2, traced) = (first.gsr2 || first.metalfx, first.traced);
+        let quality = Quality { gsr2, metalfx: first.metalfx, traced, ..effort(quality).0 };
         let choice = choice(first.settings);
         let world = World::build(choice.0, choice.1, quality.much);
         let mut scene = Scene::new(Gpu { device, queue, brief: true, timer: None }, format, world, quality);

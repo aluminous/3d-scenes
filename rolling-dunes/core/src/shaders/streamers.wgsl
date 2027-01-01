@@ -5,7 +5,7 @@ struct Now { dt: f32, time: f32, none: vec2f }
 @group(0) @binding(1) var round_: sampler;
 @group(0) @binding(2) var noise_t: texture_2d<f32>;
 @group(0) @binding(3) var sand_t: texture_2d<f32>;
-const SIDE = vec2f(32., 16.); // in meters, along the wind and across, as in `running.wgsl`
+// PIECE: how large it is, in meters, along the wind and across
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(f32(i & 1u)*4. - 1., f32(i >> 1u)*4. - 1., 0., 1.);
@@ -15,7 +15,7 @@ const SIDE = vec2f(32., 16.); // in meters, along the wind and across, as in `ru
 // begins again
 fn hills(q: vec2f) -> f32 {
   let at = vec2f(q.x, 2.*q.y);
-  let x = n.time/SIDE.x;
+  let x = n.time/PIECE.x;
   return textureSampleLevel(noise_t, round_, at - vec2f(x, 0.), 2.5).r
     + textureSampleLevel(noise_t, round_, at + vec2f(0.875*x + 0.37, 0.61), 2.5).g;
 }
@@ -25,11 +25,11 @@ fn hills(q: vec2f) -> f32 {
   let along = hills(q + vec2f(0., e.y)) - hills(q - vec2f(0., e.y));
   let across = hills(q - vec2f(e.x, 0.)) - hills(q + vec2f(e.x, 0.));
   let speed = vec2f(24.*along, 7.*across);
-  let before = textureSampleLevel(sand_t, round_, q - speed*n.dt/SIDE, 0.).r;
+  let before = textureSampleLevel(sand_t, round_, q - speed*n.dt/PIECE, 0.).r;
   // Where fast air comes down to the ground it lifts sand, in long narrow stripes. Such places run ahead of the sand, and it
   // stays up for two seconds or so: that draws it out into threads. The stripes lean a little to both sides, or those of
   // one kind would begin side by side
-  let x = 1.5*n.time/SIDE.x;
+  let x = 1.5*n.time/PIECE.x;
   let fast = textureSampleLevel(noise_t, round_, vec2f(q.x + 2.*q.y - 2.*x + 0.11, 9.*q.y), 1.).r
     + textureSampleLevel(noise_t, round_, vec2f(q.x - 2.*q.y + x + 0.53, 7.*q.y + 0.29), 1.).g - 1.;
   let lifted = clamp((fast - 0.08)/0.3, 0., 1.5);

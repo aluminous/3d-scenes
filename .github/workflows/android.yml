@@ -1,0 +1,126 @@
+# Builds the wallpaper app for phones after each change on main, and on any branch when it is started by hand: an app to try, the app itself, and the bundle that Google Play wants. They are kept with the run for some days.
+# On main, the app and the bundle are then signed with Everpane's own keys. The job "build" runs code from many crates, so it knows no secret. Only the job "sign" does, and it builds nothing.
+# Nothing is published.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**'
+      - '!**.md'
+      - '!.github/**'
+      - .github/workflows/android.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # named, so that a failure inside a pipe counts
+
+concurrency: # a newer push to main makes a build that still runs pointless
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PACKAGE: ${{ vars.ANDROID_PACKAGE || 'us.alumino.everpane' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      NDK: 29.0.14206865
+      BUILD_TOOLS: 36.1.0
+      PLATFORM: android-36
+      BUNDLETOOL_VERSION: 1.18.3
+      BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the tools
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android --no-self-update
+          rustup default stable
+          # the machine has many versions of the Android tools: build.py gets to see only these
+          sdk=$RUNNER_TEMP/sdk
+          for part in "ndk/$NDK" "build-tools/$BUILD_TOOLS" "platforms/$PLATFORM"; do
+            [ -d "$ANDROID_HOME/$part" ] || (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "${part/\//;}"
+            mkdir -p "$sdk/${part%/*}"
+            ln -s "$ANDROID_HOME/$part" "$sdk/$part"
+          done
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          jar=$RUNNER_TEMP/bundletool.jar
+          curl -fsSL --retry 3 -o "$jar" "https://github.com/google/bundletool/releases/download/$BUNDLETOOL_VERSION/bundletool-all-$BUNDLETOOL_VERSION.jar"
+          echo "$BUNDLETOOL_SHA256  $jar" | sha256sum -c
+          echo "BUNDLETOOL=$jar" >> "$GITHUB_ENV"
+          echo "RUST=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_ENV"
+      - name: Keep compiled dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            wallpaper-app/target
+          key: android-${{ env.RUST }}-${{ hashFiles('wallpaper-app/Cargo.lock') }}
+      # minutes since 1970: always more than the last time, as Google Play wants it. The app and the bundle get the same
+      - name: Choose the version
+        run: echo "VERSION=$(($(date +%s) / 60))" >> "$GITHUB_ENV"
+      - name: Build the bundle for Google Play
+        run: wallpaper-app/android/build.py --bundle --package="$PACKAGE" --version="$VERSION"
+      # the libraries are there already, so these two take only a moment
+      - name: Build the app
+        run: wallpaper-app/android/build.py --package="$PACKAGE" --version="$VERSION"
+      - name: Build the trial app
+        run: wallpaper-app/android/build.py --trial --package="$PACKAGE" | tee build.txt
+      - name: Say how large it is
+        run: (echo '```'; grep ' MB ' build.txt; echo '```') >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trial-app
+          path: wallpaper-app/out/scenes-trial-*.apk
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: |
+            wallpaper-app/out/scenes-arm64-v8a.apk
+            wallpaper-app/out/scenes-arm64-v8a.aab
+          if-no-files-found: error
+          retention-days: 7
+
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release # holds the key that opens the signing keys, and only for main
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: unsigned
+      # without gawk, git-secret fails in ways that are easily missed
+      - name: Install the tools
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends git-secret gawk
+      - name: Reveal the signing keys
+        env:
+          CI_GPG_PRIVATE_KEY: ${{ secrets.CI_GPG_PRIVATE_KEY }}
+        run: |
+          printf '%s\n' "$CI_GPG_PRIVATE_KEY" | gpg --batch --yes --pinentry-mode loopback --import
+          (umask 077; git secret reveal)
+      - name: Sign the app and the bundle
+        run: |
+          wallpaper-app/android/sign.sh unsigned/*.apk unsigned/*.aab | tee signed.txt
+          (echo '```'; cat signed.txt; echo '```') >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: unsigned/*-signed.*
+          if-no-files-found: error
+          retention-days: 30

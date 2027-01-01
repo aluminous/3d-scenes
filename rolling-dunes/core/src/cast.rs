@@ -18,8 +18,10 @@ const LEFT: f32 = 0.12;
 const TOWARD: f32 = 2.5;
 /// What is to be seen lies at most so many meters above or below the ground under the eye.
 const TALL: f32 = 250.;
-/// A picture tells of what is so many of its points away from its shadow, or farther: `SHARP` in `beside.wgsl`.
-const SHARP: f32 = 0.45 / 0.0065;
+/// The farther away what hides the lamp, the softer the edge of its shadow: so many meters for each.
+pub const SOFT: f32 = 0.0065;
+/// A picture tells of what is so many of its points away from its shadow, or farther.
+pub const SHARP: f32 = 0.45 / SOFT;
 
 /// Which part of the land one of the pictures shows.
 #[derive(Clone, Copy, Debug, PartialEq)]

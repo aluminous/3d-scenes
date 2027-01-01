@@ -1,5 +1,6 @@
 #![cfg(target_arch = "wasm32")]
 //! Rolling dunes on a canvas: gives the scene a graphics device, and passes on what the visitor does. `page.js` is the other half.
+use canvas::{Canvas, Reports};
 use controls::{page_hands, page_panel, Beat, Hands, Pace, Panel};
 use rolling_dunes::film::Ride;
 use rolling_dunes::guide::Guide;
@@ -8,21 +9,13 @@ use rolling_dunes::places::PLACES;
 use rolling_dunes::resolution::Resolution;
 use rolling_dunes::{Effort, Gpu, Now, Scene, PAUSE};
 use std::fmt::Display;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 use wgpu::*;
 
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn error(message: &str);
-}
-
-/// Puts the reason for a crash in the browser's console.
 #[wasm_bindgen(start)]
 fn start() {
-    std::panic::set_hook(Box::new(|p| error(&p.to_string())));
+    canvas::report_panics();
 }
 
 /// Frames after a break or something else that takes time: they say nothing about how fast it is.
@@ -48,9 +41,7 @@ pub struct Dunes {
     scene: Scene,
     surface: Surface<'static>,
     config: SurfaceConfiguration,
-    lost: Arc<AtomicBool>,
-    /// The first complaint of the graphics driver.
-    wrong: Arc<OnceLock<String>>,
+    reports: Arc<Reports>,
     now: Now,
     /// What was asked for. What is shown follows a little behind.
     asked: Asked,
@@ -114,44 +105,11 @@ impl Dunes {
         place: usize,
         calm: bool,
     ) -> Result<Dunes, JsValue> {
-        let size = [canvas.width(), canvas.height()];
-        let mut d = InstanceDescriptor::new_without_display_handle();
-        d.backends = Backends::BROWSER_WEBGPU;
-        let instance = Instance::new(d);
-        let surface = instance.create_surface(SurfaceTarget::Canvas(canvas)).map_err(fail)?;
-        let options = RequestAdapterOptions {
-            power_preference: PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        };
-        let adapter = instance.request_adapter(&options).await.map_err(fail)?;
-        let limits = Limits::downlevel_defaults().using_resolution(adapter.limits());
-        let wanted = DeviceDescriptor { required_limits: limits, ..Default::default() };
-        let (device, queue) = adapter.request_device(&wanted).await.map_err(fail)?;
-        let lost = Arc::new(AtomicBool::new(false));
-        let gone = lost.clone();
-        device.set_device_lost_callback(move |why, message| {
-            gone.store(true, Ordering::Relaxed);
-            error(&format!("the graphics device is gone ({why:?}): {message}"));
-        });
-        let wrong = Arc::new(OnceLock::new());
-        let first = wrong.clone();
-        device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
-            error(&e.to_string());
-            first.get_or_init(|| e.to_string());
-        }));
-
-        // the scene writes colors as the screen wants them
-        let formats = surface.get_capabilities(&adapter).formats;
-        let plain = formats.into_iter().find(|f| f.remove_srgb_suffix() == *f);
-        let mut config =
-            surface.get_default_config(&adapter, size[0], size[1]).ok_or_else(|| fail("no canvas format"))?;
-        config.format = plain.ok_or_else(|| fail("no plain canvas format"))?;
-        config.view_formats = vec![];
-        config.alpha_mode = CompositeAlphaMode::Opaque;
-        surface.configure(&device, &config);
-
-        let gpu = Gpu { device, queue, timer: None };
+        let canvas = Canvas::open(canvas, Limits::downlevel_defaults()).await.map_err(fail)?;
+        canvas.configure();
+        let Canvas { surface, config, device, queue, reports, .. } = canvas;
+        let size = [config.width, config.height];
+        let gpu = Gpu { device, queue, brief: canvas::brief(), timer: None };
         let place = place.min(PLACES.len() - 1);
         let scene = Scene::new(
             gpu,
@@ -193,8 +151,7 @@ impl Dunes {
             scene,
             surface,
             config,
-            lost,
-            wrong,
+            reports,
             now,
             asked,
             guide: Guide::new(true),
@@ -219,12 +176,12 @@ impl Dunes {
 
     /// The browser has taken the graphics device away. Nothing is drawn any more.
     pub fn lost(&self) -> bool {
-        self.lost.load(Ordering::Relaxed)
+        self.reports.lost()
     }
 
     /// What the graphics driver complained about first, if it did.
     pub fn wrong(&self) -> Option<String> {
-        self.wrong.get().cloned()
+        self.reports.first_error().map(String::from)
     }
 
     /// The canvas is so large, in pixels of the screen, and gets `most` of them at most along an edge.

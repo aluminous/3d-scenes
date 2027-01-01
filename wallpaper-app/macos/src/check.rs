@@ -27,7 +27,7 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
             cases.push((format!("{}-{v}", s.name.to_lowercase().replace(' ', "-")), 1, hour, all, o.extras));
         }
     }
-    let some = [("rays", RAYS), ("gsr2", GSR2), ("both", RAYS | GSR2), ("metalfx", METALFX), ("hdr", HDR), ("rays-metalfx-hdr", RAYS | METALFX | HDR), ("metalfx-hdr", METALFX | HDR)];
+    let some = [("rays", RAYS), ("baked", BAKED), ("baked-gsr2", BAKED | GSR2), ("gsr2", GSR2), ("both", RAYS | GSR2), ("metalfx", METALFX), ("hdr", HDR), ("rays-metalfx-hdr", RAYS | METALFX | HDR), ("metalfx-hdr", METALFX | HDR)];
     for (name, extras) in some.into_iter().filter(|(_, e)| scene.extras & e == *e && o.extras == 0) {
         for (when, quality, hour) in [("0", 0, hour), ("1", 1, hour), ("2", 2, hour), ("night", 2, 22.0)] { cases.push((format!("{name}-{when}"), quality, hour, plain, extras)); }
     }

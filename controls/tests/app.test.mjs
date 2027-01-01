@@ -25,6 +25,7 @@ function state({ settings, uses }) {
   if (uses.includes("tilt") || uses.includes("down")) v.motion = 1;
   if (uses.includes("resolution")) v.resolution = 0;
   if (uses.includes("rays")) v.rays = 0;
+  if (uses.includes("baked")) v.baked = 0;
   if (uses.includes("gsr2")) Object.assign(v, { gsr2: 0, license: 1 });
   return v;
 }
