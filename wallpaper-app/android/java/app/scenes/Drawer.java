@@ -60,7 +60,7 @@ final class Drawer extends FrameLayout {
         };
         sheet.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable back = new GradientDrawable();
-        back.setColor(0xE614181F);
+        back.setColor(0xE6161B3D);
         float r = Ui.dp(c, 24);
         back.setCornerRadii(new float[] { r, r, r, r, 0, 0, 0, 0 });
         sheet.setBackground(back);

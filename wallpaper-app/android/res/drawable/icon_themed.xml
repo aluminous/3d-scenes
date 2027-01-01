@@ -1,0 +1,11 @@
+<!-- the same in one colour, which the phone chooses, for those who have themed icons on -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.5" android:pathData="M34,30h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M52,52h-13.5a13.5,13.5 0,0 1,13.5 -13.5z"/>
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.5" android:pathData="M60,30h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M56,52v-13.5a13.5,13.5 0,0 1,13.5 13.5z"/>
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.5" android:pathData="M60,56h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M56,56h13.5a13.5,13.5 0,0 1,-13.5 13.5z"/>
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.5" android:pathData="M34,56h14a4,4 0,0 1,4 4v14a4,4 0,0 1,-4 4h-14a4,4 0,0 1,-4 -4v-14a4,4 0,0 1,4 -4z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M52,56v13.5a13.5,13.5 0,0 1,-13.5 -13.5z"/>
+</vector>

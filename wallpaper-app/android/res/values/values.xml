@@ -1,7 +1,7 @@
 <resources>
-    <string name="app">3D scenes</string>
-    <color name="ink">#14181F</color>
-    <color name="accent">#FFD58A</color>
+    <string name="app">Everpane</string>
+    <color name="ink">#161B3D</color>
+    <color name="accent">#FFD25E</color>
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:windowBackground">@color/ink</item>
