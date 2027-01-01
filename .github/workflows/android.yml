@@ -1,6 +1,6 @@
 # Builds the wallpaper app for phones after each change on main, and on any branch when it is started by hand: an app to try, the app itself, and the bundle that Google Play wants. They are kept with the run for some days.
 # On main, the app and the bundle are then signed with Everpane's own keys. The job "build" runs code from many crates, so it knows no secret. Only the job "sign" does, and it builds nothing.
-# The job "publish" then puts the bundle on Google Play as a draft for the internal testers. Nobody gets it until it is rolled out there by hand.
+# The job "publish" then gives the bundle to the internal testers on Google Play, or leaves it there as a draft as long as Google takes only that.
 name: Android
 
 on:
@@ -10,6 +10,8 @@ on:
       - '**'
       - '!**.md'
       - '!.github/**'
+      - '!wallpaper-app/brand/**' # not in the app, so no new one for the testers
+      - '!wallpaper-app/privacy.html'
       - .github/workflows/android.yml
   workflow_dispatch:
 
@@ -152,7 +154,7 @@ jobs:
           access_token_scopes: https://www.googleapis.com/auth/androidpublisher
           access_token_lifetime: 900s
           create_credentials_file: false
-      - name: Put the bundle on Google Play as a draft
+      - name: Give the bundle to the testers on Google Play
         env:
           PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
         run: wallpaper-app/android/play.py "$PACKAGE" signed/*-signed.aab wallpaper-app/android/release-notes.txt | tee -a "$GITHUB_STEP_SUMMARY"

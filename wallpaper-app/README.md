@@ -64,7 +64,9 @@ If the apps move into a GitHub organization, this can become one secret of the o
 
 ## Google Play
 
-After each build on `main` the job `publish` puts the signed bundle on Google Play as a draft for the internal testers, with the text of `android/release-notes.txt` as what is new (at most 500 characters; change it along with what testers should know). The draft takes the place of the one before. **Nobody gets it until it is rolled out by hand** in Play Console, under Internal testing.
+**What is merged into `main` goes to the internal testers**: after each build there the job `publish` rolls the signed bundle out on Google Play, with the text of `android/release-notes.txt` as what is new (at most 500 characters; change it along with what testers should know). Nothing goes to production this way.
+
+Google takes only drafts from outside for an app that it still counts as a draft itself. Should it do so here, `publish` leaves one, in the place of the one before, and it is rolled out by hand in Play Console, under Internal testing. The run's page says which it was.
 
 `android/play.py` does the upload. GitHub has no key for it: Google lets in the environment `play` of this repository, which only `main` can use, as a service account. That account may only release Everpane to testing tracks. The environment's variables `PLAY_IDENTITY_PROVIDER` and `PLAY_SERVICE_ACCOUNT` say where to sign in and as whom; neither is a secret. To stop it, take the service account out of Play Console's users.
 
