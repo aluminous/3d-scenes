@@ -99,7 +99,7 @@ jobs:
     permissions:
       contents: read
       id-token: write # says to Google which job this is. There is no key
-    uses: aluminous/actions/.github/workflows/android-release.yml@v1
+    uses: aluminous/actions/.github/workflows/android-release.yml@72ac2ff390e7deb21375711502b022f58fa0a27a # v1
     with:
       package: ${{ vars.ANDROID_PACKAGE || 'us.alumino.everpane' }}
       keystore: wallpaper-app/android/keys/everpane.p12
