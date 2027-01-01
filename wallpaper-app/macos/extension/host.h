@@ -18,6 +18,10 @@ void player_clock(ScenePlayer *_Nonnull, float hour);
 void player_present(ScenePlayer *_Nonnull, bool moving);
 /// Out of sight: draws nothing from now on.
 void player_hide(ScenePlayer *_Nonnull);
+/// Lets go of the scene and its memory. It loads again once it is to move, or on `player_wake`, and then needs its layers.
+void player_doze(ScenePlayer *_Nonnull);
+/// Loads the scene again though it is at rest.
+void player_wake(ScenePlayer *_Nonnull);
 /// How many pictures a second the display shows.
 void player_pace(ScenePlayer *_Nonnull, float screen);
 /// Writes what it shows in the first layer just now as BGRA, stretched to that size, `row` bytes from one line to the next. False if that takes more than `patience` seconds, as while it loads.

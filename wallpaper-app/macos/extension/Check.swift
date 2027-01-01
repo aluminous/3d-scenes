@@ -44,7 +44,7 @@ private final class Kept: CAMetalLayer {
         setvbuf(stdout, nil, _IONBF, 0)
         var well = true
         func check(_ what: String, _ ok: Bool) { print(ok ? "ok    " : "FAILED", what); well = well && ok }
-        func run(_ seconds: Double, until done: () -> Bool = { false }) { let end = Date() + seconds; while Date() < end, !done() { RunLoop.main.run(until: Date() + 0.02) } }
+        func run(_ seconds: Double, until done: () -> Bool = { false }) { let end = Date() + seconds; while Date() < end, !autoreleasepool(invoking: done) { autoreleasepool { _ = RunLoop.main.run(until: Date() + 0.02) } } }
         check("the framework has all that is needed", Private.load())
 
         // through a connection and back, as the system's classes write and read themselves
@@ -97,15 +97,99 @@ private final class Kept: CAMetalLayer {
         if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--choices" {
             let id = CommandLine.arguments[2]
             _ = choices(id, 4, 30, drawn: true)
-            // The first rounds fill what the system keeps for the next time. After that some 10 MB stay each time the scene is loaded, which is once a round; see README.md.
+            // the first rounds fill what the system keeps for the next time
             let rounds = (0..<4).map { _ in choices(id, 50, 0.1, drawn: false) }
-            check("\(id): MB after each round of 50 fast choices: \(rounds)", rounds[3] < rounds[1] + 50 && Surfaces.shared.count == 0)
+            check("\(id): MB after each round of 50 fast choices: \(rounds)", rounds[3] < rounds[1] + 25 && Surfaces.shared.count == 0)
+            exit(well ? 0 : 1)
+        }
+
+        let displays = [(CGSize(width: 1710, height: 1112), CGFloat(2)), (CGSize(width: 3840, height: 2160), 1)]
+        // --rest scene [folder]: locked and unlocked again and again on two displays. At rest the scene goes, and a picture of it stays
+        if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--rest" {
+            let id = CommandLine.arguments[2], rounds = 8
+            func wish(_ i: Int, _ mode: String) -> Wish {
+                var wish = Wish(nil)
+                (wish.size, wish.scale, wish.mode, wish.activity, wish.choice) = (displays[i].0, displays[i].1, mode, "active", id)
+                return wish
+            }
+            ScenePicture.patience = 3.5 // it takes 2.5 s to come to rest
+            var layers: [Kept] = []
+            Surfaces.layer = { let l = Kept(); layers.append(l); return l }
+            var ids = [UUID(), UUID()]
+            func all(_ mode: String) { autoreleasepool { for (i, s) in ids.enumerated() { Surfaces.shared.update(s, wish(i, mode)) } } }
+            func state() -> [(still: IOSurface?, live: Bool)] { ids.map(Surfaces.shared.state) }
+            func asleep() -> Bool { state().allSatisfy { $0.still != nil && !$0.live } && Surfaces.shared.dozes(ids[0]) }
+            autoreleasepool { for (i, s) in ids.enumerated() { _ = Surfaces.shared.acquire(s, wish(i, "locked")) } }
+            run(60) { state().allSatisfy(\.live) }
+            run(2)
+            let moving = memory()
+            all("default")
+            run(3.3)
+            // the last thing that was drawn, against what stays in its place
+            let live = layers[1].pixels()
+            run(20, until: asleep)
+            layers = [] // they would keep what was drawn
+            Surfaces.layer = { CAMetalLayer() }
+            if let live, let s = state()[1].still {
+                let a = s.baseAddress.assumingMemoryBound(to: UInt8.self), n = live.width * 4
+                var sum = 0, most = 0, far = 0, count = 0
+                for y in stride(from: 0, to: min(live.height, s.height), by: 3) { for x in stride(from: 0, to: min(n, s.width * 4), by: 1) where x % 4 != 3 {
+                    let d = abs(Int(live.bytes[y * n + x]) - Int(a[y * s.bytesPerRow + x]))
+                    (sum, most, far, count) = (sum + d, max(most, d), far + (d > 8 ? 1 : 0), count + 1)
+                } }
+                check("\(id): the picture that stays is the last one drawn: off by \(String(format: "%.3f", Double(sum) / Double(count))) of 255 on average, \(String(format: "%.2f", 100 * Double(far) / Double(count)))% by more than 8", s.width == live.width && s.height == live.height && Double(sum) / Double(count) < 2)
+            } else { check("\(id): the picture that stays can be compared", false) }
+            check("\(id): both displays share it", state()[0].still === state()[1].still && asleep())
+            run(3.5)
+            let first = memory()
+            print("       \(id): \(moving) MB in motion, \(first) MB at rest without the scene")
+
+            // what the agent asks for meanwhile does not bring the scene back
+            var got: IOSurface?, done = false
+            let (began, drew) = (CACurrentMediaTime(), ids.map(Surfaces.shared.frames))
+            Surfaces.shared.snapshot(ids[0]) { s in DispatchQueue.main.async { got = s; done = true } }
+            run(5) { done }
+            let took = CACurrentMediaTime() - began
+            autoreleasepool {
+                if let got, let image = image(of: got), CommandLine.arguments.count > 3 {
+                    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: CommandLine.arguments[3]).appendingPathComponent("\(id)-rest.png"))
+                }
+            }
+            check("\(id): a still of \(got?.width ?? 0)x\(got?.height ?? 0) from it after \(Int(took * 1000)) ms", got?.width == 3420 && got?.height == 2224)
+            got = nil // so that it does not count below
+            autoreleasepool { Surfaces.shared.invalidate(ids[1]); ids[1] = UUID(); _ = Surfaces.shared.acquire(ids[1], wish(1, "default")) }
+            run(1)
+            check("\(id): a display that is plugged in gets it, too, and no frame was drawn", asleep() && Surfaces.shared.frames(ids[0]) == drew[0] && Surfaces.shared.frames(ids[1]) == 0)
+
+            // again and again; once it is unlocked before the scene is back
+            var back: [Int] = [], after: [Int] = [], good = true
+            for i in 0..<rounds { autoreleasepool {
+                let drew = Surfaces.shared.frames(ids[0]), began = CACurrentMediaTime()
+                all("locked")
+                if i == 2 { run(0.3); all("default"); run(0.2); all("locked") }
+                good = good && state().allSatisfy { $0.still != nil } // no gap
+                run(30) { state().allSatisfy(\.live) }
+                back.append(Int((CACurrentMediaTime() - began) * 1000))
+                run(1.5)
+                good = good && Surfaces.shared.frames(ids[0]) > drew + 20 && state().allSatisfy { $0.still == nil }
+                all("default")
+                run(30, until: asleep)
+                good = good && asleep()
+                run(3.5) // what was freed goes back to the system a little later
+                after.append(memory())
+                print("       \(id): round \(i + 1), \(after[i]) MB")
+            } }
+            check("\(id): comes back each time", good)
+            print("       \(id): ms until it moved again: \(back)")
+            print("       \(id): MB at rest after each round: \(after)")
+            check("\(id): locked \(rounds) times, \(after.last! - after[1]) MB more at rest from the second to the last", after.last! - after[1] < 30)
             exit(well ? 0 : 1)
         }
 
         // --displays scene: what it takes as the wallpaper of two displays, a MacBook's own and one in 4K
         if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--displays" {
-            let id = CommandLine.arguments[2], places = [(CGSize(width: 1710, height: 1112), CGFloat(2)), (CGSize(width: 3840, height: 2160), 1)].map { (size, scale) -> (UUID, Wish) in
+            ScenePicture.patience = 1e6 // this is about the scene itself
+            let id = CommandLine.arguments[2], places = displays.map { (size, scale) -> (UUID, Wish) in
                 var wish = Wish(nil)
                 (wish.size, wish.scale, wish.mode, wish.activity, wish.choice) = (size, scale, "locked", "active", id)
                 return (UUID(), wish)

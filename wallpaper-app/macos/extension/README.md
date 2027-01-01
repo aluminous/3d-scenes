@@ -30,7 +30,11 @@ Then choose a scene in System Settings, under Wallpaper, in "3D scenes (trial)".
 
 **When it moves:** on the lock screen, as the screen saver and in the preview in System Settings, at 30 frames a second. On the desktop it slows down to a stop over two and a half seconds, and then draws nothing at all (`Tempo::rest`). The same goes for low power mode and a hot Mac. The time of day is that of the clock whenever the state changes, and stands still with the picture.
 
-**One scene for all displays:** surfaces that show the same scene share one copy of it (`Shared` in `Pictures.swift`). It is drawn once, for the display with the most pixels. The others get a copy of that picture, cut to their shape (`also` in `../../adapter/abi.rs`). So a MacBook's own display shows a little less at the left and right than it would alone, as a 4K one is wider. The preview in System Settings has a small copy of its own, because it moves while the desktop rests.
+**One scene for all displays:** surfaces that show the same scene share one copy of it (`Shared` in `Pictures.swift`). It is drawn once, for the display with the most pixels. The others show the same picture scaled to cover: evenly, so nothing is squished, with what sticks out cut off on both sides (`also` in `../../adapter/abi.rs`). A MacBook's own display loses about 7% at the left and at the right of a 4K picture, as it is less wide. The preview in System Settings has a small copy of its own, because it moves while the desktop rests.
+
+**No scene at rest:** ten seconds after everything has come to rest, the scene gives one last picture, the displays fade to that, and the scene is closed with all its memory (`Player::doze`). All displays share the picture, and snapshots are made from it. When it has to move again, as on the lock screen, the scene loads out of sight and fades in over the picture after about a second. Scenes that can hand over their moment (`Core::leave`) go on where they were; the windy hill and the cube of sea can't yet, so their clouds and waves are others after the fade.
+
+**Large blocks of memory** are taken from the system and given back to it directly (`../../adapter/memory.rs`). `free` kept them, and found no use for them when the scene was loaded again: 37 MB more each time with the windy hill.
 
 **Snapshots:** the agent asks for a still when it changes between screens. If the scene has none within a second, as while it loads, the picture of its tile is given instead, because no answer shows as a grey screen.
 
@@ -56,15 +60,27 @@ On macOS 27.3 (26C62) with an M5, a built-in display (3420x2224) and a 4K one, o
 | Moving, one scene for both | 185 of 180 frames in 6 s on both, the windy hill too (`--check`, with the Mac less busy) |
 | Unlocked | 84 to 86 more frames in three seconds, then none. 0.00 s of processor time in 12 s on the desktop |
 | First picture | 0.5 to 2.2 s after the agent asks, and more than 10 s the very first time, when Metal compiles the shaders. The tile's picture is there meanwhile |
-| Memory in `--check`, with the sizes of two displays | the windy hill 2171 MB in motion and 1484 MB at rest when each display had its own scene, 1265 and 1008 MB with one for both; the cube of sea 604 and 290 MB, now 307 and 147 MB |
-| Memory as the real wallpaper, windy hill at rest on both displays | 985 MB with a scene for each, 708 MB with one for both, just after the start |
-| Choosing 50 times fast | the layers and the scenes all go (`--check`). Each time a scene is loaded, 7 to 15 MB stay, for a reason not found yet; 50 fast choices of the same scene load it once |
+| Memory in `--check`, with the sizes of two displays | see below |
+| Memory as the real wallpaper, windy hill at rest on both displays | 985 MB with a scene for each, 708 MB with one for both. Not measured yet with the scene closed at rest |
+| Choosing 50 times fast | the layers and the scenes all go, and so does their memory (`--check`) |
+| Locked and unlocked 8 times | 0 to 8 MB more at the end (`--check`) |
+| The scene comes back after a rest | 0.6 to 2.2 s until the windy hill moves, 0.2 to 0.5 s for the cube of sea, in `--check` on a busy Mac. The picture stays meanwhile |
+| Does the picture that stays look like the last frame? | off by 0.2 (windy hill) and 0.6 (cube of sea) of 255 on average |
 | A display plugged in and out 16 times | no memory stays |
 | The extension dies | the agent notices, but **does not start it again**; not within 90 s. After `killall WallpaperAgent` it was back within half a second. A finished app needs something that watches for this |
 
+Memory in `--check`, in MB:
+
+| | A scene for each display | One for both | The same, closed at rest |
+|---|---|---|---|
+| Windy hill, moving | 2171 | 1265 | 1028 to 1206 |
+| Windy hill, at rest | 1484 | 1008 | 156, and 202 after it has been locked |
+| Cube of sea, moving | 604 | 307 | 298 to 326 |
+| Cube of sea, at rest | 290 | 147 | 56, and 76 after it has been locked |
+
 Not tried yet: the screen saver, changing Spaces, connecting and disconnecting a display, sleep, a return to it after 15 minutes with another wallpaper, HDR, power in watts, and a comparison by eye with the web version. Nobody has looked for grey frames in a recording either.
 
-What a real app would need next: still less memory (the windy hill alone takes most of a gigabyte in 4K), something that restarts the agent, and a signature that other Macs accept.
+What a real app would need next: something that restarts the agent, a signature that other Macs accept, and less memory while it moves (the windy hill takes more than a gigabyte in 4K).
 
 ## Where this comes from
 

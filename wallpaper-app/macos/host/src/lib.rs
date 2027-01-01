@@ -1,4 +1,7 @@
 //! The drawing thread of `shell`, in C calls for the wallpaper extension in `../extension`. What each call does is written in `host.h` there.
+#[path = "../../../adapter/memory.rs"]
+mod memory;
+
 use serde_json::Value;
 use shell::{abi::MAX_SETTINGS, player::{Files, Look, Player}, window::Window};
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -35,6 +38,10 @@ pub unsafe extern "C" fn player_clock(p: *const Player, hour: f32) { (*p).clock(
 pub unsafe extern "C" fn player_present(p: *const Player, moving: bool) { (*p).present(moving) }
 #[no_mangle]
 pub unsafe extern "C" fn player_hide(p: *const Player) { (*p).show(false) }
+#[no_mangle]
+pub unsafe extern "C" fn player_doze(p: *const Player) { (*p).doze() }
+#[no_mangle]
+pub unsafe extern "C" fn player_wake(p: *const Player) { (*p).wake() }
 #[no_mangle]
 pub unsafe extern "C" fn player_pace(p: *const Player, screen: f32) { (*p).screen(screen) }
 #[no_mangle]

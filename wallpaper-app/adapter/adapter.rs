@@ -10,6 +10,9 @@ mod finish;
 #[cfg_attr(target_os = "macos", path = "metal.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "driver.rs")]
 mod driver;
+#[cfg(target_os = "macos")]
+#[path = "memory.rs"]
+mod memory;
 
 use abi::*;
 use driver::{note, Kept};

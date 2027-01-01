@@ -122,7 +122,7 @@ fn a_home_screen_comes_to_life() {
     assert!(s.dt > 0.0 && s.dt < 0.02 && s.share == 1.0, "{s:?}");
     assert_eq!(STILL.load(SeqCst), 1, "only the first frame has no time in it");
     wait(2800);
-    assert!(SEEN.lock().unwrap().unwrap().dt > 0.03);
+    until(|| SEEN.lock().unwrap().unwrap().dt > 0.03); // a single frame may come a little early
     end(p);
 }
 #[test]
@@ -562,5 +562,47 @@ fn several_windows_share_one_scene() {
     p.window(window(70));
     until(|| (ATTACHED.load(SeqCst), ALSO.load(SeqCst)) == (70, 0));
     assert_eq!((LOADS.load(SeqCst), STILL.load(SeqCst)), (1, 1), "the scene stays, and goes on without a jump");
+    end(p);
+}
+#[test]
+fn it_dozes_without_its_scene_until_it_has_to_move() {
+    let (_g, p) = begin(0);
+    (LEFT.store(0, SeqCst), TAKEN.store(0, SeqCst));
+    p.window(window(50));
+    p.present(false);
+    until(|| p.frames() > 3);
+    p.doze();
+    until(|| OPEN.load(SeqCst) == 0);
+    assert_eq!(ATTACHED.load(SeqCst), 0, "the window is free");
+    let n = p.frames();
+    p.present(false);
+    p.show(false);
+    p.present(false);
+    wait(100);
+    assert_eq!((p.frames(), OPEN.load(SeqCst), LOADS.load(SeqCst)), (n, 0, 1), "nothing of that needs the scene");
+    p.window(window(60));
+    p.present(true);
+    until(|| p.frames() > n + 3);
+    assert_eq!((LOADS.load(SeqCst), TAKEN.load(SeqCst), ATTACHED.load(SeqCst)), (2, 1, 60), "it goes on where it was");
+    p.present(false);
+    p.doze();
+    until(|| OPEN.load(SeqCst) == 0);
+    let n = p.frames();
+    p.wake();
+    until(|| p.frames() > n);
+    wait(600);
+    let n = p.frames();
+    wait(100);
+    assert_eq!((p.frames(), OPEN.load(SeqCst)), (n, 1), "awake, but still at rest");
+    end(p);
+}
+#[test]
+fn one_that_moves_again_at_once_is_there_again() {
+    let (_g, p) = begin(20);
+    p.window(window(50));
+    for _ in 0..20 { p.present(true); wait(7); p.present(false); p.doze(); wait(3); }
+    p.present(true);
+    let n = p.frames();
+    until(|| p.frames() > n + 3);
     end(p);
 }

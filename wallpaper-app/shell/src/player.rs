@@ -64,6 +64,7 @@ struct State {
     still: Option<PathBuf>, // where to keep the last picture
     quit: bool,
     rest: bool, // free the scene's memory once out of sight
+    dozing: bool, // do without the scene, though in sight, until it has to move
     look: Look,
     clock: Clock,
     motion: Motion,
@@ -130,7 +131,7 @@ impl Player {
         let now = Instant::now();
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
-                window: None, id: 0, held: 0, visible: false, fresh: false, resumed: false, tempo: Tempo::default(), covered: false, still: None, quit: false, rest: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
+                window: None, id: 0, held: 0, visible: false, fresh: false, resumed: false, tempo: Tempo::default(), covered: false, still: None, quit: false, rest: false, dozing: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
                 motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], screen: f32::MAX, headroom: 1.0, hands: None, frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None, wanted: Vec::new(), others: Vec::new(),
             }),
             wake: Condvar::new(),
@@ -158,14 +159,19 @@ impl Player {
     }
     pub fn show(&self, visible: bool) { self.show_as(visible, true) }
     /// The same, but not `at_once` it is a still picture at first, which comes to life by and by.
-    pub fn show_as(&self, visible: bool, at_once: bool) { self.change(|s| { if visible && !s.visible { s.fresh = true; s.resumed = false; s.tempo = Tempo::new(at_once); s.motion.rest(); s.rest = false; s.tally = Tally::new(); } s.visible = visible; if !visible { s.covered = false; s.touch[2] = 0.0; if let Some(h) = &mut s.hands { h.let_go(); } } }) }
+    pub fn show_as(&self, visible: bool, at_once: bool) { self.change(|s| { if visible && !s.visible { s.fresh = true; s.resumed = false; s.tempo = Tempo::new(at_once); s.motion.rest(); (s.rest, s.dozing) = (false, false); s.tally = Tally::new(); } s.visible = visible; if !visible { s.covered = false; s.touch[2] = 0.0; if let Some(h) = &mut s.hands { h.let_go(); } } }) }
     /// In sight, as a wallpaper on a Mac: `moving`, as on the lock screen, or coming to rest. Once at rest nothing is drawn. It goes on where it was, without a jump.
     pub fn present(&self, moving: bool) {
         self.change(|s| {
             if !s.visible { (s.resumed, s.visible, s.rest, s.tempo) = (true, true, false, Tempo::new(moving)); }
             s.tempo.rest(!moving);
+            if moving { s.dozing = false; }
         })
     }
+    /// Lets go of the scene and all its memory, in sight or not, while somebody else shows the last picture. It loads again and goes on once it is to move, or on `wake`.
+    pub fn doze(&self) { self.change(|s| s.dozing = true) }
+    /// Loads the scene again, even if it is to be at rest, for example to draw in another size.
+    pub fn wake(&self) { self.change(|s| { s.dozing = false; s.tempo.settle(); s.tempo.again(); }) }
     /// The picture that it shows just now, `width` * `height` * 4 bytes, even while it is out of sight. None if that takes longer than `patience`, as while it loads.
     pub fn picture(&self, width: u32, height: u32, patience: Duration) -> Option<Vec<u8>> {
         let (to, from) = channel();
@@ -185,7 +191,7 @@ impl Player {
         s.tempo.hurry();
     }
     /// Comes into sight as if it had never been out of it, for example in the window of another screen: no jump, and no still picture.
-    pub fn go_on(&self) { self.change(|s| { s.rest = false; s.resumed |= !s.visible; s.visible = true; }) }
+    pub fn go_on(&self) { self.change(|s| { (s.rest, s.dozing) = (false, false); s.resumed |= !s.visible; s.visible = true; }) }
     /// It shows only through something blurred: fewer and smaller pictures will do.
     pub fn cover(&self, covered: bool) { self.change(|s| s.covered = covered && s.visible) }
     /// Keeps the last picture in files whose names begin like this, to show while the scene loads the next time. None for no more of that.
@@ -293,7 +299,15 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         }
         if on.as_ref().is_some_and(|o| o.id != s.id || o.quality != s.look.quality) { drop(s); release(&scene, &mut on); s = shared.lock(); continue; }
         if s.rest && scene.is_some() { s.rest = false; drop(s); release(&scene, &mut on); (scene, latest) = (None, None); s = shared.lock(); continue; }
-        let Some(window) = s.window.clone().filter(|w| s.visible && w.width > 0 && w.height > 0) else {
+        if s.dozing && scene.is_some() {
+            drop(s);
+            release(&scene, &mut on);
+            if let Some(x) = scene.take() { unsafe { (api.leave)(x.p) } }
+            latest = None;
+            s = shared.lock();
+            continue;
+        }
+        let Some(window) = s.window.clone().filter(|w| s.visible && !s.dozing && w.width > 0 && w.height > 0) else {
             s = shared.wake.wait(s).unwrap_or_else(|e| e.into_inner());
             (last, next, seen, busy, missed) = (None, Instant::now(), None, None, Moves::default());
             continue;

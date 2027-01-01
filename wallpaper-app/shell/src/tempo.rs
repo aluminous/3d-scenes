@@ -22,6 +22,8 @@ impl Tempo {
     pub fn rest(&mut self, rest: bool) {
         if rest != self.rest { (self.rest, self.hurry, self.drawn) = (rest, !rest, 0); }
     }
+    /// It was out of sight while it came to rest, so nobody has to see how.
+    pub fn settle(&mut self) { if self.rest { self.risen = 0.0; } }
     /// The picture has to be drawn again, as the window or the settings are others, even if nothing moves.
     pub fn again(&mut self) { if self.rest { self.drawn = 0; } }
     /// It has come to rest, and nothing will change by itself.
