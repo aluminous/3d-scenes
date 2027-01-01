@@ -121,12 +121,17 @@ pub fn paint(theme: Theme, variant: u8) -> u8 {
     theme as u8 * VARIANTS + variant % VARIANTS
 }
 
+/// The colour scheme of a paint.
+pub fn theme(paint: u8) -> Theme {
+    THEMES[(paint % LINE / VARIANTS) as usize]
+}
+
 /// All paints: those of [`paint`], and the same with [`LINE`], with [`LEAD_ON`], and with both.
 pub const PAINTS: u8 = 2 * LEAD_ON;
 pub fn paints() -> Vec<Paint> {
     (0..PAINTS)
         .map(|i| {
-            let mut p = scheme(THEMES[(i % LINE / VARIANTS) as usize], i % VARIANTS);
+            let mut p = scheme(theme(i), i % VARIANTS);
             if i & LINE != 0 {
                 p.skins[Role::PoolFloor as usize].colour = p.accent;
             }

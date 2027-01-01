@@ -133,16 +133,18 @@ impl Maze {
         works
     }
 
-    /// Good places for pictures in a block, the best first.
-    pub fn spots(&self, block: [i32; 2]) -> Vec<Spot> {
+    /// What there is to see in a whole block. Good places for pictures come first.
+    pub fn survey(&self, block: [i32; 2]) -> Works {
         let plan = self.plan(block);
-        // nothing is built for this: it is far away from everything
         let mut works = Works::survey();
         for id in 0..plan.rooms.len() {
             self.room(&mut works, &plan, id);
         }
         works.spots.sort_by(|a, b| b.worth.total_cmp(&a.worth));
-        works.spots
+        works
+    }
+    pub fn spots(&self, block: [i32; 2]) -> Vec<Spot> {
+        self.survey(block).spots
     }
 }
 

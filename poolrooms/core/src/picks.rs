@@ -1,7 +1,9 @@
 //! Chooses places to look at: the good ones of the maze, and never one that is much like those just seen.
 
 use crate::chance::Chance;
-use crate::maze::{Kind, Level, Maze, Mood, LANDMARKS};
+use crate::finish::{theme, Theme};
+use crate::math::V3;
+use crate::maze::{Kind, Level, Maze, Mood, Room, LANDMARKS};
 use crate::scene::Eye;
 use crate::site::Spot;
 use crate::stage::Light;
@@ -15,10 +17,15 @@ const HALLS: f64 = 3.5;
 const LEVELS: i32 = 7;
 const FAR: i32 = 60;
 
+/// How many pictures it remembers.
+const LAST: usize = 12;
+
 struct Found {
     spot: Spot,
     kind: Kind,
     mood: Mood,
+    /// Whether there is a toy in the room.
+    toy: bool,
 }
 
 pub struct Picks {
@@ -30,9 +37,8 @@ pub struct Picks {
     maze: Option<Maze>,
     found: Vec<Found>,
     looked: usize,
-    /// What the last pictures showed.
-    kinds: Vec<Kind>,
-    moods: Vec<Mood>,
+    /// The last pictures, the newest at the end.
+    last: Vec<Found>,
 }
 
 /// What kind of room a place is in, and how light it is there.
@@ -45,7 +51,7 @@ fn room(maze: &Maze, spot: &Spot) -> Option<(Kind, Mood)> {
 impl Picks {
     pub fn new(seed: u64, luck: u64) -> Self {
         let chance = Chance::at(luck, &[17]);
-        Self { seed, chance, light: Light::Any, maze: None, found: vec![], looked: 0, kinds: vec![], moods: vec![] }
+        Self { seed, chance, light: Light::Any, maze: None, found: vec![], looked: 0, last: vec![] }
     }
 
     /// Looks at one more block. Returns the next picture once there is enough to choose from.
@@ -82,24 +88,34 @@ impl Picks {
         }
         None
     }
-    /// A good place to begin, always the same: columns in a pool that the sun shines into.
+    /// A good place to begin, always the same: the sun shines through the roof onto white and blue columns in a pool.
     pub fn first(&mut self) -> (Maze, Eye) {
         let maze = Maze::new(Level { seed: self.seed, deep: 0 });
-        let mut blocks: Vec<_> = (0..49).map(|i| [i % 7 - 3, i / 7 - 3]).collect();
+        let mut blocks: Vec<_> = (-9..=9).flat_map(|z| (-9..=9).map(move |x| [x, z])).collect();
         blocks.sort_by_key(|[x, z]| x * x + z * z);
-        let sunny = |spot: &Spot| room(&maze, spot) == Some((Kind::Columns, Mood::Sun));
-        let found = blocks.iter().find_map(|b| maze.spots(*b).into_iter().rev().find(sunny));
-        let Spot { eye, to, fov, .. } = found.unwrap_or_else(|| maze.spots([0, 0])[0]);
-        (maze, Eye::looking(eye, to, fov))
+        // what the landmark of a block is can be told without a plan, and there are good places in all of them
+        let asked = |r: &Room| (r.kind, r.mood, theme(r.paint)) == (Kind::Columns, Mood::Sun, Theme::Cobalt);
+        let columns = blocks.iter().filter(|b| maze.level.landmark(**b) == Kind::Columns);
+        let block = columns.copied().find(|b| maze.plan(*b).rooms.iter().any(asked)).unwrap_or([0, 0]);
+        // the second of them looks across the pool
+        let spots = maze.spots(block);
+        let mut halls = spots.iter().filter(|s| room(&maze, s).is_some_and(|r| LANDMARKS.contains(&r.0)));
+        let Spot { eye, to, fov, .. } = halls.nth(1).unwrap_or(&spots[0]);
+        let eye = Eye::looking(*eye, *to, *fov);
+        (maze, eye)
     }
 
     fn look(&mut self, deep: i32) -> Option<(Maze, Eye)> {
         let level = Level { seed: self.seed, deep };
         let maze = self.maze.get_or_insert_with(|| Maze::new(level));
         let block = [0; 2].map(|_: i32| self.chance.whole(-FAR, FAR));
-        let spots = maze.spots(block).into_iter().filter_map(|spot| {
+        let works = maze.survey(block);
+        let place = |at: V3| maze.room_at([at[0], at[2]]);
+        let toys = works.things.iter().filter(|t| !t.kind.hull().is_empty());
+        let toys: Vec<_> = toys.map(|t| place(t.at)).collect();
+        let spots = works.spots.into_iter().filter_map(|spot| {
             let (kind, mood) = room(maze, &spot)?;
-            Some(Found { spot, kind, mood })
+            Some(Found { spot, kind, mood, toy: toys.contains(&place(spot.eye)) })
         });
         let light = self.light;
         self.found.extend(spots.filter(|f| light.likes(f.mood) == 1.));
@@ -108,24 +124,23 @@ impl Picks {
             return None;
         }
         // the longer ago one has seen the like, the better
-        let new = |ago: Option<usize>, long: usize| ago.map_or(1., |n| 0.03 + 0.5 * n as f64 / long as f64);
-        let weights: Vec<_> = (0..self.found.len())
-            .map(|i| {
-                let f = &self.found[i];
-                let kind = new(self.kinds.iter().rev().position(|k| *k == f.kind), 12);
-                let mood = new(self.moods.iter().rev().position(|m| *m == f.mood), 3);
-                let hall = if LANDMARKS.contains(&f.kind) { HALLS } else { 1. };
-                (i, f.spot.worth.powi(3) * hall * kind * mood)
-            })
-            .collect();
+        let new = |long: usize, like: &dyn Fn(&Found) -> bool| {
+            let ago = self.last.iter().rev().take(long).position(like);
+            ago.map_or(1., |n| 0.03 + 0.5 * n as f64 / long as f64)
+        };
+        let weigh = |(i, f): (usize, &Found)| {
+            let hall = if LANDMARKS.contains(&f.kind) { HALLS } else { 1. };
+            let toy = if f.toy { new(LAST, &|l| l.toy) } else { 1. };
+            let room = new(LAST, &|l| l.kind == f.kind) * new(3, &|l| l.mood == f.mood);
+            (i, f.spot.worth.powi(3) * hall * toy * room)
+        };
+        let weights: Vec<_> = self.found.iter().enumerate().map(weigh).collect();
         let best = self.found.swap_remove(self.chance.weigh(&weights));
         self.found.clear();
         self.looked = 0;
-        self.kinds.push(best.kind);
-        self.moods.push(best.mood);
-        self.kinds.drain(..self.kinds.len().saturating_sub(12));
-        self.moods.drain(..self.moods.len().saturating_sub(3));
         let Spot { eye, to, fov, .. } = best.spot;
+        self.last.push(best);
+        self.last.drain(..self.last.len().saturating_sub(LAST));
         Some((self.maze.take()?, Eye::looking(eye, to, fov)))
     }
 }
@@ -141,11 +156,14 @@ mod tests {
     fn pictures_differ() {
         let mut picks = Picks::new(7, 3);
         let mut kinds = Vec::new();
+        let mut toys = 0;
         for _ in 0..40 {
             let (maze, eye) = picks.any();
             let (block, id) = maze.room_at([eye.at[0], eye.at[2]]).expect("in a room");
             kinds.push(maze.plan(block).rooms[id].kind);
+            toys += usize::from(maze.sights((block, id)).things.iter().any(|t| !t.kind.hull().is_empty()));
         }
+        assert!((1..=6).contains(&toys), "toys in {toys} of them");
         assert!(kinds.iter().collect::<HashSet<_>>().len() > 12, "{kinds:?}");
         let twice = kinds.windows(2).filter(|w| w[0] == w[1]).count();
         assert!(twice < 4, "{kinds:?}");

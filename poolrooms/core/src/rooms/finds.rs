@@ -12,16 +12,16 @@ impl Plot<'_> {
         let wide = size(&water);
         let often = match self.kind {
             _ if wide < 9 => 0.,
-            Kind::Basin | Kind::Court | Kind::Arcades | Kind::Columns | Kind::Terraces | Kind::Slides => 0.24,
-            Kind::Sunroom | Kind::Shallow => 0.16,
-            Kind::Canal | Kind::DarkPool | Kind::Cistern => 0.13,
+            // pictures mostly show these
+            Kind::Basin | Kind::Court | Kind::Arcades | Kind::Columns | Kind::Terraces | Kind::Slides => 0.14,
+            Kind::Sunroom | Kind::Shallow | Kind::Canal | Kind::DarkPool | Kind::Cistern => 0.12,
             _ => 0.10,
         };
         let mut c = self.finds.clone();
         if !c.yes(often) {
             return;
         }
-        if wide >= 24 && c.yes(0.07) {
+        if wide >= 24 && c.yes(0.1) {
             return self.flock(water, &mut c);
         }
         let fits = |least: i32, often: f64| if wide >= least { often } else { 0. };
@@ -44,7 +44,7 @@ impl Plot<'_> {
         }
         self.look_at(at, 0.9 + 0.3 * c.unit());
     }
-    /// A whole crowd of ducks. One in some hundred rooms has it.
+    /// A whole crowd of ducks. One in a thousand rooms has it.
     fn flock(&mut self, water: [i32; 4], c: &mut Chance) {
         let mid = self.somewhere(water, 9, c);
         for i in 0..c.whole(9, 22) {
