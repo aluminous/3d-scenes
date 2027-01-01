@@ -53,22 +53,16 @@ adb install -r out/scenes-arm64-v8a-signed.apk
 
 - **Never commit the plain files.** `.gitignore` has them. After a change to one, `git secret hide` encrypts it again. A key that was ever pushed plain is lost, even if the commit is removed.
 - **Another person:** import their public GPG key, then `git secret reveal`, `git secret tell THEIR@ADDRESS`, `git secret hide`, and commit `.gitsecret` and the `.secret` files. Their name and address become public that way.
-- **GitHub** has a GPG key of its own, `aluminous CI`, as the secret `CI_GPG_PRIVATE_KEY` of the environment `release`, which only `main` can use. Only the job `sign` sees it.
-- **Another app:** a personal account has no secrets for all of its repositories, so each needs its own copy of CI's key. In the other repository, make an environment `release` for `main` only and run `git secret tell ci@aluminous.invalid`. Then, where CI's private key is in the keyring:
-
-```sh
-gpg --armor --export-secret-key ci@aluminous.invalid | gh secret set CI_GPG_PRIVATE_KEY --env release --repo aluminous/OTHER-REPOSITORY
-```
-
-If the apps move into a GitHub organization, this can become one secret of the organization.
+- **GitHub** has a GPG key of its own, `aluminous CI`, as the secret `CI_GPG_PRIVATE_KEY` of the environment `release`, which only `main` can use. Only the job `release / Sign` sees it.
+- **Another app:** what GitHub does after the build, signing and sending to Play, is a workflow that other apps can use, too: [aluminous/actions](https://github.com/aluminous/actions#android-release) says how to set one up.
 
 ## Google Play
 
-**What is merged into `main` goes to the internal testers**: after each build there the job `publish` rolls the signed bundle out on Google Play, with the text of `android/release-notes.txt` as what is new (at most 500 characters; change it along with what testers should know). Nothing goes to production this way.
+**What is merged into `main` goes to the internal testers**: after each build there the job `release / Publish to internal testers` rolls the signed bundle out on Google Play, with the text of `android/release-notes.txt` as what is new (at most 500 characters; change it along with what testers should know). Nothing goes to production this way. A newer merge cancels the run before it, so that of several in a row only the last goes out.
 
-Google takes only drafts from outside for an app that it still counts as a draft itself. Should it do so here, `publish` leaves one, in the place of the one before, and it is rolled out by hand in Play Console, under Internal testing. The run's page says which it was.
+Google takes only drafts from outside for an app that it still counts as a draft itself. Should it do so here, that job leaves one, in the place of the one before, and it is rolled out by hand in Play Console, under Internal testing. The run's page says which it was.
 
-`android/play.py` does the upload. GitHub has no key for it: Google lets in the environment `play` of this repository, which only `main` can use, as a service account. That account may only release Everpane to testing tracks. The environment's variables `PLAY_IDENTITY_PROVIDER` and `PLAY_SERVICE_ACCOUNT` say where to sign in and as whom; neither is a secret. To stop it, take the service account out of Play Console's users.
+GitHub has no key for Google: Google lets in the environment `play` of this repository, which only `main` can use, as a service account. That account may only release Everpane to testing tracks. The environment's variables `PLAY_IDENTITY_PROVIDER` and `PLAY_SERVICE_ACCOUNT` say where to sign in and as whom; neither is a secret. To stop it, take the service account out of Play Console's users.
 
 ## By hand
 
