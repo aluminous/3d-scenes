@@ -18,7 +18,9 @@ NOT_PAGES = {'wallpaper-app', 'controls', 'metalfx', 'shared'}
 # on the start page
 ICON = ROOT / 'wallpaper-app/brand/icon.svg'
 # pages that are no scenes: where each is in the site, and its file. They go out as they are, and are not in the list of scenes.
-PAGES = {'everpane/privacy': 'wallpaper-app/privacy.html'} # Google Play has this address
+PAGES = {'privacy': 'wallpaper-app/privacy.html'} # Google Play has this address
+# where a page was before: a copy left there would grow old
+GONE = ['everpane']
 # what several scenes are built with: a change there is one of theirs, too
 SHARED = ['controls', 'metalfx', 'shared/canvas', 'shared/timer', 'shared/web']
 
@@ -90,7 +92,7 @@ li a {{ display: block; padding: .5rem 0; }}
 <ul>
 {chr(10).join(links)}
 </ul>
-<p><a href="https://github.com/aluminous/3d-scenes">How they are made, and the source</a></p>
+<p><a href="https://github.com/aluminous/everpane">How they are made, and the source</a></p>
 </body>
 </html>
 '''
@@ -127,6 +129,8 @@ def assemble(built, site):
             shutil.rmtree(site / scene, ignore_errors=True)
             shutil.copytree(built / scene, site / scene)
             (site / scene / '.source').write_text(source(scene) + '\n')
+    for where in GONE:
+        shutil.rmtree(site / where, ignore_errors=True)
     for where, file in PAGES.items():
         (site / where).mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / file, site / where / 'index.html')
