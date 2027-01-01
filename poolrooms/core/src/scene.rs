@@ -129,7 +129,7 @@ pub struct Scene {
     thing_shapes: (Buffer, Buffer),
     thing_list: Buffer,
     /// In the picture, and in those for the water.
-    thing_look: [RenderPipeline; 2],
+    thing_look: [RenderPipeline; 3],
     /// Whether glazed walls mirror the room. That takes a ray through it for every pixel of them.
     pub mirrors: bool,
     /// The slide around somebody who is in one, whether nothing but that can be seen, and otherwise from where on the maze is.
@@ -153,7 +153,7 @@ pub struct Scene {
     pub ease: f64,
     frame: BindGroup,
     /// Tiles as they are, in the pictures for the water, and with the room in them.
-    surface_look: [RenderPipeline; 2],
+    surface_look: [RenderPipeline; 3],
     mirror_look: Option<RenderPipeline>,
     water_look: RenderPipeline,
     tube_look: RenderPipeline,
@@ -239,7 +239,7 @@ impl Scene {
                 thing_list.as_entire_binding(),
             ],
         );
-        let surfaces = |label, fragment, layouts, samples| {
+        let surfaces = |label, fragment, layouts, unseen, samples| {
             gpu.pipeline(&Look {
                 label,
                 module: &module,
@@ -250,14 +250,20 @@ impl Scene {
                 targets: &[COLOUR],
                 depth: Some(Hides::Yes),
                 blend: Blend::Over,
-                closed: false,
+                unseen: Some(unseen),
                 samples,
             })
         };
         let all = [&frame_layout, &near_layout, &water_layout];
-        let surface_look =
-            [surfaces("tiles", "glazed", &all, SAMPLES), surfaces("tiles for the water", "tiles", &all[..2], 1)];
-        let mirror_look = quality.mirrors.then(|| surfaces("tiles that mirror", "mirrors", &all, SAMPLES));
+        // Only fronts are drawn: otherwise one would look into pillars from above in the picture of what is under water, as that ends at
+        // the surface, and floors would hide in the mirror what is above them. There all is upside down, and corners go round the other
+        // way.
+        let surface_look = [
+            surfaces("tiles", "glazed", &all, Face::Back, SAMPLES),
+            surfaces("tiles upside down", "tiles", &all[..2], Face::Front, 1),
+            surfaces("tiles under water", "tiles", &all[..2], Face::Back, 1),
+        ];
+        let mirror_look = quality.mirrors.then(|| surfaces("tiles that mirror", "mirrors", &all, Face::Back, SAMPLES));
         let toys = gpu.module("things", shaders::toys(quality));
         let shapes = Shapes::new();
         let point = VertexBufferLayout {
@@ -265,8 +271,12 @@ impl Scene {
             step_mode: VertexStepMode::Vertex,
             attributes: &vertex_attr_array![0 => Float32x3, 1 => Snorm8x4],
         };
-        let thing_look = [("things", "toy", SAMPLES), ("things for the water", "toy_for_water", 1)].map(|look| {
-            let (label, fragment, samples) = look;
+        let thing_look = [
+            ("things", "toy", Face::Back, SAMPLES),
+            ("things upside down", "toy_for_water", Face::Front, 1),
+            ("things under water", "toy_for_water", Face::Back, 1),
+        ]
+        .map(|(label, fragment, unseen, samples)| {
             gpu.pipeline(&Look {
                 label,
                 module: &toys,
@@ -277,7 +287,7 @@ impl Scene {
                 targets: &[COLOUR],
                 depth: Some(Hides::Yes),
                 blend: Blend::Over,
-                closed: false,
+                unseen: Some(unseen),
                 samples,
             })
         });
@@ -300,7 +310,7 @@ impl Scene {
             targets: &[COLOUR],
             depth: Some(Hides::Yes),
             blend: Blend::Over,
-            closed: false,
+            unseen: None,
             samples: SAMPLES,
         });
         let tube_layout = gpu.layout("tube", both, &[Kind::Uniform]);
@@ -314,7 +324,7 @@ impl Scene {
             targets: &[COLOUR],
             depth: Some(Hides::Yes),
             blend: Blend::Veil,
-            closed: false,
+            unseen: None,
             samples: SAMPLES,
         });
         let tube = gpu.buffer("tube", BufferUsages::UNIFORM, size_of::<Tube>() as u64);
@@ -549,7 +559,7 @@ impl Scene {
         let below = [(1u32, "mirror", &c.mirror), (2, "under water", &c.under)];
         for (i, name, [colour, depth]) in below.into_iter().filter(|_| !self.hidden) {
             let mut pass = gpu.draw(&mut encoder, name, &[Some(paint(colour, None))], Some(depths(depth, true)));
-            pass.set_pipeline(&self.surface_look[1]);
+            pass.set_pipeline(&self.surface_look[i as usize]);
             pass.set_bind_group(0, &self.frame, &[i * SLOT as u32]);
             pass.set_bind_group(1, &self.near.group, &[]);
             for c in &seen {
@@ -561,7 +571,7 @@ impl Scene {
                     draw_chunk(&mut pass, c, range);
                 }
             }
-            draw_things(&mut pass, &self.thing_look[1], i == 1);
+            draw_things(&mut pass, &self.thing_look[i as usize], i == 1);
         }
         let colours = [Some(paint(&c.many, Some(&c.whole_view)))];
         let mut pass = gpu.draw(&mut encoder, "scene", &colours, Some(depths(&c.many_depth, false)));

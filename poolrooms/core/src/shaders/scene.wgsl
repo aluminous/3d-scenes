@@ -212,8 +212,6 @@ fn surface(in: Corner, @builtin(instance_index) which: u32) -> Surface {
     if (view.ahead.w == 1.0) { seen.y = -seen.y; }
     if (view.ahead.w == 2.0) { seen = seems(seen); }
     out.clip = view.clip * vec4f(seen, 1.0);
-    // no floor is ever seen from below: it would hide in the mirror what is above it
-    if (view.ahead.w == 1.0 && in.up.y > 0.7) { out.clip = vec4f(0.0, 0.0, -1.0, 1.0); }
     return out;
 }
 
@@ -583,6 +581,24 @@ fn deep_at(pixel: vec2i, v: vec3f, far: f32) -> f32 {
     return far_away(textureLoad(under_depth, clamp(pixel, vec2i(0), vec2i(textureDimensions(under_depth)) - 1), 0), v) - far;
 }
 
+// Where one sees what lies `deep` tiles away from `p` in the direction `w`, under water.
+fn led(p: vec3f, w: vec3f, deep: f32) -> vec3f {
+    let q = p + w * clamp(deep, 0.0, 100.0);
+    return seems(vec3f(q.x, min(q.y, -0.01), q.z));
+}
+
+// How far under the surface that lies which the picture shows where `q` is: the nearest of the four pixels that go into its colour.
+fn found_at(q: vec3f) -> f32 {
+    let size = vec2i(textureDimensions(under_depth));
+    let at = vec2i(floor(on_screen(q) * vec2f(size) - 0.5));
+    var depth = 0.0;
+    for (var k = 0; k < 4; k++) {
+        depth = max(depth, textureLoad(under_depth, clamp(at + vec2i(k & 1, k >> 1u), vec2i(0), size - 1), 0));
+    }
+    let v = normalize(q - view.eye.xyz);
+    return far_away(depth, v) - view.eye.y / max(-v.y, 1e-3);
+}
+
 @fragment
 fn water(in: Water) -> @location(0) vec4f {
     let right = dpdx(in.at);
@@ -624,8 +640,12 @@ fn water(in: Water) -> @location(0) vec4f {
         }
     }
     let w = refract(v, n, 1.0 / DENSE);
-    let bottom = p + right * beside.x + down * beside.y + w * clamp(deep, 0.0, 100.0);
-    var below_ = textureSampleLevel(under, smooth_, on_screen(seems(vec3f(bottom.x, min(bottom.y, -0.01), bottom.z))), 0.0);
+    let from_ = p + right * beside.x + down * beside.y;
+    var q = led(from_, w, deep);
+    // Something nearer may hide that, like a pillar that the wave only leads the eye past: what is near is hardly shifted.
+    let found = found_at(q);
+    if (found < deep - 0.5) { q = led(from_, w, found); }
+    var below_ = textureSampleLevel(under, smooth_, on_screen(q), 0.0);
     if (below_.w < 0.9) { below_ = textureLoad(under, here + vec2i(beside), 0); }
 
     let share = fresnel(max(dot(-v, n), 0.0));

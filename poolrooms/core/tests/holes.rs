@@ -17,10 +17,10 @@ use std::collections::{BTreeMap, HashMap};
 const BOX: f64 = 4.;
 const STEP: f64 = 0.5;
 
+/// The graphics card draws it only for those who see its corners go round to the left.
 #[derive(Clone, Copy)]
 struct Triangle {
     at: [V3; 3],
-    up: V3,
 }
 /// One block of the maze, and all that is drawn of it.
 struct Land {
@@ -47,8 +47,7 @@ impl Land {
                     let near: V3 = std::array::from_fn(|k| f64::from(c.at[k]) / 256.);
                     add(corner, near)
                 });
-                let up = std::array::from_fn(|k| corners.iter().map(|c| f64::from(c.up[k])).sum());
-                land.add(Triangle { at, up });
+                land.add(Triangle { at });
             }
             land.solid.push(works.solid);
             land.tubes.extend(works.slides.into_iter().filter(|s| !s.leaves).map(|s| s.way));
@@ -111,11 +110,11 @@ impl Land {
 }
 impl Triangle {
     fn meets(&self, from: V3, way: V3, far: f64) -> bool {
-        if dot(self.up, way) >= 0. {
-            return false;
-        }
         let [a, b, c] = self.at;
         let (u, v) = (sub(b, a), sub(c, a));
+        if dot(cross(u, v), way) >= 0. {
+            return false;
+        }
         let p = cross(way, v);
         let size = dot(u, p);
         if size.abs() < 1e-12 {

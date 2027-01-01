@@ -96,8 +96,8 @@ pub struct Look<'a> {
     pub targets: &'a [TextureFormat],
     pub depth: Option<Hides>,
     pub blend: Blend,
-    /// What faces away need not be drawn.
-    pub closed: bool,
+    /// The side from which a triangle is not seen.
+    pub unseen: Option<Face>,
     pub samples: u32,
 }
 /// How something and its surroundings hide each other.
@@ -141,7 +141,7 @@ impl Look<'_> {
             targets,
             depth: None,
             blend: Blend::Over,
-            closed: false,
+            unseen: None,
             samples: 1,
         }
     }
@@ -256,7 +256,7 @@ impl Gpu {
                 compilation_options: Default::default(),
                 buffers: look.buffers,
             },
-            primitive: PrimitiveState { cull_mode: look.closed.then_some(Face::Back), ..Default::default() },
+            primitive: PrimitiveState { cull_mode: look.unseen, ..Default::default() },
             depth_stencil: look.depth.map(|hides| DepthStencilState {
                 format: DEPTH,
                 depth_write_enabled: Some(hides != Hides::Never),

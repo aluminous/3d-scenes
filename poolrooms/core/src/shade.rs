@@ -66,7 +66,7 @@ impl Shade {
                 targets: &[],
                 depth: Some(hides),
                 blend: Blend::Over,
-                closed: false,
+                unseen: None,
                 samples: 1,
             })
         };

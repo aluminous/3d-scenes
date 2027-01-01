@@ -189,7 +189,7 @@ fn cuts(sheet: &Sheet, places: &[Vec<f64>; 2]) -> [Vec<f64>; 2] {
     })
 }
 
-/// Two triangles for each piece, going round the right way for whoever sees the front.
+/// Two triangles for each piece, going round the right way for whoever sees the front: nobody else sees them.
 fn weave(to: &mut Vec<u32>, corners: &[Corner], first: usize, [w, h]: [usize; 2]) {
     let id = |i: usize, j: usize| (first + j * w + i) as u32;
     for j in 1..h {
@@ -199,7 +199,8 @@ fn weave(to: &mut Vec<u32>, corners: &[Corner], first: usize, [w, h]: [usize; 2]
             let side = |a: usize, b: usize| -> V3 { std::array::from_fn(|k| at[b][k] - at[a][k]) };
             let up: V3 = std::array::from_fn(|k| f64::from(corners[four[0] as usize].up[k]));
             let [a, b, c, d] = four;
-            to.extend(if dot(cross(side(0, 1), side(0, 2)), up) > 0. {
+            // in the middle of a ring without a hole two corners are at the same place
+            to.extend(if dot(cross(side(0, 2), side(1, 3)), up) > 0. {
                 [a, b, c, a, c, d]
             } else {
                 [a, c, b, a, d, c]
@@ -391,6 +392,8 @@ mod tests {
     use super::*;
     use crate::faces::faces;
     use crate::finish::{light, paints, DAY};
+    use crate::maze::{Kind, Level, Maze};
+    use crate::near::Maze as _;
     use crate::solid::{cuboid, Solid};
 
     fn room() -> Mesh {
@@ -413,6 +416,26 @@ mod tests {
         let l = m.lights[0];
         assert_eq!((l.at, l.up), ([90., 20., 152.], [0., -1., 0.]));
         assert_eq!((len(l.u), len(l.v)), (10., 12.));
+    }
+
+    /// Only the front of a triangle is drawn, and which side that is the card knows from the way its corners go round.
+    #[test]
+    fn corners_go_round_the_front() {
+        let maze = Maze::new(Level { seed: 7, deep: 0 });
+        let block = (0..).map(|x| [x, 0]).find(|b| maze.level.landmark(*b) == Kind::Slides).unwrap();
+        for i in 0..16 {
+            let works = maze.build([block[0] * 4 + i % 4, block[1] * 4 + i / 4]);
+            let mut sheets = faces(&works.solid, &works.paints);
+            sheets.extend(works.sheets);
+            let m = mesh(works.solid.at, &sheets, &works.lamps, 192, 1.);
+            for three in m.above.chunks(3).chain(m.under.chunks(3)) {
+                let corners = [0, 1, 2].map(|k| m.corners[three[k] as usize]);
+                let [a, b, c] = corners.map(|c| [0, 1, 2].map(|k| f64::from(c.at[k]) / 256.));
+                let front = cross(sub(b, a), sub(c, a));
+                let up = corners.iter().fold([0.; 3], |sum, c| add(sum, [0, 1, 2].map(|k| f64::from(c.up[k]))));
+                assert!(len(front) < 1e-3 || dot(front, up) > 0., "{a:?} {b:?} {c:?} shows its back, up is {up:?}");
+            }
+        }
     }
 
     /// However the walls of a room are cut into sheets, light is measured at the same places on both sides of a cut.
