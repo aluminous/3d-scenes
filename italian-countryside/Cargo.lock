@@ -317,9 +317,20 @@ name = "italian-countryside"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "controls",
  "glam",
  "timer",
  "wgpu",
+]
+
+[[package]]
+name = "italian-countryside-app"
+version = "0.1.0"
+dependencies = [
+ "controls",
+ "italian-countryside",
+ "wgpu",
+ "zune-jpeg",
 ]
 
 [[package]]

@@ -96,6 +96,8 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
     let mirrored = mix(around, env_at(vec3f(r.x, abs(r.y), r.z), rough), open);
     c = mix(c, mirrored, mirror(sat(dot(n, v)), rough, 0.021) * (1.0 - foam)) + e * min(ggx(n, v, l, max(rough, 0.09), 0.021), 6.0) * (1.0 - foam);
   } else {
+    // metal has no colour of its own but that of what it mirrors
+    let metal = thin;
     c = alb * (e * sat(nl) / PI);
     // bright ground beyond the shade throws light back into hollows
     c += alb * amb * mix(vec3f(ao), vec3f(1.0), alb * (1.0 - ao) * 0.6);
@@ -104,6 +106,14 @@ fn share(s: vec2f, p: vec3f, foot: f32, px: vec2i) -> f32 {
     c += e * ggx(n, v, l, rough, f0) * mix(smoothstep(1.0, 0.45, rough), 1.0, wet);
     let r = reflect(-v, n);
     c += env_at(r, rough) * mirror(sat(dot(n, v)), rough, f0) * ao * open * smoothstep(-0.25, 0.15, r.y) * mix(smoothstep(1.05, 0.5, rough), 1.0, wet);
+    if (metal > 0.0) {
+      let soft = 0.03 + 0.5 * rough;
+      let seen = mix(land_at(r.y), env_at(r, rough), smoothstep(0.05 - soft, 0.05 + soft, r.y));
+      // a true mirror of a clear sky passes for blue paint; the eye wants chrome paler than that
+      let pale = mix(seen, vec3f(lum(seen)), 0.62) * mix(1.0, 1.7, smoothstep(0.0, 0.5, r.y));
+      let shine = (pale * mix(vec3f(ao), vec3f(1.0), 0.35) + e * min(ggx(n, v, l, max(rough, 0.12), 1.0), 30.0));
+      c = mix(c, shine * mix(alb, vec3f(1.0), fresnel(sat(dot(n, v)), 0.0)), metal);
+    }
   }
   return vec4f(aerial(c, i.uv, dist), 1.0);
 }

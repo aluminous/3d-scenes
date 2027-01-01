@@ -3,6 +3,7 @@
     python3 pack.py            everything
     python3 pack.py ground     only the surfaces:  ../assets/ground/NAME_{c,n,m}.jpg; with names behind it, only those
     python3 pack.py plants     only the plants:    ../assets/plants{0,1}_{c,n,m}.jpg and ../core/src/atlas.rs
+    python3 pack.py app        half as large as those in ../assets, for the wallpaper app: ../app/assets/
 
 _c is colour. _n is normal x, normal y and roughness. _m is height and occlusion; for plants, the cut-out and how much
 light shines through. Sheet 0 of the plants has single blades, leaves, seed heads and flowers, sheet 1 whole twigs.
@@ -705,8 +706,23 @@ def plants():
                 f.write(f"pub const {group}: &[Cell] = &[{cells}];\n")
 
 
+def app():
+    total = 0
+    for path in sorted(OUT.glob("**/*.jpg")):
+        kind = path.stem[-1]
+        x = np.asarray(Image.open(path).convert("RGB"), float)
+        x = lin(x) if kind == "c" else x
+        x = (x[::2, ::2] + x[1::2, ::2] + x[::2, 1::2] + x[1::2, 1::2]) / 4
+        to = HERE.parent / "app/assets" / path.relative_to(OUT)
+        to.parent.mkdir(parents=True, exist_ok=True)
+        plant = path.stem.startswith("plants")
+        image(srgb(x) if kind == "c" else x).save(to, quality=80 if plant else 74, subsampling=0 if plant or kind != "c" else 2, optimize=True)
+        total += to.stat().st_size
+    print(f"app: {total / 1e6:.1f} MB")
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    jobs = {"ground": ground, "plants": plants}
+    jobs = {"ground": ground, "plants": plants, "app": app}
     for name in [n for n in sys.argv[1:] if n in jobs] or jobs:
         jobs[name]()

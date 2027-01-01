@@ -1,7 +1,7 @@
 //! Draws the scene to PNG files without a window.
 //!
 //! native [--size WxH] [--quality low|medium|high] [--scale SHARE] [--time] [--map FILE] [--assets FOLDER] SHOT...
-//! where SHOT is `out.png:key=value,key=value,...`; keys: hour, wind, frames, dt.
+//! where SHOT is `out.png:key=value,key=value,...`; keys: hour, wind, clouds, frames, dt.
 //! view=N looks from one of the views; pos=x/y/z (y above the ground), at=x/y/z and fov (upright, in degrees) change it
 //! from there on. s=N stands on the track so many metres from its beginning and looks along it.
 //! To act like a visitor while the frames run: walk=right/forward walks, turn=right/up turns by so many degrees a second,
@@ -169,6 +169,7 @@ fn main() {
             match k {
                 "hour" => e.settings.hour = v.parse().expect("number"),
                 "wind" => e.settings.wind = v.parse().expect("number"),
+                "clouds" => e.settings.clouds = v.parse().expect("number"),
                 "frames" => frames = v.parse().expect("number"),
                 "dt" => dt = v.parse().expect("number"),
                 "view" => eye = VIEWS[v.parse::<usize>().expect("number")].shot(tall),

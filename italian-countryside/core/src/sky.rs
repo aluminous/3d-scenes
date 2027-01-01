@@ -1,4 +1,4 @@
-//! Tables of the sky's light, its reflection and the ambient light. The sky is always clear.
+//! Tables of the sky's light, its reflection and the ambient light. The sky is clear, or has thin clouds of ice in it.
 
 use crate::frame::Frame;
 use crate::gfx::*;
@@ -26,6 +26,8 @@ pub struct Sky {
     env_mips: Vec<(BindGroup, [u32; 3])>,
     /// Sun that the tables were last made for.
     sun: Option<Vec4>,
+    /// How many clouds there were then.
+    clouds: f32,
 }
 
 impl Sky {
@@ -65,7 +67,7 @@ impl Sky {
         let p_sh = g.compute("ambient light", &[l0, &le], &envs, "cs_sh");
         let b_env = g.bind("environment", &le, &[R::V(&table.v), R::V(&env.mip_arr(0)), R::B(&sh)]);
         let env_mips = mips.prepare(g, &env);
-        Self { table, air, env, sh, p_sky, p_air, p_env, p_sh, b_sky, b_air, b_env, env_mips, sun: None }
+        Self { table, air, env, sh, p_sky, p_air, p_env, p_sh, b_sky, b_air, b_env, env_mips, sun: None, clouds: 0.0 }
     }
 
     pub fn update(&mut self, g: &Gfx, s: &Shared, mips: &MipGen, enc: &mut CommandEncoder, f: &Frame) {
@@ -74,6 +76,9 @@ impl Sky {
         pass.set_bind_group(1, &self.b_sky, &[]);
         // the tables stay as they are until the sun moves
         let moved = self.sun != Some(f.sun);
+        // clouds drift so slowly that what mirrors them need not hurry
+        let stale = moved || self.clouds != f.look.y || f.look.y > 0.0 && f.misc.x % 32.0 == 0.0;
+        self.clouds = f.look.y;
         if moved {
             self.sun = Some(f.sun);
             pass.set_pipeline(&self.p_sky);
@@ -82,7 +87,7 @@ impl Sky {
         pass.set_pipeline(&self.p_air);
         pass.set_bind_group(2, &self.b_air, &[]);
         pass.dispatch_workgroups(4, 4, 1);
-        if moved {
+        if stale {
             pass.set_pipeline(&self.p_env);
             pass.set_bind_group(1, &self.b_env, &[]);
             pass.dispatch_workgroups(16, 8, 1);

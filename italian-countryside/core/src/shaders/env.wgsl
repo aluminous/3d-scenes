@@ -3,7 +3,7 @@
 @group(1) @binding(1) var out_env: texture_storage_2d_array<rgba16float, write>;
 @group(1) @binding(2) var<storage, read_write> sh: array<vec4f, 9>;
 
-fn sky(d: vec3f) -> vec3f { return textureSampleLevel(t_sky, s_rep, sky_uv(d), 0.0).rgb; }
+fn sky(d: vec3f) -> vec3f { return clouded(textureSampleLevel(t_sky, s_rep, sky_uv(d), 0.0).rgb, d, 0.04); }
 
 @compute @workgroup_size(8, 8, 1)
 fn cs_env(@builtin(global_invocation_id) id: vec3u) {

@@ -196,7 +196,7 @@ pub struct Land {
 }
 
 /// A place on a line through points at even steps, by Catmull and Rom.
-fn curve<const D: usize>(p: &[[f32; D]], i: usize, t: f32) -> [f32; D] {
+pub fn curve<const D: usize>(p: &[[f32; D]], i: usize, t: f32) -> [f32; D] {
     let at = |k: isize| p[(i as isize + k).clamp(0, p.len() as isize - 1) as usize];
     let (a, b, c, d) = (at(-1), at(0), at(1), at(2));
     std::array::from_fn(|k| {

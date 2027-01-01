@@ -1,6 +1,7 @@
 //! Owns every pass and runs a frame.
 
 use crate::assets::{Loader, Pictures, Set};
+use crate::bike::Bike;
 use crate::camera::{Camera, NEAR};
 use crate::cliff::{Cliff, Wall};
 use crate::falls::Falls;
@@ -32,6 +33,8 @@ pub struct Settings {
     pub hour: f32,
     /// 0 to 1.
     pub wind: f32,
+    /// High thin clouds, from 0, none, to 1, strands all over the sky.
+    pub clouds: f32,
 }
 
 /// The hours of the day that the scene can show.
@@ -39,7 +42,7 @@ pub const HOURS: std::ops::RangeInclusive<f32> = 6.2..=17.9;
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { hour: 14.9, wind: 0.35 }
+        Self { hour: 14.9, wind: 0.35, clouds: 0.0 }
     }
 }
 
@@ -85,6 +88,15 @@ pub struct Sounds {
     pub track: f32,
 }
 
+/// What a scene goes on with when it is made again, for another quality.
+pub struct Moment {
+    visitor: Visitor,
+    camera: Camera,
+    settings: Settings,
+    time: f64,
+    gone: Vec2,
+}
+
 pub struct Engine {
     g: Gfx,
     s: Shared,
@@ -100,6 +112,7 @@ pub struct Engine {
     edge: Vec3,
     world: World,
     meadow: Meadow,
+    bike: Bike,
     shadows: Shadows,
     light: Light,
     post: Post,
@@ -109,9 +122,13 @@ pub struct Engine {
     trim: f32,
     pub camera: Camera,
     pub settings: Settings,
+    /// How far the head is turned to the right and up on top of what the visitor does, in radians; it moves a little, too.
+    pub lean: Vec2,
     time: f64,
     /// How far the gusts have travelled, going round where their pattern repeats.
     gone: Vec2,
+    /// Clouds come and go by and by.
+    clouds: f32,
     /// From 0, the picture stands still, to 1, it moves.
     stir: f32,
     frame: Frame,
@@ -174,10 +191,13 @@ impl Engine {
         let rocks = Rocks::new(&mut stage);
         fixed.extend(rocks.place(&land, &wall, &grown, &sown));
         fixed.extend(props::place(&mut stage, &land));
+        stage.name = "bicycle";
+        let bike = Bike::meshes(&mut stage);
         tick(0.72, "Sowing the meadow").await;
         let built = format!("{}, {} trees and bushes", stage.stats(), fixed.len());
         let meadow = Meadow::new(sown, fixed.len(), q.thick);
-        let copies = Copies::new(&g, fixed.len() + meadow.room());
+        let bike = Bike::new(bike, fixed.len() + meadow.room());
+        let copies = Copies::new(&g, fixed.len() + meadow.room() + Bike::ROOM);
         let maps = Maps::new(&g, &s, &land, &shade, &ground, &plants, &far, &copies);
         let shadows = Shadows::new(&g, q.shadow);
         let rings = Ground::new(&g, &s, &maps, &land, &shadows.layout);
@@ -210,6 +230,8 @@ impl Engine {
             edge,
             world,
             meadow,
+            bike,
+            lean: Vec2::ZERO,
             built,
             shadows,
             light,
@@ -221,12 +243,23 @@ impl Engine {
             settings: Settings::default(),
             time: 0.0,
             gone: Vec2::ZERO,
+            clouds: 0.0,
             stir: 0.0,
             frame: Frame::default(),
             scatter: scatter(),
             count: 0,
             scans: [ground, plants],
         }
+    }
+
+    /// Ends this scene. Another one can go on from there.
+    pub fn leave(self) -> Moment {
+        Moment { visitor: self.visitor, camera: self.camera, settings: self.settings, time: self.time, gone: self.gone }
+    }
+
+    pub fn go_on(&mut self, from: Moment) {
+        (self.visitor, self.camera, self.settings) = (from.visitor, from.camera, from.settings);
+        (self.time, self.gone, self.count) = (from.time, from.gone, 0);
     }
 
     fn fill_frame(&mut self, dt: f32) {
@@ -248,8 +281,13 @@ impl Engine {
         f.vp = c.proj(aspect, jitter) * view;
         f.vp_cur = c.proj(aspect, Vec2::ZERO) * view;
         f.vp_prev = if self.count == 0 { f.vp_cur } else { prev.vp_cur };
-        f.cam = c.pos.extend(self.time as f32);
+        // a clock that stays exact, however long this runs: the ripples' patterns end where it begins again
+        const AGAIN: f64 = 2.6 * 4000.0;
+        f.cam = c.pos.extend((self.time % AGAIN) as f32);
         f.cam_prev = if self.count == 0 { f.cam } else { prev.cam };
+        if f.cam_prev.w > f.cam.w {
+            f.cam_prev.w -= AGAIN as f32;
+        }
         f.right = c.right().extend(t.x);
         f.up = c.up().extend(t.y);
         f.fwd = c.fwd().extend(NEAR);
@@ -257,12 +295,16 @@ impl Engine {
         f.out_res = vec4(ow, oh, 1.0 / ow, 1.0 / oh);
         let sun = sky::sun_dir(self.settings.hour.clamp(*HOURS.start(), *HOURS.end()));
         f.sun = sun.extend(0.0);
+        let clouds = self.settings.clouds.clamp(0.0, 1.0);
+        let step = if self.count == 0 { 1.0 } else { dt / 3.0 };
+        self.clouds += (clouds - self.clouds).clamp(-step, step);
         const TOP: f32 = 10.0;
         f.sun_col = (TOP * sky::sun_at_ground(sun.y)).extend(TOP);
         // from the west-south-west
         let wd = vec2(0.88, -0.47).normalize();
         let strength = self.settings.wind;
-        f.wind = vec4(wd.x, wd.y, strength, 0.0);
+        // clouds up there move at some 40 m/s, and their pattern repeats after 200 km
+        f.wind = vec4(wd.x, wd.y, strength, (self.time * 0.04 % 200.0) as f32);
         // both scales of their pattern repeat after a kilometre
         let was = self.gone;
         self.gone = (was + wd * (2.0 + strength * 7.0) * dt) % 1000.0;
@@ -279,7 +321,7 @@ impl Engine {
         // what moves loses fine detail in the temporal filter, which some more sharpening makes up for
         let moved = shift(&f.vp_prev, &f.vp_cur, c.pos + c.fwd() * 25.0, c.right() * t.x * 15.0, vec2(ow, oh));
         self.stir += (smooth(0.02, 0.25, moved) - self.stir) * (1.0 - (-dt / 0.2).exp());
-        f.look = vec4(self.stir, 0.0, 1.6 / 255.0, 1.0);
+        f.look = vec4(self.stir, self.clouds, 1.6 / 255.0, 1.0);
         f.scatter = self.scatter;
     }
 
@@ -297,7 +339,7 @@ impl Engine {
         let tall = size.0 < size.1;
         if tall != self.visitor.tall {
             self.visitor.tall = tall;
-            if let Some(k) = self.visitor.place {
+            if let Some(k) = self.visitor.place.filter(|_| !self.visitor.gliding()) {
                 self.visitor.stand(camera(&VIEWS[k].shot(tall), &self.land), &mut self.camera);
                 self.visitor.place = Some(k);
             }
@@ -317,6 +359,24 @@ impl Engine {
         if self.visitor.calm {
             self.count = 0;
         }
+    }
+
+    /// Be at one of [`VIEWS`] at once.
+    pub fn cut(&mut self, view: usize) {
+        let calm = std::mem::replace(&mut self.visitor.calm, true);
+        self.go(view);
+        self.visitor.calm = calm;
+    }
+
+    /// On the way to a place.
+    pub fn gliding(&self) -> bool {
+        self.visitor.gliding()
+    }
+
+    /// Be on the bicycle at once, as if one had been riding for a while.
+    pub fn ride_at_once(&mut self) {
+        self.visitor.mount_at_once(&self.camera, &self.land);
+        self.count = 0;
     }
 
     /// Get on the bicycle, or off it.
@@ -359,6 +419,10 @@ impl Engine {
             self.count -= 1 << 20;
         }
         self.time += dt as f64;
+        let own = self.camera;
+        self.camera.yaw += self.lean.x;
+        self.camera.pitch = (own.pitch + self.lean.y).clamp(-1.45, 1.45);
+        self.camera.pos += own.right() * self.lean.x;
         self.fill_frame(dt);
         let aspect = self.t.out.0 as f32 / self.t.out.1 as f32;
         let suns = self.shadows.fit(&self.g, &mut self.frame, &self.camera, aspect, self.count);
@@ -370,9 +434,11 @@ impl Engine {
         self.ground.choose(&self.g, at, &eye, &suns);
         self.cliff.choose(at, &eye, &suns);
         self.water.choose(&eye);
+        self.bike.put(self.visitor.bike.as_ref(), self.count == 0, &self.g.queue, &self.world.insts);
         self.meadow.sow(&self.land, at, &self.g.queue, &self.world.insts, self.count == 0);
         self.world.choose(&self.g, at, narrow, self.shadows.coarse(), &eye, &suns, |view, sight, lists| {
-            self.meadow.list(view, at, share, sight, lists)
+            self.meadow.list(view, at, share, sight, lists);
+            self.bike.list(at, sight, lists);
         });
         self.g.queue.write_buffer(&self.s.frame, 0, bytemuck::bytes_of(&self.frame));
 
@@ -404,6 +470,7 @@ impl Engine {
         }
         self.g.queue.submit([enc.finish()]);
         self.count += 1;
+        self.camera = own;
     }
 
     /// Render size as a share of the output size.

@@ -38,12 +38,26 @@ struct Stand { now: vec3f, was: vec3f, n: vec3f, c: Copy, yaw: vec2f, grown: f32
 
 fn turned(p: vec3f, yaw: vec2f) -> vec3f { return vec3f(p.x * yaw.x + p.z * yaw.y, p.y, p.z * yaw.x - p.x * yaw.y); }
 
+// The bicycle's parts have a matrix each for now and for a frame ago, row by row in the three places after their own.
+fn row(i: u32, k: u32) -> vec4f {
+  let c = copies[i + 1u + (k >> 1u)];
+  if ((k & 1u) == 0u) { return vec4f(c.pos, c.scale); }
+  return vec4f(bitcast<f32>(c.turn), bitcast<f32>(c.tint), bitcast<f32>(c.more), bitcast<f32>(c.spare));
+}
+fn carried(i: u32, v: vec4f) -> vec3f { return vec3f(dot(row(i, 0u), v), dot(row(i, 1u), v), dot(row(i, 2u), v)); }
+fn carried_before(i: u32, v: vec4f) -> vec3f { return vec3f(dot(row(i, 3u), v), dot(row(i, 4u), v), dot(row(i, 5u), v)); }
+
 // Where a vertex is, and was a frame ago. `lift` is its place on the plant.
 fn stand(v: VI) -> Stand {
-  let c = copies[listed[v.copy] & 0xffffffu];
+  let index = listed[v.copy] & 0xffffffu;
+  let c = copies[index];
   let a = f32(c.turn & 0xffffu) / 65535.0 * TAU; let yaw = vec2f(cos(a), sin(a));
   let lean = unpack4x8snorm(c.turn).zw;
   let more = unpack4x8unorm(c.more); let reach = c.more >> 24u;
+  if (reach == 6u) {
+    let p = vec4f(v.pos, 1.0);
+    return Stand(carried(index, p), carried_before(index, p), carried(index, vec4f(v.nrm.xyz, 0.0)), c, yaw, 1.0, reach);
+  }
   let away = distance(c.pos.xz, F.cam.xz);
   var grown = 1.0;
   if (reach < 4u) {
@@ -193,14 +207,14 @@ fn aslant(pos: vec4f) -> bool {
 fn paint(k: u32) -> vec4f {
   switch (k) {
     case 0u: { return vec4f(0.022, 0.022, 0.023, 0.75); }  // rubber
-    case 1u: { return vec4f(0.52, 0.53, 0.55, 0.16); }     // chrome
+    case 1u: { return vec4f(0.60, 0.61, 0.62, 0.10); }     // chrome
     case 2u: { return vec4f(0.22, 0.55, 0.49, 0.24); }     // celeste
     case 3u: { return vec4f(0.16, 0.070, 0.028, 0.42); }   // leather
     case 4u: { return vec4f(0.36, 0.22, 0.095, 0.70); }    // wicker
     case 5u: { return vec4f(0.060, 0.115, 0.060, 0.55); }  // shutters
     case 6u: { return vec4f(0.012, 0.016, 0.020, 0.10); }  // panes
     case 7u: { return vec4f(0.78, 0.78, 0.74, 0.25); }     // white
-    case 8u: { return vec4f(0.20, 0.205, 0.21, 0.45); }    // steel
+    case 8u: { return vec4f(0.42, 0.42, 0.41, 0.42); }     // steel
     default: { return vec4f(0.012, 0.085, 0.42, 0.30); }   // blue
   }
 }
@@ -217,7 +231,8 @@ fn paint(k: u32) -> vec4f {
     let c = paint(k);
     // the boards of a shutter
     let board = select(1.0, mix(0.62 + 0.5 * fract(uv.y * 14.0), 0.87, sat(line * 1.5)), k == 5u);
-    return g_out(c.rgb * board * i.tint.rgb, i.more.x, normalize(i.nrm), c.a, CLS_SOLID, 0.0, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
+    let metal = select(0.0, 1.0, k == 1u || k == 8u);
+    return g_out(c.rgb * board * i.tint.rgb, i.more.x, normalize(i.nrm), c.a, CLS_SOLID, metal, 0.0, i.more.y, velocity_of(i.pos.xy, i.prev));
   }
   let n0 = normalize(i.nrm); let b = cross(n0, i.side); let d = m.xy * 2.0 - 1.0;
   var n = normalize(n0 + (i.side * d.x + b * d.y) * select(1.0, 1.7, i.layer == 7u));

@@ -5,8 +5,7 @@
 use controls::{Beat, Hands, Pace, Panel, guess, page_hands, page_panel};
 use italian_countryside::assets::Pictures;
 use italian_countryside::gfx::Gfx;
-use italian_countryside::glam::Vec2;
-use italian_countryside::{Engine, HOURS, Input, Quality, Settings, VIEWS};
+use italian_countryside::{Engine, HOURS, Quality, Settings, Steer, VIEWS};
 use js_sys::{Function, Promise};
 use std::fmt::Display;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -110,8 +109,7 @@ pub struct Country {
     hands: Hands,
     /// Somebody has tapped the picture.
     tapped: bool,
-    /// How the view goes on turning after a finger has let go of it, in drags a second.
-    spin: Vec2,
+    steer: Steer,
     /// Nothing moves on by itself after a hand has let go of it.
     calm: bool,
     /// Which pictures of the screen get a frame, and with how many pixels: `pace` finds out for how many there is time.
@@ -206,7 +204,7 @@ impl Country {
             wrong,
             hands: Hands::new(true),
             tapped: false,
-            spin: Vec2::ZERO,
+            steer: Steer::default(),
             calm,
             beat: Beat::new(60.0),
             pace,
@@ -299,27 +297,7 @@ impl Country {
         let m = self.hands.next(seconds);
         self.tapped |= m.tap[2] == 1.0;
         let still = m.pause > 0;
-        if m.held > 0 || m.travels() {
-            self.spin = Vec2::ZERO;
-        }
-        if !self.calm && m.flick != [0.0; 2] {
-            self.spin = Vec2::from(m.flick);
-        }
-        self.spin *= (-seconds * 4.5).exp();
-        if self.spin.length() < 0.003 {
-            self.spin = Vec2::ZERO;
-        }
-        // the picture stays under the finger: a drag over its shorter side turns by what one sees there
-        let t = self.engine.tans();
-        let angle = 2.0 * t.x.min(t.y).atan();
-        let input = Input {
-            walk: Vec2::from(m.walk),
-            run: m.run > 0,
-            rise: m.rise,
-            look: (Vec2::from(m.look) + self.spin * seconds) * angle,
-            zoom: m.zoom.max(0.01).ln(),
-            still,
-        };
+        let input = self.steer.read(&m, seconds, self.calm, self.engine.tans());
         self.engine.act(&input, seconds);
         if self.passes && !still {
             let hour = self.engine.settings.hour + seconds * DAY;
@@ -374,6 +352,7 @@ impl Panel for Country {
             }
             "passes" => self.passes = on,
             "wind" => self.engine.settings.wind = value.clamp(0.0, 1.0),
+            "clouds" => self.engine.settings.clouds = value.clamp(0.0, 1.0),
             "quality" => self.asked = value,
             "resolution" => {
                 self.share = value;
@@ -386,13 +365,14 @@ impl Panel for Country {
     }
 
     fn get(&self, id: &str) -> Option<f32> {
-        let Settings { hour, wind } = self.engine.settings;
+        let Settings { hour, wind, clouds } = self.engine.settings;
         Some(match id {
             "place" => self.engine.view().map_or(-1.0, |v| v as f32),
             "ride" => f32::from(self.engine.riding()),
             "hour" => hour,
             "passes" => f32::from(self.passes),
             "wind" => wind,
+            "clouds" => clouds,
             "quality" => self.asked,
             "resolution" => self.share,
             "rate" => self.beat.rate,

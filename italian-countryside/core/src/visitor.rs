@@ -1,5 +1,6 @@
 //! The visitor: on foot, in the air, on a bicycle along the track, and gliding from one place to another.
 
+use crate::bike::{BASE, Pose};
 use crate::camera::Camera;
 use crate::land::Land;
 use crate::noise::{mix, smooth};
@@ -111,6 +112,12 @@ const EYE: f32 = 1.62;
 const CEILING: f32 = 420.0;
 /// Metres a second on the bicycle.
 const RIDE: f32 = 4.6;
+/// How high the eye is above the track on the bicycle, and how far behind the middle between the wheels.
+const SEAT: (f32, f32) = (1.72, 0.10);
+/// From the middle of the track to the wheel track on its right.
+const RUT: f32 = 0.80;
+/// Seconds that it takes to turn round at either end.
+const ROUND: f32 = 4.5;
 
 struct Glide {
     from: Camera,
@@ -135,6 +142,14 @@ pub struct Visitor {
     lift: f32,
     /// How far along the track the bicycle is, and which way it goes.
     ride: Option<(f32, f32)>,
+    /// How far it has turned round at the end of the track, from 0 to 1.
+    round: f32,
+    /// The bicycle as it is ridden, or as it was left.
+    pub bike: Option<Pose>,
+    /// How far the visitor still is from the saddle.
+    apart: Vec3,
+    /// Be on the bicycle at once.
+    hop: bool,
     /// Metres a second, on foot or by bicycle.
     pub pace: f32,
     /// Looking somewhere else than where the bicycle goes.
@@ -162,6 +177,10 @@ impl Visitor {
             flying: false,
             lift: 0.0,
             ride: None,
+            round: 0.0,
+            bike: None,
+            apart: Vec3::ZERO,
+            hop: false,
             pace: 0.0,
             aside: Vec2::ZERO,
             calm: false,
@@ -186,7 +205,7 @@ impl Visitor {
         if on == self.riding() {
             return;
         }
-        self.ride = None;
+        self.dismount();
         self.afloat = false;
         self.flying = false;
         self.height = cam.pos.y;
@@ -200,7 +219,27 @@ impl Visitor {
             self.glide = None;
             self.aside = Vec2::ZERO;
             self.ride = Some((s, if way { 1.0 } else { -1.0 }));
-            self.pace = 0.0;
+            (self.pace, self.round, self.bike) = (0.0, 0.0, None);
+            self.apart = Vec3::splat(f32::NAN);
+        }
+    }
+
+    /// As if the visitor had been on the bicycle for a while.
+    pub fn mount_at_once(&mut self, cam: &Camera, land: &Land) {
+        self.mount(true, cam, land);
+        (self.pace, self.hop) = (RIDE, true);
+    }
+
+    pub fn gliding(&self) -> bool {
+        self.glide.is_some()
+    }
+
+    /// The bicycle stays where the visitor gets off it.
+    fn dismount(&mut self) {
+        if self.ride.take().is_some()
+            && let Some(b) = &mut self.bike
+        {
+            (b.parked, b.lean) = (true, -0.10);
         }
     }
 
@@ -221,7 +260,7 @@ impl Visitor {
 
     fn settle(&mut self, to: &Camera) {
         self.glide = None;
-        self.ride = None;
+        self.dismount();
         self.vel = Vec2::ZERO;
         self.afloat = true;
         self.flying = false;
@@ -284,8 +323,8 @@ impl Visitor {
                 self.walk(input, dt, cam, land);
             }
         }
-        // the faint drift of someone standing still
-        self.idle += dt;
+        // the faint drift of someone standing still, which repeats after so long
+        self.idle = (self.idle + dt) % (200.0 * std::f32::consts::PI);
         self.sway = if self.calm {
             Vec2::ZERO
         } else {
@@ -298,6 +337,7 @@ impl Visitor {
     /// Along the track by bicycle. The head turns where the visitor wants, and comes back by itself.
     fn roll(&mut self, input: &Input, dt: f32, cam: &mut Camera, land: &Land) {
         let Some((s, way)) = &mut self.ride else { return };
+        let hop = std::mem::take(&mut self.hop);
         let end = land.end() - 6.0;
         let here = land.mark(*s);
         let ahead = land.mark((*s + *way * 9.0).clamp(4.0, end));
@@ -305,45 +345,81 @@ impl Visitor {
         // slower uphill, quicker down, and a halt at either end
         let left = if *way > 0.0 { end - *s } else { *s - 4.0 };
         let want = RIDE * if input.run { 1.8 } else { 1.0 } * (1.0 - climb * 3.2).clamp(0.45, 1.7) * smooth(0.0, 14.0, left).max(0.02);
-        self.pace += (want - self.pace) * (1.0 - (-dt * 0.8).exp());
+        // it does not roll before one is in the saddle
+        let on = self.apart.length() < 0.6;
+        self.pace += (if on { want } else { 0.0 } - self.pace) * (1.0 - (-dt * if on { 0.8 } else { 6.0 }).exp());
         if input.still {
             self.pace = 0.0;
         }
-        *s = (*s + *way * self.pace * dt).clamp(4.0, end);
-        if left < 0.4 {
-            // turn round
-            *way = -*way;
-            self.pace = 0.0;
+        // at either end it turns round to the left, from one wheel track into the other
+        let was = self.round;
+        if left < 0.4 && on && !input.still {
+            self.round += dt / ROUND;
+        }
+        if self.round >= 1.0 {
+            (*way, self.round) = (-*way, 0.0);
+        }
+        let went = if self.round > 0.0 { (self.round - was) * RUT * std::f32::consts::PI } else { self.pace * dt };
+        if self.round == 0.0 {
+            *s = (*s + *way * self.pace * dt).clamp(4.0, end);
         }
         let m = land.mark(*s);
-        // in the right wheel track
-        let dir = m.dir * *way;
-        let side = vec2(-dir.y, dir.x);
-        let at = vec2(m.pos.x, m.pos.z) + side * 0.80;
-        self.walked += self.pace * dt;
-        let shake = if self.calm {
-            0.0
-        } else {
-            ((self.walked * 1.9).sin() * 0.006 + (self.walked * 4.7).sin() * 0.003) * (self.pace / RIDE).min(1.5)
+        let ahead = m.dir * *way;
+        let right = |d: Vec2| vec2(-d.y, d.x);
+        let (sin, cos) = (smooth(0.0, 1.0, self.round) * std::f32::consts::PI).sin_cos();
+        let mid = vec2(m.pos.x, m.pos.z) + (right(ahead) * cos + ahead * sin) * RUT;
+        let dir = ahead * cos - right(ahead) * sin;
+        let old = self.bike;
+        // the front wheel follows the track, and never keeps quite still
+        let next = land.mark((*s + *way * BASE).clamp(1.0, end + 4.0)).dir * *way;
+        let bend = if self.round > 0.0 { 0.0 } else { right(ahead).dot(next) };
+        self.walked = (self.walked + went) % (2000.0 * std::f32::consts::PI);
+        let far = self.walked;
+        let slow = smooth(0.2, 1.5, self.pace);
+        let wobble = ((far * 0.9).sin() * 0.010 + (far * 2.3).sin() * 0.005) * slow;
+        let steer = bend + wobble - 0.62 * sin;
+        let lean = (self.pace * self.pace * bend / BASE / 9.8).clamp(-0.25, 0.25) + (far * 0.9 - 0.7).sin() * 0.006 * slow;
+        let height = |x: f32| {
+            let p = mid + dir * (x + SEAT.1);
+            land.height(p).max(m.pos.y - 0.1)
         };
-        let goal = vec3(at.x, land.height(at).max(m.pos.y - 0.1) + 1.72 + shake, at.y);
-        let k = 1.0 - (-dt * 5.0).exp();
-        cam.pos += (goal - cam.pos) * if cam.pos.distance(goal) > 3.0 { 1.0 - (-dt * 2.0).exp() } else { k.max(0.35) };
+        let [rear, front] = [-0.5 * BASE, 0.5 * BASE].map(height);
+        let (up, tilt) = ((rear + front) * 0.5, (front - rear) / BASE);
+        let k = |rate: f32| if hop { 1.0 } else { 1.0 - (-dt * rate).exp() };
+        let p = mid + dir * SEAT.1;
+        let pose = Pose {
+            // small bumps are smoothed away, but a slope must not leave the wheels behind
+            at: vec3(p.x, old.map_or(up, |o| mix(o.at.y + went * o.climb, up, k(14.0))), p.y),
+            dir,
+            climb: old.map_or(tilt, |o| mix(o.climb, tilt, k(14.0))),
+            lean: old.map_or(lean, |o| mix(o.lean, lean, k(5.0))),
+            steer: old.map_or(steer, |o| mix(o.steer, steer, k(8.0))),
+            rolled: (old.map_or(0.0, |o| o.rolled) + went) % Pose::ROLLED,
+            parked: false,
+        };
+        self.bike = Some(pose);
+        let shake = if self.calm { 0.0 } else { ((far * 1.9).sin() * 0.006 + (far * 4.7).sin() * 0.003) * (self.pace / RIDE).min(1.5) };
+        let over = mid + right(dir) * (pose.lean * SEAT.0);
+        let goal = vec3(over.x, pose.at.y + SEAT.0 + shake, over.y);
+        if self.apart.is_nan() {
+            self.apart = cam.pos - goal;
+        }
+        self.apart *= 1.0 - k(if self.apart.length() > 3.0 { 2.0 } else { 4.0 });
+        cam.pos = goal + self.apart;
         self.height = cam.pos.y;
         self.aside += input.look;
-        self.aside.y = self.aside.y.clamp(-1.0, 1.0);
+        self.aside.y = self.aside.y.clamp(-1.2, 1.0);
         if input.look == Vec2::ZERO {
             self.aside *= (-dt * 0.12).exp();
         }
         let far = land.mark((*s + *way * 16.0).clamp(1.0, end + 4.0));
         let to = vec2(far.pos.x, far.pos.z) - vec2(m.pos.x, m.pos.z);
-        let to = if to.length() > 1.0 { to } else { dir };
+        let to = if to.length() > 1.0 && self.round == 0.0 { to } else { dir };
         let mut yaw = to.x.atan2(-to.y) + self.aside.x;
         let turn = std::f32::consts::TAU;
         yaw += ((cam.yaw - yaw) / turn).round() * turn;
         let pitch = (climb * 0.8).clamp(-0.25, 0.25) + if self.tall { -0.06 } else { 0.02 } + self.aside.y;
-        let k = 1.0 - (-dt * 2.2).exp();
-        let k = if input.look == Vec2::ZERO { k } else { 1.0 - (-dt * 16.0).exp() };
+        let k = k(if input.look == Vec2::ZERO { 2.2 } else { 16.0 });
         cam.yaw += (yaw - cam.yaw) * k;
         cam.pitch += (pitch - cam.pitch) * k;
         self.aim = vec2(cam.yaw, cam.pitch);
@@ -414,7 +490,7 @@ impl Visitor {
         }
         let k = 1.0 - (-dt * if (self.height - rest).abs() > 1.0 { 3.0 } else { 9.0 }).exp();
         self.height += (rest - self.height) * k;
-        self.walked += went;
+        self.walked = (self.walked + went) % (2000.0 * std::f32::consts::PI);
         self.pace = went / dt.max(1e-3);
         let stride = if input.run { 1.05 } else { 0.72 };
         let speed = (went / dt.max(1e-3) / 2.4).min(1.0);
@@ -438,7 +514,7 @@ mod tests {
     fn the_page_offers_the_same_places() {
         let page = include_str!("../../wallpaper/scene.json");
         let names = VIEWS.map(|v| format!("\"{}\"", v.name)).join(", ");
-        assert!(page.contains(&format!("{names}\n")), "scene.json should list {names}");
+        assert!(page.contains(&format!("{names},\n")), "scene.json should list {names}");
     }
 
     #[test]
@@ -451,5 +527,42 @@ mod tests {
             let deep = land.water(at).unwrap_or(0.0);
             assert!(deep < 0.35, "{} (tall: {tall}) stands {deep} m deep in the water", v.name);
         }
+    }
+
+    #[test]
+    fn one_rides_to_both_ends_and_back_without_a_jolt() {
+        let land = Land::build();
+        let mut cam = camera(&VIEWS[1].shot(false), &land);
+        let mut v = Visitor::new(&cam);
+        v.mount_at_once(&cam, &land);
+        let dt = 1.0 / 30.0;
+        let input = Input { run: true, ..Default::default() };
+        v.step(&input, dt, &mut cam, &land);
+        let (mut turns, mut was, mut rode) = (0, (cam.pos, v.bike.unwrap()), 0.0);
+        while turns < 3 {
+            let (way, before) = (v.ride.unwrap().1, v.round);
+            v.step(&input, dt, &mut cam, &land);
+            let bike = v.bike.unwrap();
+            let seat = bike.at + Vec3::Y * SEAT.0;
+            assert!(cam.pos.distance(was.0) < 0.55, "the eye jumps by {} m after {rode} s", cam.pos.distance(was.0));
+            assert!(bike.at.distance(was.1.at) < 0.55 && bike.dir.angle_to(was.1.dir).abs() < 0.06, "the bicycle jumps after {rode} s");
+            assert!(cam.pos.distance(seat) < 0.7, "the eye is {} m from the saddle after {rode} s", cam.pos.distance(seat));
+            assert!(
+                (bike.at.y - land.height(vec2(bike.at.x, bike.at.z))).abs() < 0.12,
+                "it is {} m above the ground after {rode} s",
+                bike.at.y - land.height(vec2(bike.at.x, bike.at.z))
+            );
+            assert!(before == 0.0 || v.ride.unwrap().1 == way || v.round == 0.0);
+            turns += i32::from(v.ride.unwrap().1 != way);
+            was = (cam.pos, bike);
+            rode += dt;
+            assert!(rode < 1500.0, "it is stuck at {} m", v.ride.unwrap().0);
+        }
+        // whoever walks off leaves it standing there
+        for _ in 0..90 {
+            v.step(&Input { walk: vec2(0.0, 1.0), ..Default::default() }, dt, &mut cam, &land);
+        }
+        let left = v.bike.unwrap();
+        assert!(!v.riding() && left.parked && left.at.distance(was.1.at) < 0.6 && cam.pos.distance(left.at) > 2.0);
     }
 }

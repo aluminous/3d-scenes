@@ -8,4 +8,5 @@ description = "Italian countryside: the land, the plants, the waterfall and the 
 wgpu.workspace = true
 glam.workspace = true
 bytemuck.workspace = true
+controls = { path = "../../controls" }
 timer = { path = "../../shared/timer" }

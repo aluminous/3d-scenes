@@ -20,14 +20,14 @@ struct Frame {
   jitter: vec4f,      // this frame's jitter in ndc; by how many levels scanned pictures are read finer than the pixels, and the same as a factor
   sun: vec4f,         // towards the sun
   sun_col: vec4f,     // its irradiance at the ground, w: the same above the air
-  wind: vec4f,        // direction xz, strength 0 to 1, how much the plants are widened with distance
+  wind: vec4f,        // direction xz, strength 0 to 1, how far the clouds have drifted in km
   gust: vec4f,        // how far the gusts have travelled: now, and a frame ago
   misc: vec4f,        // frame index, dt
   fall: vec4f,        // where the waterfall hits its pool, w: height of the lip
   lip: vec4f,         // the middle of the edge that the water falls from, w: half as wide as it is
   flow: vec4f,        // how far the falling water's two patterns have moved, how far the mist has risen and drifted, in metres
   reach: vec4f,       // how far the layers of the meadow go
-  look: vec4f,        // x: whether the picture moves, z: grain, w: exposure
+  look: vec4f,        // x: whether the picture moves, y: how many clouds, 0 to 1, z: grain, w: exposure
   csm: array<mat4x4f, 5>,
   csm_info: array<vec4f, 5>, // texel size in metres, depth range in metres, 1 / map size
   scatter: array<vec4u, 64>, // blue noise, 32 by 32 texels of 8 bits

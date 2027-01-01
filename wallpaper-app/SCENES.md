@@ -1,6 +1,6 @@
 # What is particular about each scene
 
-All ten are in the app. Each has a Rust core with the four calls of `INTERFACE.md`, `wallpaper/scene.json`, `wallpaper/thumb.webp`, and an adapter of its own in `scenes/`. Below is what goes beyond that.
+All eleven are in the app. Each has a Rust core with the four calls of `INTERFACE.md`, `wallpaper/scene.json`, `wallpaper/thumb.webp`, and an adapter of its own in `scenes/`. Below is what goes beyond that.
 
 | Scene | What is particular |
 |---|---|
@@ -13,6 +13,7 @@ All ten are in the app. Each has a Rust core with the four calls of `INTERFACE.m
 | windy-hill | It brings the four calls itself (`core/src/wallpaper.rs`), with `hour`, `page`, `tilt` and `touch`. Settings: place, wind, ink lines. |
 | rolling-dunes | It brings the four calls itself (`core/src/wallpaper.rs`), with `hour`, `page` and `tilt`; on its page in the app one can walk and fly over the sand. Settings: place, wind, dust, look, camera, land (another one each day or week, made on the phone in the background), random time of day. One place, "Endless flight", is a row of flights, and makes land for the next ones meanwhile. On an Adreno 830 with Android 17 it took 7.6 ms a frame at "Slip face" and 16.8 at "Grains" at medium detail, before its last changes (`rolling-dunes/PROGRESS.md`). A change of place loads its land between two frames, 0.1 to 0.4 seconds on a computer. |
 | tropical-seaside | It brings the four calls itself (`crates/cove/src/wallpaper.rs`), with `hour`, `page`, `tilt` and `touch`; on its page in the app one can walk and fly. Settings: view, moving between views, camp fire, wind, swell, clouds. A change of quality makes the scene again. It has not run on a phone: its water uses all 16 textures that a shader may have by default, and simulating the surf costs the same at any resolution. After hours out of sight it paints the whole sky in the first frame, which may show as a stutter. |
+| italian-countryside | It brings the four calls itself (`app/`), with `hour`, `page` and `tilt`; on its page in the app one can walk and fly. Settings: place (or another each time), riding along the path, wind, clouds. It knows only the day: at night it stays at its latest or earliest hour. Its textures shrank from 22 to 5 MB. A change of quality makes the scene again. It has not run on a phone. |
 | shipping-yard | Settings: view, moving between views, rain, wind. `page` and `tilt` turn the head. |
 
 ## True for all of them

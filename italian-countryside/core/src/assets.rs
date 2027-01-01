@@ -28,6 +28,11 @@ pub fn files() -> Vec<String> {
 pub trait Pictures {
     /// Draws one of [`files`] onto a texture of its size.
     async fn put(&self, file: &str, queue: &Queue, to: &Texture);
+
+    /// Whether they are half as large as those in `assets/`, along each side.
+    fn halved(&self) -> bool {
+        false
+    }
 }
 
 /// Colours and normals of a set of pictures.
@@ -97,11 +102,13 @@ impl Loader {
     /// `less`: how often to halve the pictures.
     pub async fn ground(&self, g: &Gfx, mips: &MipGen, from: &impl Pictures, less: u32, tick: impl AsyncFnMut(f32)) -> Set {
         let names: Vec<_> = GROUND.iter().map(|n| format!("ground/{n}")).collect();
-        self.set(g, mips, from, &names, GROUND_SIZE, GROUND_SIZE >> less, tick).await
+        let full = GROUND_SIZE >> u32::from(from.halved());
+        self.set(g, mips, from, &names, full, full.min(GROUND_SIZE >> less), tick).await
     }
 
     pub async fn plants(&self, g: &Gfx, mips: &MipGen, from: &impl Pictures, less: u32, tick: impl AsyncFnMut(f32)) -> Set {
         let names: Vec<_> = (0..PLANTS).map(|k| format!("plants{k}")).collect();
-        self.set(g, mips, from, &names, PLANTS_SIZE, PLANTS_SIZE >> less, tick).await
+        let full = PLANTS_SIZE >> u32::from(from.halved());
+        self.set(g, mips, from, &names, full, full.min(PLANTS_SIZE >> less), tick).await
     }
 }

@@ -11,7 +11,7 @@ const touchy = matchMedia('(pointer:coarse)').matches;
 const small = Math.min(screen.width, screen.height) < 700;
 const limit = (x, a, b) => Math.min(b, Math.max(a, x));
 
-// For tests: a script that runs before this one can set window.__OPT = {manual: true, place, hour, wind, tier, dpr}.
+// For tests: a script that runs before this one can set window.__OPT = {manual: true, place, hour, wind, clouds, tier, dpr}.
 // With `manual` the page stands still. It hands over the scene as window.__country.
 const wanted = window.__OPT ?? {};
 /** Nobody sees more pixels than this to one of the page. */
@@ -310,7 +310,7 @@ async function start() {
   $('again').onclick = () => location.reload();
   controls.restore(['place', 'ride', 'sound']);
   if (wanted.tier !== undefined) country.set_control('quality', wanted.tier);
-  for (const id of ['place', 'hour', 'wind']) if (wanted[id] !== undefined) country.set_control(id, wanted[id]);
+  for (const id of ['place', 'hour', 'wind', 'clouds']) if (wanted[id] !== undefined) country.set_control(id, wanted[id]);
   controls.help(advice);
   if (wanted.manual) {
     cover.remove();

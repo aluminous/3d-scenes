@@ -1,6 +1,7 @@
 //! What people have left in the country: poles with wires, fences, houses, bales of hay, a sign, and a bicycle.
 
 use crate::atlas::BLADES;
+use crate::bike;
 use crate::land::{END, LIP, Land};
 use crate::mesh::{Copy, Look, Mesh, Part, Rib, whole};
 use crate::noise::{Rng, fbm3, mix, smooth};
@@ -18,7 +19,7 @@ const TILES: u8 = 10;
 /// Painted and polished things have no scan but a number, see `paint` in things.wgsl.
 const PAINT: u8 = 15;
 #[derive(Clone, Copy)]
-enum Paint {
+pub enum Paint {
     Rubber,
     Chrome,
     Celeste,
@@ -31,12 +32,12 @@ enum Paint {
     Blue,
 }
 
-fn still(ao: f32, layer: u8) -> Look {
+pub fn still(ao: f32, layer: u8) -> Look {
     Look { ao, sway: 0.0, phase: 0.5, layer }
 }
 
 /// Gives everything in a mesh one paint.
-fn coat(mut m: Mesh, paint: Paint) -> Mesh {
+pub fn coat(mut m: Mesh, paint: Paint) -> Mesh {
     for v in &mut m.verts {
         v.uv[0] = ((paint as usize as f32 + 0.5) / 256.0 * 65535.0) as u16;
         v.mat[3] = PAINT;
@@ -45,14 +46,14 @@ fn coat(mut m: Mesh, paint: Paint) -> Mesh {
 }
 
 /// A bar with a round section.
-fn bar(points: &[Vec3], r: f32, sides: usize, paint: Paint) -> Mesh {
+pub fn bar(points: &[Vec3], r: f32, sides: usize, paint: Paint) -> Mesh {
     let mut m = Mesh::default();
     let path: Vec<_> = points.iter().map(|p| (*p, r)).collect();
     m.tube(&path, sides, 1.0, 1.0, |_, _, _| 1.0, |_| still(1.0, 0));
     coat(m, paint)
 }
 
-fn ring(mid: Vec3, r: f32, thick: f32, around: usize, sides: usize, paint: Paint) -> Mesh {
+pub fn ring(mid: Vec3, r: f32, thick: f32, around: usize, sides: usize, paint: Paint) -> Mesh {
     let points: Vec<_> =
         (0..=around).map(|k| mid + vec3((k as f32 / around as f32 * TAU).cos(), (k as f32 / around as f32 * TAU).sin(), 0.0) * r).collect();
     bar(&points, thick, sides, paint)
@@ -416,153 +417,6 @@ fn tower(m: &mut Mesh, at: Vec2, half: f32, high: f32, rise: f32, openings: bool
     }
 }
 
-// ---- the bicycle
-
-const WHEEL: f32 = 0.345;
-
-fn wheel(m: &mut Mesh, hub: Vec3, fine: bool) {
-    let (n, k) = if fine { (40, 8) } else { (16, 4) };
-    let mut put = |p: Mesh| m.add(&p, Quat::IDENTITY, 1.0, Vec3::ZERO);
-    put(ring(hub, WHEEL - 0.016, 0.016, n, k, Paint::Rubber));
-    put(ring(hub, WHEEL - 0.036, 0.009, n, k, Paint::Chrome));
-    if !fine {
-        return;
-    }
-    put(bar(&[hub - Vec3::Z * 0.045, hub + Vec3::Z * 0.045], 0.016, 8, Paint::Chrome));
-    let mut spokes = Mesh::default();
-    for i in 0..32 {
-        let a = i as f32 / 32.0 * TAU;
-        let side = if i % 2 == 0 { 0.028 } else { -0.028 };
-        let lean = if i % 4 < 2 { 0.35 } else { -0.35 };
-        let p = |a: f32, r: f32| hub + vec3(a.cos() * r, a.sin() * r, 0.0);
-        let ribs =
-            [Rib { at: p(a + lean, 0.018) + Vec3::Z * side, half: 0.0011, t: 0.5 }, Rib { at: p(a, WHEEL - 0.040), half: 0.0011, t: 0.5 }];
-        spokes.stem(&ribs, BLADES[3], |_| still(1.0, 0));
-    }
-    put(spokes);
-}
-
-/// A city bicycle on its wheels; it stands along x, and leans when it is placed.
-fn bicycle(fine: bool) -> Mesh {
-    let mut m = Mesh::default();
-    let sides = if fine { 9 } else { 5 };
-    let (rear, front) = (vec3(-0.53, WHEEL, 0.0), vec3(0.55, WHEEL, 0.0));
-    let (crank, seat) = (vec3(-0.09, 0.285, 0.0), vec3(-0.24, 0.80, 0.0));
-    let (head, neck) = (vec3(0.355, 0.86, 0.0), vec3(0.405, 0.665, 0.0));
-    wheel(&mut m, rear, fine);
-    wheel(&mut m, front, fine);
-    let z = Vec3::Z;
-    let mut put = |p: Mesh| m.add(&p, Quat::IDENTITY, 1.0, Vec3::ZERO);
-    let c = Paint::Celeste;
-    put(bar(&[crank, seat], 0.0150, sides, c));
-    put(bar(&[seat + vec3(0.012, -0.045, 0.0), head + vec3(0.008, -0.03, 0.0)], 0.0135, sides, c));
-    put(bar(&[crank, neck], 0.0155, sides, c));
-    put(bar(&[head, neck], 0.0185, sides, c));
-    for s in [-1.0, 1.0] {
-        put(bar(&[crank + z * s * 0.03, rear + z * s * 0.052], 0.0085, sides, c));
-        put(bar(&[seat + vec3(0.0, -0.06, s * 0.012), rear + z * s * 0.052], 0.0075, sides, c));
-        put(bar(
-            &[
-                neck + vec3(0.0, -0.015, s * 0.042),
-                neck + vec3(0.032, -0.12, s * 0.046),
-                neck + vec3(0.088, -0.26, s * 0.046),
-                front + z * s * 0.046,
-            ],
-            0.0095,
-            sides,
-            c,
-        ));
-        // the bars sweep back to the grips
-        let mid = head + vec3(-0.035, 0.145, 0.0);
-        put(bar(
-            &[
-                mid,
-                mid + vec3(0.045, 0.015, s * 0.10),
-                mid + vec3(0.03, 0.045, s * 0.20),
-                mid + vec3(-0.07, 0.045, s * 0.265),
-                mid + vec3(-0.17, 0.035, s * 0.285),
-            ],
-            0.0105,
-            sides,
-            Paint::Chrome,
-        ));
-        put(bar(&[mid + vec3(-0.075, 0.045, s * 0.266), mid + vec3(-0.19, 0.034, s * 0.289)], 0.0155, sides, Paint::Leather));
-        // pedals
-        let arm = vec3(0.10, -0.13, 0.0) * s;
-        put(bar(&[crank + z * s * 0.065, crank + arm + z * s * 0.075], 0.0085, sides, Paint::Chrome));
-        put(bar(&[crank + arm + z * s * 0.085, crank + arm + z * s * 0.175], 0.020, 4, Paint::Rubber));
-    }
-    put(bar(&[neck + z * -0.045, neck + z * 0.045], 0.013, sides, c));
-    put(bar(&[head, head + vec3(-0.035, 0.145, 0.0)], 0.0115, sides, Paint::Chrome));
-    put(bar(&[seat, seat + vec3(-0.032, 0.115, 0.0)], 0.0115, sides, Paint::Chrome));
-    // mudguards
-    for (hub, from, to) in [(rear, 0.10f32, PI + 0.35), (front, 0.95, PI + 0.55)] {
-        let arc: Vec<_> =
-            (0..=16).map(|k| mix(from, to, k as f32 / 16.0)).map(|a| hub + vec3(a.cos(), a.sin(), 0.0) * (WHEEL + 0.022)).collect();
-        let mut guard = Mesh::default();
-        for w in arc.windows(2) {
-            let up = [(w[0] - hub).normalize(), (w[1] - hub).normalize()];
-            let v = [w[1] - z * 0.026, w[0] - z * 0.026, w[1] + z * 0.026, w[0] + z * 0.026];
-            let n = [up[1] - z * 0.7, up[0] - z * 0.7, up[1] + z * 0.7, up[0] + z * 0.7];
-            let i = std::array::from_fn::<u32, 4, _>(|k| guard.put(v[k], n[k], 0.0, Vec2::ZERO, still(1.0, 0)));
-            guard.quad(Part::Solid, i[0], i[1], i[2], i[3]);
-            let i = std::array::from_fn::<u32, 4, _>(|k| guard.put(v[k], -n[k], 0.0, Vec2::ZERO, still(0.5, 0)));
-            guard.quad(Part::Solid, i[1], i[0], i[3], i[2]);
-        }
-        put(coat(guard, c));
-    }
-    // chain wheel, chain and its guard
-    put(ring(crank + z * 0.045, 0.088, 0.005, 20, 4, Paint::Chrome));
-    put(bar(&[crank + vec3(0.0, 0.092, 0.045), rear + vec3(0.0, 0.035, 0.045)], 0.004, 4, Paint::Steel));
-    put(bar(&[crank + vec3(0.0, -0.092, 0.045), rear + vec3(0.0, -0.035, 0.045)], 0.004, 4, Paint::Steel));
-    put(ring(rear + z * 0.045, 0.036, 0.006, 12, 4, Paint::Steel));
-    // saddle
-    let mut saddle = Mesh::default();
-    let s = seat + vec3(-0.045, 0.145, 0.0);
-    let path: Vec<_> = [(-0.135, 0.004), (-0.115, 0.066), (-0.06, 0.078), (0.0, 0.052), (0.06, 0.028), (0.125, 0.020), (0.142, 0.004)]
-        .iter()
-        .map(|(x, r)| (s + vec3(*x, 0.0, 0.0), *r))
-        .collect();
-    saddle.tube(&path, 12, 1.0, 1.0, |a, _, _| if a.sin() * 0.0 + a.cos() < 0.0 { 1.0 } else { 0.9 }, |_| still(1.0, 0));
-    for v in &mut saddle.verts {
-        v.pos[1] = s.y + (v.pos[1] - s.y) * if v.pos[1] > s.y { 0.42 } else { 0.7 };
-    }
-    put(coat(saddle, Paint::Leather));
-    // a basket before the bars
-    let b = head + vec3(0.215, 0.02, 0.0);
-    let mut basket = Mesh::default();
-    for row in 0..5 {
-        let t = row as f32 / 4.0;
-        let (x, w) = (mix(0.095, 0.130, t), mix(0.135, 0.175, t));
-        let rim: Vec<_> = (0..=20)
-            .map(|k| {
-                let a = k as f32 / 20.0 * TAU;
-                let q = vec2(a.cos(), a.sin());
-                let k = (q.x.abs().powf(4.0) + q.y.abs().powf(4.0)).powf(-0.25);
-                b + vec3(q.x * k * x, mix(-0.10, 0.11, t), q.y * k * w)
-            })
-            .collect();
-        basket.add(&bar(&rim, if row == 4 { 0.011 } else { 0.0065 }, 5, Paint::Wicker), Quat::IDENTITY, 1.0, Vec3::ZERO);
-        if let (0, true) = (row, fine) {
-            for k in 0..20 {
-                let a = k as f32 / 20.0 * TAU;
-                let q = vec2(a.cos(), a.sin());
-                let k = (q.x.abs().powf(4.0) + q.y.abs().powf(4.0)).powf(-0.25);
-                let p = |x: f32, w: f32, y: f32| b + vec3(q.x * k * x, y, q.y * k * w);
-                basket.add(
-                    &bar(&[p(0.095, 0.135, -0.10), p(0.130, 0.175, 0.11)], 0.0055, 4, Paint::Wicker),
-                    Quat::IDENTITY,
-                    1.0,
-                    Vec3::ZERO,
-                );
-            }
-        }
-    }
-    put(basket);
-    put(bar(&[b + vec3(0.06, -0.135, 0.0), b + vec3(0.10, -0.135, 0.0), b + vec3(0.135, -0.135, 0.0)], 0.034, 12, Paint::Chrome));
-    m
-}
-
 /// The round sign of a cycle path.
 fn sign() -> Mesh {
     let mut m = Mesh::default();
@@ -884,7 +738,7 @@ pub fn place(stage: &mut Stage, land: &Land) -> Vec<(u16, Copy)> {
     out.push((kind, Copy { pos: land.at(p), yaw: yaw(to - p), tint: vec3(1.12, 1.05, 0.96), give: 0.0, ..Default::default() }));
 
     // a bicycle against the rails
-    let kind = stage.kind(vec![(bicycle(true), 24.0), (bicycle(false), 130.0), (Mesh::default(), 1e9)]);
+    let kind = stage.kind(vec![(bike::parked(bike::FINE), 24.0), (bike::parked(bike::COARSE), 130.0), (Mesh::default(), 1e9)]);
     let d = land.mark(land.progress(land.rest)).dir;
     out.push((
         kind,
