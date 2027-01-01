@@ -1,6 +1,6 @@
 # Wallpaper app: progress
 
-Ready to build and try: **yes**, with eleven scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city, six forests, rolling dunes, castaway cove, poolrooms) and a test scene. In an Android 14 emulator every scene draws and the checks below pass (the six forests came later, and what was tried with them is under "Done"; castaway cove and the poolrooms came last and have only drawn on a computer; check 7 was made with some of the scenes); the main ones pass on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Changes the scenes got after e5e17b3 have only been checked on a computer.
+Ready to build and try: **yes**, with eleven scenes (archipelago, overgrown yard, cube of sea, unfinished city, windy hill, brutalist city, tabletop city, six forests, rolling dunes, castaway cove, poolrooms) and a test scene. In an Android 14 emulator every scene draws and the checks below pass (the six forests and the poolrooms came later, and what was tried with them is under "Done"; castaway cove has only drawn on a computer; check 7 was made with some of the scenes); the main ones pass on Android 17 too (the archipelago session's runs, `archipelago/WALLPAPER-APP-TEST.md`). Changes the scenes got after e5e17b3 have only been checked on a computer.
 
 ## Needs a person
 - **The wallpaper's manners on a real phone** (README, "As a wallpaper"), such as a Galaxy Fold 7. In an Android 17 emulator the windy hill kept one place on the home screen and another on the lock screen, went from one to the other and back, and used no processor time behind another app. Not seen there: the app drawer, the slow start on coming back, a warm phone, and the kept picture, which takes more than 90 frames in a row. Does Samsung's launcher send `onZoomChanged` for its drawer, and does its wallpaper screen let one pick home or lock and keep the settings apart? Does the change of resolution show when the drawer closes, and does a scene that is too slow settle at fewer pixels without going back and forth? Does unlocking stutter with one scene on both screens? Does the last picture show at the first start after a restart, on both of the Fold's displays?
@@ -49,7 +49,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - The six forests are in. Drawn on a computer through the same calls, and seen on its page in an Android 14 emulator. The other checks above were not made with them, and setting them as wallpaper was not tried. The whole app for phones has 43.7 MB with them, 9.6 of which are theirs.
 
 - Castaway cove, the tropical seaside, is in. Drawn on a computer through the same calls: every view, the way between them, day and night, home screens, tilt, hands, shares of the pixels, HDR, and being made again for another quality. It compiles for Android, but has not run there.
-- The poolrooms are in. Drawn on a computer through the same calls: strolling and pictures, home screens, tilt, hands, shares of the pixels, HDR, and being made again for another quality. They have not run on Android.
+- The poolrooms are in. Drawn on a computer through the same calls: strolling and pictures, home screens, tilt, hands, shares of the pixels, HDR, and being made again for another quality. In an Android 14 emulator, in an app with only this scene: the picker, its page with the drawer, a drag that turns the view, set as wallpaper, taps on the home screen, the screen off and on, and the app updated and ended while it is the wallpaper. The other checks above were not made there.
 - Kept shaders, a second try for a shader that a driver refuses, and the real reason when a scene does not start (README, "When a scene does not start, or lacks something"). ABI 3. Software drivers keep nothing, so how much time it saves only a phone can tell.
 - A scene can add a comparison of its own to the benchmark, of the parts of its ray tracing (`benchmark` in `INTERFACE.md`).
 - The archipelago draws less on a slow or hot phone, as some other scenes do.
@@ -86,10 +86,10 @@ Adreno 830, Android 17, window 1080 x 2520, "Every scene" at medium detail, the 
 Taken from a picture of the page while turn 9 of 16 ran, so mostly from one turn each.
 
 ## Next
-- Try castaway cove (`tropical-seaside`) and the poolrooms in an emulator and on a phone, and add them to the table above.
+- Try castaway cove (`tropical-seaside`) in an emulator, then it and the poolrooms on a phone, and add them to the table above.
 
 ## Blocked
-- Cloud sessions have no emulator (no KVM). Some can't reach dl.google.com for the SDK either; the session of December 2026 could, and built the app.
+- Cloud sessions have no KVM. An emulator runs there all the same, slowly: `ANDROID_I_WANT_MY_TCG=yes emulator -avd NAME -accel off -gpu swiftshader -no-window -no-snapshot -cores 4`, with Android 14's `default` image for x86_64 and a screen of 432 x 960. It is up after 5 to 6 minutes. `adb shell settings put global hide_error_dialogs 1` keeps away the complaints that apps do not respond, and `adb exec-out screencap -p` shows what it draws. Some sessions can't reach dl.google.com for the SDK.
 
 ## Choices made
 - A scene that does not compile stops the build, now that all of them are in: an app without it would take that wallpaper off the phone when it is installed. `--skip-broken` leaves it out with a warning, as was usual while scenes were being ported.
