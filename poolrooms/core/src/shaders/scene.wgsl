@@ -259,7 +259,9 @@ fn tile_at(p: vec2f, wide: vec2f, plan: vec4f, seed: f32) {
     let to = (fract(q) - 0.5) * size;
     let edge = size * 0.5 - plan.w * 0.5 - abs(to);
     let near = saturate(1.0 - edge / 0.06);
-    lean = sign(to) * near * near * 0.55 * saturate(1.0 - max(wide.x, wide.y) / 0.05) + (own.yz - 0.5) * 0.024 * clear_;
+    // narrower than two pixels they would twinkle wherever something bright is mirrored
+    let fades = saturate(1.7 - max(wide.x, wide.y) / 0.014);
+    lean = sign(to) * near * near * 0.55 * fades + (own.yz - 0.5) * 0.024 * clear_;
 }
 
 // The light in the air in front of a surface: rougher than what is measured on it, but known farther away.
