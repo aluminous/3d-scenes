@@ -73,6 +73,17 @@ On an Apple M5 with 10 graphics cores, macOS 27.3, with wgpu 31.0.1 and its expe
 - **Not tried**: graphics chips other than the M5, phones above all, and Direct3D 12.
 - **On an Adreno 830** expect no trouble from `unpack4xU8`, which made rays in the brutalist city read far outside a list there (its `PROGRESS.md`). `rays/met.wgsl` took the layer of a texture out of a number with it until 31 December 2026, and does it with shifts now.
 
+### Baked light
+
+From 1 January 2027: `Traced::BAKED`, see `README.md`. So far only on Mesa's software driver (llvmpipe, LLVM 20.1.2), so **what it costs on a real graphics card is still to be measured**: `native` with `frames=40` and with or without `rays=baked`, or "Show the speed" in the app.
+
+- **Once everything is found** a frame costs the same: the pass `city` takes 436 and 433 ms in `downtown` with it, and 431 and 437 without, all others the same, and no ray goes out.
+- **While light is being looked for**, the pass `baking` comes on top, for `Quality::baked` texels a frame with 32 rays each and what these meet. If a card finds that too much, that number is the one to lower. On the software driver, which has no help with rays, 8192 texels take about as long as the whole city; the app takes 2048, and 4096 at high quality.
+- **How long it takes**: a page has a million texels. The first time around only 8 rays go out from each, from three times as many texels a frame, so the look is there after some 340 frames, 11 seconds at 30 a second. The three rounds after that take about 100 seconds more, unseen. When the sun has moved by 2 degrees there are four rounds again, a little over two minutes of every eight by the clock.
+- **Loading** takes about 0.4 to 0.5 seconds more, to lay out some 180,000 to 210,000 tiles, and 4 MB for each page.
+- **How close it comes** to all rays (mean difference of linear colour): downtown 0.021 instead of 0.044 without, the street 0.028 instead of 0.037, the river 0.019 instead of 0.023, hills in the golden hour 0.022 instead of 0.025. What is left is mostly what glass and water mirror.
+- **Without rays nothing has changed**: six pictures, by day and at night and in both looks, are the same in every pixel.
+
 ## GSR 2, a trial
 
 On the same M5, with the wallpaper's sizes for a screen of 1080 x 2400 with 440 dots per inch. `README.md` says how it is made.
