@@ -224,7 +224,7 @@ fn joints(x: vec2f, w: vec2f, g: vec2f) -> vec2f {
 
 // What `coat` finds out about the tile that a pixel shows.
 var<private> joint: f32;
-// how far it leans, because it lies a little askew and because of its rounded edge
+// how far it leans, because it lies a little askew, and because of its rounded edge and its glaze
 var<private> lean: vec2f;
 // a number between 0 and 1 of its own for each of three things
 var<private> own: vec3f;
@@ -261,7 +261,9 @@ fn tile_at(p: vec2f, wide: vec2f, plan: vec4f, seed: f32) {
     let near = saturate(1.0 - edge / 0.06);
     // narrower than two pixels they would twinkle wherever something bright is mirrored
     let fades = saturate(1.7 - max(wide.x, wide.y) / 0.014);
-    lean = sign(to) * near * near * 0.55 * fades + (own.yz - 0.5) * 0.024 * clear_;
+    // No glaze is flat: a tile is a little higher in the middle, and has a slow wave. That bends what is mirrored in it.
+    let wave = vec2f(sin(to.y * 5.0 + own.y * 40.0), sin(to.x * 5.0 + own.z * 40.0));
+    lean = sign(to) * near * near * 0.55 * fades + ((own.yz - 0.5) * 0.024 + to / size * 0.016 + wave * 0.004) * clear_;
 }
 
 // The light in the air in front of a surface: rougher than what is measured on it, but known farther away.
