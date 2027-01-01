@@ -5,7 +5,7 @@
 struct Slides {
   size: vec4f, // how many squares each way; how long their sides are; seconds in a step
   lamp: vec4f, // which way the lamp stands, along and down; the tangent of its height; what is left of old slides after this step
-  heaps: array<vec4f, 8>, // where the wind lets sand fall: the middle; how wide; how much a second at most
+  heaps: array<vec4f, HEAPS>, // where the wind lets sand fall: the middle; how wide; how much a second at most
 }
 @group(0) @binding(0) var<uniform> s: Slides;
 @group(0) @binding(1) var smooth_: sampler;

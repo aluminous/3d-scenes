@@ -232,6 +232,7 @@ impl Sky {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::numbers::{layout, ours};
 
     #[test]
     fn days_go_round() {
@@ -255,5 +256,14 @@ mod tests {
             assert!(all.windows(2).all(|w| w[0] < w[1]) && all[20] > 1.6);
         }
         assert!(thickness(0.1, 0.25, 1.) < 0.15);
+    }
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn air_is_the_same_for_the_shader() {
+        let ours = ours! { super::Air:
+            clean, ozone, dims, scatters, sand, red = color + 0, green = color + 3, blue = color + 6, sun, moon, dust,
+        };
+        assert_eq!(layout(include_str!("shaders/air.wgsl"), "Air"), ours);
     }
 }

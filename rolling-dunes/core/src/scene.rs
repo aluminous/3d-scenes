@@ -1518,3 +1518,18 @@ impl Scene {
         gpu.submit(encoder);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::numbers::{layout, ours};
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn frame_is_the_same_for_the_shaders() {
+        let ours = ours! { super::Frame:
+            clip, right, up, ahead, eye, sun, moon, lamp, wind, levels, windows, dims, ripples, look, white, size, sand, touch, middle,
+            slide, slid = slide + 1, face, shown, exact, marks,
+        };
+        assert_eq!(layout(super::COMMON, "Frame"), ours);
+    }
+}

@@ -6,8 +6,8 @@ struct Plume { dt: f32, lands: f32, slices: f32, none: f32 }
 @group(0) @binding(1) var smooth_: sampler;
 @group(0) @binding(2) var air_t: texture_2d<f32>;
 @group(0) @binding(3) var dust_t: texture_2d<f32>;
-const AIR = vec2f(96., 32.); // of one slice, in pixels
-const DUST = vec2f(192., 64.);
+const DUST = SLICE_SIZE; // of one slice, in pixels
+const AIR = SLICE_SIZE/2.;
 const TURN = 6.2831853;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {

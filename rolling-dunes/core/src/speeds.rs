@@ -9,9 +9,9 @@ use crate::work::Work;
 
 /// For every second point of a square.
 const M: usize = N / 2;
-/// As in `wind.wgsl`.
-const LIFT: f32 = 1.68;
-const LEAN: [f32; 2] = [0.72, 0.86];
+/// How much the height of the ground does to that, and its slope.
+pub const LIFT: f32 = 1.68;
+pub const LEAN: [f32; 2] = [0.72, 0.86];
 
 pub struct Speeds {
     /// The ground, with the still air behind the dunes on it: that is what the wind goes over.
