@@ -211,6 +211,7 @@ impl Map {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::numbers::{layout, ours};
 
     /// Where a point of the land is in the picture, in widths of it.
     fn shown(e: &Eye, p: [f32; 2]) -> [f32; 2] {
@@ -252,5 +253,12 @@ mod tests {
         assert!((both[0].wide - both[1].wide).abs() < 1e-3);
         // over the edge, where it is nearer
         assert!((both[0].sees().0[0] - both[1].sees().0[0]).abs() < 0.5 && both[0].aside[0] > -1.);
+    }
+
+    /// Two fields that change places in only one of the two would give a wrong picture and no error.
+    #[test]
+    fn what_the_map_needs_is_the_same_for_the_shader() {
+        let ours = ours! { super::Params: size, middle, scale, cell, share, light, floor, tall };
+        assert_eq!(layout(include_str!("shaders/map.wgsl"), "Map"), ours);
     }
 }

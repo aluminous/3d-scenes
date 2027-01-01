@@ -1,5 +1,6 @@
 //! Where lamplight falls at night.
 
+use super::kinds::Shine;
 use super::Kit;
 use crate::prelude::*;
 use crate::roads::RoadNet;
@@ -32,19 +33,9 @@ pub fn lamp_map(kit: &Kit, net: &RoadNet) -> LampMap {
             map.pool(j.x + a.o[0] * s * 0.62, j.z + a.o[1] * s * 0.62, s * 0.5, light);
         }
     }
-    // how far from its foot each kind of lamp hangs, how wide it shines, and how brightly
-    for (kind, out, wide, light) in [
-        ("lamp", 2.2, 4.6, 1.0),
-        ("banner", 2.2, 4.6, 1.0),
-        ("lantern", 0.0, 4.0, 0.9),
-        ("post", 0.0, 3.8, 0.95),
-        ("kiosk", 0.0, 3.6, 0.9),
-        ("stop", 0.0, 2.6, 0.8),
-    ] {
-        for o in kit.list.get(kind).into_iter().flatten() {
-            let l = or1(hypot(o.h[0], o.h[2]));
-            map.pool(o.p[0] + o.h[0] / l * out * o.size, o.p[2] + o.h[2] / l * out * o.size, wide, light);
-        }
+    for (Shine { out, wide, light }, o) in kit.with(|k| k.shine) {
+        let l = or1(hypot(o.h[0], o.h[2]));
+        map.pool(o.p[0] + o.h[0] / l * out * o.size, o.p[2] + o.h[2] / l * out * o.size, wide, light);
     }
     map
 }

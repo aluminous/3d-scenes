@@ -10,7 +10,7 @@ pub fn open() -> (Gpu, String) {
     let wanted = Features::TIMESTAMP_QUERY | Features::PIPELINE_STATISTICS_QUERY;
     let card = headless::open(Features::empty(), wanted, limits);
     let timer = card.features.contains(Features::TIMESTAMP_QUERY).then(|| Timer::new(&card.device));
-    (Gpu { device: card.device, queue: card.queue, timer }, card.name)
+    (Gpu { device: card.device, queue: card.queue, brief: true, timer }, card.name)
 }
 
 /// Something to draw on.

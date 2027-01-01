@@ -17,7 +17,7 @@ pub const WIND: f32 = 9.;
 pub const SLICES: u32 = 8;
 const MOST: usize = 96;
 /// Parts of a slice, along the wind and up.
-const SIZE: [u32; 2] = [192, 64];
+pub const SIZE: [u32; 2] = [192, 64];
 /// Behind this the sheet is no longer drawn from the edge: there the wind reaches the ground again.
 const LANDS: f32 = 75.;
 /// How wide an eddy is that has just left the edge, and by how much more for each meter of its way.

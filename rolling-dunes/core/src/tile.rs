@@ -4,14 +4,14 @@ use crate::gpu::*;
 use wgpu::*;
 
 /// Points along the side of its picture.
-const N: u32 = 2048;
+pub const N: u32 = 2048;
 /// How long that side is, in steps of `STEP` millimeters.
-const STEPS: usize = 40;
-const STEP: f32 = 0.35;
+pub const STEPS: usize = 40;
+pub const STEP: f32 = 0.35;
 /// How many grains there are on top of the lowest ones.
 const MANY: usize = 9600;
-/// How deep one looks into it, in steps. All three are in `ground.wgsl`, too.
-const DEEP: f32 = 1.6;
+/// How deep one looks into it, in steps.
+pub const DEEP: f32 = 1.6;
 /// The radius of the lowest grains, in steps. None is larger.
 const LARGEST: f32 = 0.95;
 const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;

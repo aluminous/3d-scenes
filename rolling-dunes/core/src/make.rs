@@ -417,7 +417,7 @@ pub(crate) async fn numbers(
 }
 
 /// Sharp ridges between soft valleys, 0 to about 1. `finest`: nothing smaller than this many meters.
-fn crags(x: f32, y: f32, size: f32, finest: f32, k: u32) -> f32 {
+pub fn crags(x: f32, y: f32, size: f32, finest: f32, k: u32) -> f32 {
     let (mut size, mut much, mut sum, mut all, mut k) = (size, 1., 0., 0., k);
     while size > finest {
         let v = 1. - (noise(x / size, y / size, k) * 2. - 1.).abs();
@@ -850,7 +850,7 @@ impl Recipe {
 }
 
 /// A wind that sways round a direction.
-fn sway(i: usize, to: f32, by: f32) -> f32 {
+pub fn sway(i: usize, to: f32, by: f32) -> f32 {
     to + by * (0.7 * (i as f32 / 57.).sin() + 0.3 * (i as f32 / 19.).sin())
 }
 

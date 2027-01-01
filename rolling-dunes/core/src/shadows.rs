@@ -4,8 +4,8 @@ use crate::land::{Land, Sweep};
 use crate::work::Work;
 
 /// The lamp is a disc, and so the edge of a shadow is soft. This is how much lower than its middle the light goes that the
-/// first grains lose, for each meter. `common.wgsl` has the same number.
-const DISC: f32 = 0.012;
+/// first grains lose, for each meter.
+pub const DISC: f32 = 0.012;
 
 /// How much that light sinks for each meter.
 fn sinks(lamp: [f32; 3]) -> f32 {

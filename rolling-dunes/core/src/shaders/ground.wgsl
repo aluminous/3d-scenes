@@ -8,7 +8,7 @@ struct Out {
   @location(2) @interpolate(perspective, centroid) bent: vec4f,  // `bent_there`, and how much dust hangs over it
   @location(3) @interpolate(perspective, centroid) blows: vec4f, // the wind: `gust`, and `bends`
 }
-const SIDE = 16u; // cells along the side of a square (`ground.rs`)
+// SIDE: cells along the side of a square (`ground.rs`)
 // How steep the ground is, as seen through a sieve with holes this wide
 fn lean(p: vec2f, wide: f32) -> vec2f {
   var sum = vec2f(0.);
@@ -79,10 +79,9 @@ fn lean(p: vec2f, wide: f32) -> vec2f {
 
 // ───── sand so close that one sees its grains ─────
 
-const GRAIN = 0.00035; // a large grain, in meters
-const HEAP = GRAIN*40.; // the side of the picture of them (`tile.rs`)
-const TILE = 2048.;  // its points
-const DEEP = GRAIN*1.6; // from the lowest point in it to the highest
+const GRAIN = GRAIN_MM*0.001; // a large grain, in meters
+const HEAP = GRAIN*HEAP_WIDE; // the side of the picture of them (`tile.rs`). TILE: its points
+const DEEP = GRAIN*HEAP_DEEP; // from the lowest point in it to the highest
 const GLITTER = 0.012; // of so many grains a face throws the lamp at us, at best
 struct Pile {
   n: vec3f,     // which way the face looks that we see

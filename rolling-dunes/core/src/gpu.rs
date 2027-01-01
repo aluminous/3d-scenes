@@ -1,5 +1,6 @@
 //! Small helpers over wgpu: buffers, textures, bindings, pipelines.
 
+use crate::numbers::numbers;
 use wgpu::*;
 
 /// Light on its way to the picture. In alpha: 1 / how far away it comes from, 0 for the sky.
@@ -9,6 +10,8 @@ pub const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 pub struct Gpu {
     pub device: Device,
     pub queue: Queue,
+    /// Whether textures may be `TRANSIENT_ATTACHMENT`: not every browser knows that.
+    pub brief: bool,
     /// Measures every pass. Only for tests.
     pub timer: Option<Timer>,
 }
@@ -159,7 +162,7 @@ impl Gpu {
     }
 
     pub fn module(&self, label: &str, source: &str) -> ShaderModule {
-        let source = ShaderSource::Wgsl(source.into());
+        let source = ShaderSource::Wgsl((source.to_string() + &numbers()).into());
         let descriptor = ShaderModuleDescriptor { label: Some(label), source };
         // Safety: these are our own shaders. Their loops all end and their indices stay in range, so the guards are not needed.
         unsafe { self.device.create_shader_module_trusted(descriptor, ShaderRuntimeChecks::unchecked()) }

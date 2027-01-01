@@ -26,6 +26,7 @@ mod map;
 mod marks;
 mod mood;
 mod moon;
+pub mod numbers;
 mod outcrops;
 pub mod pack;
 mod picture;

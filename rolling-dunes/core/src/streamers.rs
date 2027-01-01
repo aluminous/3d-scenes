@@ -13,6 +13,8 @@ use wgpu::*;
 
 /// Points of the piece along the wind, and across, where the streamers are narrow.
 const SIZE: [u32; 2] = [256, 512];
+/// How large the piece is, in meters.
+pub const PIECE: [f32; 2] = [32., 16.];
 /// The piece, and how often it is there at half the size of the one before, for what is far away.
 const LEVELS: u32 = 7;
 const FORMAT: TextureFormat = TextureFormat::R16Float;

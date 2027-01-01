@@ -39,8 +39,8 @@ pub struct Crests {
 
 /// The air behind an edge stands still up to a line that falls by so much for each meter: 14 degrees.
 pub const STILL: f32 = 0.249;
-/// Farther than this no blown sand is drawn (`smoke.wgsl` knows it).
-const REACH: f32 = 2000.;
+/// Farther than this no blown sand is drawn.
+pub const REACH: f32 = 2000.;
 /// How long a piece is in each level of the land, in meters.
 const LONG: [f32; 4] = [20., 12., 10., 10.];
 /// And how far what blows off it reaches, at most.

@@ -16,7 +16,6 @@ struct Out {
   @location(7) @interpolate(flat) thin: f32, // far away it must not be thinner than a pixel: it is so much wider then
   @location(8) @interpolate(flat) dusty: f32, // how much dust hangs low before it (`gust`)
 }
-const REACH = 2000.;
 const LARGE = 1.3; // slices are used in many sizes, up to this
 const NODE = 5.5; // meters across the wind from one slice to the next
 const LAST = LARGE*LONG;
@@ -75,7 +74,7 @@ fn gusts(p: vec2f, wide: f32) -> vec4f {
   let x = LAST*which.y;
   let y = select(-(LARGE*LOW.x + LOW.y*x + o.thin), LARGE*HIGH.x + HIGH.y*x + o.thin, which.z > 0.5);
   o.way = mix(a, b, which.x) + vec3f(f.wind.xy*x, y);
-  let there = 1. - smoothstep(0.7*REACH, REACH, far);
+  let there = 1. - smoothstep(0.7*SMOKE_REACH, SMOKE_REACH, far);
   o.from_ = vec4f(a, from_.w*there);
   o.to = vec4f(b, to.w*there);
   o.dark0 = shadows(from_.xy - off, below);

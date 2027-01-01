@@ -5,19 +5,6 @@ use crate::prelude::*;
 use crate::street::Kit;
 use crate::walks::Ways;
 
-/// Street furniture that people have to walk round, with half its width and half its length.
-const SOLID: [(&str, f64, f64); 10] = [
-    ("lamp", 0.12, 0.12),
-    ("banner", 0.12, 0.12),
-    ("post", 0.12, 0.12),
-    ("mast", 0.16, 0.16),
-    ("mastL", 0.16, 0.16),
-    ("stand", 0.1, 0.1),
-    ("bench", 0.45, 0.95),
-    ("cafe", 1.1, 1.1),
-    ("stop", 0.75, 2.1),
-    ("kiosk", 1.6, 1.6),
-];
 /// How far along the line people look for things.
 const SIGHT: f64 = 4.6;
 
@@ -32,10 +19,7 @@ pub struct Obstacle {
 
 /// Gives every line the list of what stands in the way there.
 pub fn set_out(lines: &mut [Line], city: &City, ways: &Ways, kit: &Kit) {
-    let furniture = SOLID.iter().flat_map(|&(kind, wide, long)| {
-        let things = kit.list.get(kind).into_iter().flatten();
-        things.map(move |o| ([o.p[0], o.p[1] + 0.05, o.p[2]], wide, long))
-    });
+    let furniture = kit.with(|k| k.solid).map(|([wide, long], o)| ([o.p[0], o.p[1] + 0.05, o.p[2]], wide, long));
     let trees = city.trees.iter().filter(|t| !t.gone).map(|t| ([t.x, t.y() + 0.2, t.z], 0.27 * t.s, 0.27 * t.s));
     let mut found = Vec::new();
     for (p, wide, long) in furniture.chain(trees) {
