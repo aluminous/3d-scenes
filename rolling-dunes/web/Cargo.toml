@@ -8,6 +8,7 @@ description = "Rolling dunes on a web page."
 crate-type = ["cdylib"]
 
 [dependencies]
+canvas = { path = "../../shared/canvas" }
 controls = { path = "../../controls" }
 rolling-dunes = { path = "../core" }
 wgpu = { version = "31", default-features = false, features = ["wgsl", "std", "webgpu"] }

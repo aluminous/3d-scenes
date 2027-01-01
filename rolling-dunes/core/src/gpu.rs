@@ -9,6 +9,8 @@ pub const DEPTH: TextureFormat = TextureFormat::Depth32Float;
 pub struct Gpu {
     pub device: Device,
     pub queue: Queue,
+    /// Whether textures may be `TRANSIENT_ATTACHMENT`: not every browser knows that.
+    pub brief: bool,
     /// Measures every pass. Only for tests.
     pub timer: Option<Timer>,
 }

@@ -9,6 +9,7 @@ mod sim;
 
 use rayon::prelude::*;
 use rocks::{rock, ERG, PAN};
+use rolling_dunes::make::sway;
 use rolling_dunes::pack::{pack, Grid};
 use rolling_dunes::rocks::{noise, Outcrop};
 use sim::{settle, slide, Blow, Dye, Land, Sim, Wind};
@@ -124,11 +125,6 @@ fn kept(path: &str, n: usize, cell: f32, round: bool) -> Option<Land> {
 /// Where the wind of the scene blows to, in degrees from x toward y.
 const ERG_WIND: f32 = 35.;
 const PAN_WIND: f32 = 80.;
-
-/// A wind that sways round a direction.
-fn sway(i: usize, to: f32, by: f32) -> f32 {
-    to + by * (0.7 * (i as f32 / 57.).sin() + 0.3 * (i as f32 / 19.).sin())
-}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

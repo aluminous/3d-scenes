@@ -2,7 +2,7 @@
 //! A web page's canvas with a graphics device behind it.
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use wasm_bindgen::prelude::*;
 use wgpu::*;
 
@@ -31,7 +31,7 @@ pub fn report_panics() {
 #[derive(Default)]
 pub struct Reports {
     lost: AtomicBool,
-    errors: AtomicBool,
+    error: OnceLock<String>,
 }
 impl Reports {
     /// The device has been taken away: nothing is drawn any more.
@@ -40,7 +40,11 @@ impl Reports {
     }
     /// It has turned something down that no error scope was waiting for.
     pub fn errors(&self) -> bool {
-        self.errors.load(Relaxed)
+        self.error.get().is_some()
+    }
+    /// The first of these, in the browser's words.
+    pub fn first_error(&self) -> Option<&str> {
+        self.error.get().map(String::as_str)
     }
 }
 
@@ -82,8 +86,9 @@ impl Canvas {
         });
         let r = reports.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| {
-            r.errors.store(true, Relaxed);
-            error(&e.to_string());
+            let words = e.to_string();
+            error(&words);
+            r.error.get_or_init(|| words);
         }));
 
         let formats = surface.get_capabilities(&adapter).formats;
