@@ -92,7 +92,7 @@ The app measures the frames and tells the scene how much to draw (`shell/src/sha
 
 ## HDR
 
-Eight of the scenes can let the sun and lamps be brighter than white; the windy hill and the unfinished city are ink on paper. The switch **HDR** is off at first. It is there on Android 15 or later, on a screen that says how much brighter than white it can be (`isHdrSdrRatioAvailable`).
+Nine of the scenes can let the sun and lamps be brighter than white; the windy hill and the unfinished city are ink on paper. The switch **HDR** is off at first. It is there on Android 15 or later, on a screen that says how much brighter than white it can be (`isHdrSdrRatioAvailable`).
 
 - **Only in the app.** Android gives a live wallpaper no way to ask for it, up to Android 17: `setDesiredHdrHeadroom` is there for views, for the windows of apps and for a `SurfaceControl`, and a wallpaper has none of these. A layer of its own over the wallpaper was tried (`ASurfaceControl_createFromWindow`), but Android makes a wallpaper's window without the handle that this needs. Brighter values by themselves are cut off at white, or white no longer matches that of other apps.
 - A scene goes up to 4 times as bright as white. How much the screen has to give changes with its brightness, and the picture follows (`adapter/finish.rs`). A warm phone and battery saver keep it at white.

@@ -935,6 +935,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
 
 [[package]]
+name = "poolrooms"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "controls",
+ "metalfx",
+ "timer",
+ "wgpu",
+]
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1102,6 +1113,20 @@ dependencies = [
  "log",
  "metalfx",
  "pollster",
+ "raw-window-handle",
+ "wgpu",
+]
+
+[[package]]
+name = "scene-poolrooms"
+version = "0.1.0"
+dependencies = [
+ "ash",
+ "controls",
+ "log",
+ "metalfx",
+ "pollster",
+ "poolrooms",
  "raw-window-handle",
  "wgpu",
 ]
