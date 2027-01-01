@@ -59,6 +59,12 @@ gpg --armor --export-secret-key ci@aluminous.invalid | gh secret set CI_GPG_PRIV
 
 If the apps move into a GitHub organization, this can become one secret of the organization.
 
+## Google Play
+
+After each build on `main` the job `publish` puts the signed bundle on Google Play as a draft for the internal testers, with the text of `android/release-notes.txt` as what is new (at most 500 characters; change it along with what testers should know). The draft takes the place of the one before. **Nobody gets it until it is rolled out by hand** in Play Console, under Internal testing.
+
+`android/play.py` does the upload. GitHub has no key for it: Google lets in the environment `play` of this repository, which only `main` can use, as a service account. That account may only release Everpane to testing tracks. The environment's variables `PLAY_IDENTITY_PROVIDER` and `PLAY_SERVICE_ACCOUNT` say where to sign in and as whom; neither is a secret. To stop it, take the service account out of Play Console's users.
+
 ## By hand
 
 A scene's page is there to look around in, too: drag, pinch, a thumb stick in the lower left where one can walk, and arrows at the right where one can fly. A keyboard, a mouse and a game controller work as well. It is the same in every scene, on the web and on a Mac, and worked out in [`controls`](../controls/README.md); `Hands.java` only passes on what happens. Which of it a scene can do, its `scene.json` says. The wallpaper itself only plays, as fingers on the home screen are for the icons.
