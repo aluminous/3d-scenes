@@ -58,11 +58,12 @@ Eight of the scenes can let the sun and lamps be brighter than white; the windy 
 - If a phone can't do it after all, the switch goes off again and the scene's page says why, as with the other extras.
 - **Show the speed** also tells how many times brighter than white it can be at that moment. Screenshots don't show HDR.
 
-## Ray tracing and GSR 2
+## Ray tracing, baked light and GSR 2
 
-Two switches in the settings of the scenes that can do it, both off at first: the brutalist city and the tabletop city can do both, the rolling dunes GSR 2. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched. It then goes on where it was, with the same view, time, weather, traffic and people, and the last picture stays until the new one is there: so one can compare them.
+Three switches in the settings of the scenes that can do it, all off at first: the brutalist city and the tabletop city can do all three, the rolling dunes GSR 2. Each scene keeps its own, for its page, the preview and the wallpaper alike, and is made again when one is switched. It then goes on where it was, with the same view, time, weather, traffic and people, and the last picture stays until the new one is there: so one can compare them.
 
 - **Ray tracing** finds out what is mirrored and where light comes from, with Vulkan's ray queries. Few phones have them; on the others the switch is greyed out and says why. wgpu still calls its support an experiment.
+- **Baked light** brings most of what makes ray tracing look better, soft shade in streets and between towers, for hardly more work than without it: rays look for the light from all sides once, a little in every frame, and again only when the sun has moved on. What they find is kept and only looked up. It needs the same phones as ray tracing. Nothing is mirrored truly with it, and what moves is lit as without rays. Ray tracing and baked light take each other's place: switching one on switches the other off.
 - **GSR 2** is Qualcomm's Snapdragon Game Super Resolution 2: the scene draws fewer pixels than it shows and fills in the others. It runs on any graphics chip. Its license is shown with the switch.
 
 A driver that fails at one of them can take the whole app with it, the wallpaper as well, and again at every start. So a file says that a scene is new to its extras, until it has drawn 300 frames with them. If it is still there when the app starts, the extra is switched off, and the scene's page says so (`Scene.trial`).
@@ -76,7 +77,7 @@ Or the driver gives up on the scene and the app lives on. Then the extra is swit
 Both are in every scene's settings, and need nothing from the scene itself.
 
 - **Show the speed** puts frames a second, the longest gap between two, the time that the graphics chip and the processor spend on a frame, and the size of the finished picture over the scene. With GSR 2, and in the brutalist city always, fewer pixels than that are drawn. A chip with time to spare slows down to save power, so its time here can be longer than in the benchmark. The wallpaper itself never shows or measures anything.
-- **Benchmark** draws out of sight, as fast as the phone can, and compares the detail levels, times of day, the choices of one setting, ray tracing and GSR 2, or every scene. The brutalist city also compares the parts of ray tracing, each by itself. Each choice gets two turns, the second round in reverse order, so that a phone that slows down is fair to all; one that takes over 200 ms a frame gets only the first. The time given is from one finished frame to the next, without the wait at the end (`shell/src/bench.rs`).
+- **Benchmark** draws out of sight, as fast as the phone can, and compares the detail levels, times of day, the choices of one setting, ray tracing, baked light and GSR 2, or every scene. The brutalist city also compares the parts of ray tracing, each by itself. Each choice gets two turns, the second round in reverse order, so that a phone that slows down is fair to all; one that takes over 200 ms a frame gets only the first. The time given is from one finished frame to the next, without the wait at the end (`shell/src/bench.rs`). A turn is over before all light is baked, so baked light is measured with the work of looking for it; what it costs after that, "Show the speed" tells after a few minutes.
 
 ## When a scene does not start, or lacks something
 

@@ -106,6 +106,7 @@ impl Finder {
                 targets,
                 depth,
                 closed: false,
+                mixes: false,
                 samples: 1,
             })
         };

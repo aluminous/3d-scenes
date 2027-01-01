@@ -46,6 +46,8 @@ pub struct Traced {
 impl Traced {
     pub const ALL: Self = Self::without(0);
     pub const NONE: Self = Self::without(!0);
+    /// Only what stays as it is for a while.
+    pub const BAKED: Self = Self { baked: true, things: true, leaves: true, ..Self::NONE };
 
     /// All but some: a bit for each field that is left out, in their order. For measuring what each costs.
     pub const fn without(parts: u32) -> Self {

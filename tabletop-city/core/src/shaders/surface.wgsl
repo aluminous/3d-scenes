@@ -25,6 +25,7 @@ var<private> crooked: vec3f;
 
 fn begin(p: Point) {
     begin_pixel(p.clip);
+    begin_sky(p);
     spot = p.spot;
     look = look_at(spot);
     to_eye = frame.eye - spot;
@@ -136,7 +137,7 @@ fn finished(tint: vec3f, lamps: f32, lamp: bool, leafy: bool, pale: bool) -> vec
         // lit streets shine up the walls
         let around = heights_at(spot.xz);
         let up = max(spot.y - around.b, 0.);
-        streets = vec3f(1., .52, .2) * frame.night * exp(-up / 10.) * rise(1., 9., around.g) * STREETS_GLOW;
+        streets = vec3f(1., .52, .2) * frame.night * exp(-up / 10.) * rise(1., 9., around.g) * streets_glow;
         if dist < 640. && lamps > 0. {
             let pool = textureSampleLevel(lamp_map, smooth_edge, (spot.xz + vec2f(0., 250.)) / 3840. + .5, 0.).r;
             let above = max(up - 1.5, 0.) / 5.5;

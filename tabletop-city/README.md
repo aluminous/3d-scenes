@@ -19,6 +19,8 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130; 
                                               pictures without a window; the keys are in native/src/main.rs
     cargo run --release -p native -- OUT a:rays=all,style=1,steps=30
                                               the same with rays, see below; the light has settled after 30 steps
+    cargo run --release -p native -- OUT a:rays=baked,style=1
+                                              or with light that rays find only once
     cargo run --release -p native -- OUT a:gsr2=0.5,small=1,steps=30
                                               with GSR 2, see below, and half as many pixels along each edge
     cargo run --release -p native --bin wallpaper -- OUT.png hour=20 page=0.2
@@ -29,7 +31,7 @@ You need Rust with the `wasm32-unknown-unknown` target, `wasm-bindgen` 0.2.130; 
 ## What is where
 
 - `gen/` makes the places, their streets, traffic and people: only numbers, no graphics. Its `lib.rs` has a map of the modules.
-- `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` picks the trees to draw, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. `rays.rs` and `finder.rs` are for graphics cards that can trace rays, `series.rs` and `moves.rs` for GSR 2. The shaders are in `core/src/shaders/`.
+- `core/` lights the city, moves the camera and paints it with wgpu. No browser code, window, thread or clock. `scene.rs` puts a frame together, `stage.rs` holds and draws the city, `forest.rs` picks the trees to draw, `shade.rs` keeps the maps of shadows, `lens.rs` is what happens to the finished picture. `rays.rs`, `finder.rs` and `baked.rs` are for graphics cards that can trace rays, `series.rs` and `moves.rs` for GSR 2. The shaders are in `core/src/shaders/`.
 - `core/src/wallpaper.rs` is what the Android app calls; `wallpaper/` has its settings and its thumbnail. The app is in `wallpaper-app/`, next to this folder.
 - `web/` is the shell for browsers: `src/lib.rs` hands the core to `page.js`. The controls come from `wallpaper/scene.json`, with `places.webp` for the pictures in the place picker, and `../controls/web`.
 - `native/` has the tools that take pictures, compare them (`compare`) and measure time.
@@ -59,6 +61,15 @@ The device has to be made with `Features::EXPERIMENTAL_RAY_QUERY` and with `limi
 - `rays.rs` keeps the city a second time, as nets round its triangles: one scene for what stands still, made once, and one for what moves, made for every picture. People bend, so there are nets for ten poses, and everybody gets the one that fits best.
 - `finder.rs` sends out all rays in passes of their own, before the city is painted. The shaders that paint it only look up what has been found. They must not trace rays themselves: on an M5 that made them several times slower, even where no ray was ever sent out.
 - There are two files of shaders for each of the three, with the same functions in both: one ends in `_guess`, the other in `_traced`. `shaders/rays/met.wgsl` repeats what the materials say, without their fine patterns, so a change of a material belongs there as well.
+
+### Baked light
+
+`Traced::BAKED` is for those who want most of that look for about the price of a frame without rays: none goes out for a pixel. The city stands still, so rays look only once for the light from all sides, and the shaders that paint it look it up. A switch of its own in the wallpaper app turns it on.
+
+- `baked.rs`: every flat piece of a house, a street or a bridge has a tile in a large picture of a few pages. Texels lie closest together in the middle of the city, and there are none more than 2 km away from it. Open country has one map, seen from above. `Quality::baked` says how many pages there are and how many texels are filled in every frame.
+- A texel holds how much of the sky's light comes there, straight or thrown back, what sunny places throw to it, and what lamps and lit windows do (`shaders/rays/baking.wgsl`). What a round of rays has found is smoothed within each tile before it counts (`settle.wgsl`); there are four rounds.
+- All of it is relative to how bright sky, sun and lamps are, so dusk needs no new look. Rays go out again only when the sun has moved by 2 degrees, about eight minutes, or the look is another one. Then half of the old light goes in each round, so nothing jumps.
+- Trees, all that moves, round and tiny things and whatever is far away have no tile, and are lit as without rays (`sky_open.wgsl`). Shadows of the sun come out of the maps of shadows, and mirrors are as without rays.
 
 ## GSR 2
 

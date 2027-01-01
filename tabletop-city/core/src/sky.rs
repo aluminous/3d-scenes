@@ -65,6 +65,7 @@ impl Sky {
             targets: &[COLOUR],
             depth: None,
             closed: false,
+            mixes: false,
             samples: 1,
         });
 
@@ -167,6 +168,7 @@ impl Dome {
             targets: &[COLOUR],
             depth: Some(Hides::Never),
             closed: false,
+            mixes: false,
             samples,
         };
         let mirrored = Look {

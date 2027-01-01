@@ -52,6 +52,7 @@ impl Maps {
             targets: &[format, format],
             depth: None,
             closed: false,
+            mixes: false,
             samples: 1,
         };
         let facade = gpu.pipeline(&look);

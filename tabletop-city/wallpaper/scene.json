@@ -4,7 +4,7 @@
   "about": "A miniature city with traffic, trains and people, in white and blue paper or as a photograph.",
   "color": "#8fc3e6",
   "theme": { "ink": "#10324a", "paper": "#fdfefe", "accent": "#0a6fc2", "round": 12 },
-  "uses": ["hour", "page", "tilt", "rays", "gsr2", "look", "zoom", "walk", "fly", "resolution", "hdr"],
+  "uses": ["hour", "page", "tilt", "rays", "baked", "gsr2", "look", "zoom", "walk", "fly", "resolution", "hdr"],
   "settings": [
     {
       "id": "place",

@@ -60,6 +60,7 @@ fn run(quality: u32, features: Features, gsr2: bool) {
         tilt: [0.0; 2],
         gsr2,
         metalfx: false,
+        traced: Traced::ALL,
         moves: Moves::default(),
     };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, quality, &first);
@@ -72,7 +73,17 @@ fn run(quality: u32, features: Features, gsr2: bool) {
             let page = i as f32 / frames as f32;
             wallpaper.frame(
                 &target,
-                &Input { dt, hour, settings, page, tilt: [page, -page], gsr2, metalfx: false, moves: Moves::default() },
+                &Input {
+                    dt,
+                    hour,
+                    settings,
+                    page,
+                    tilt: [page, -page],
+                    gsr2,
+                    metalfx: false,
+                    traced: Traced::ALL,
+                    moves: Moves::default(),
+                },
             );
             device.poll(PollType::Poll).expect("the device is gone");
         }
@@ -117,6 +128,7 @@ fn hands_take_over_and_views_take_it_back() {
         tilt: [0.0; 2],
         gsr2: false,
         metalfx: false,
+        traced: Traced::ALL,
         moves: Moves { on: 1, ..Moves::default() },
     };
     let mut w = Wallpaper::new(device.clone(), queue, FORMAT, 0, &begin);
@@ -182,6 +194,7 @@ fn scaled(gsr2: bool) {
         tilt: [0.0; 2],
         gsr2,
         metalfx: false,
+        traced: Traced::ALL,
         moves: Moves::default(),
     };
     let make = || Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &begin);
@@ -246,6 +259,7 @@ fn another_device_goes_on_where_the_last_one_was() {
         tilt: [0.0; 2],
         gsr2: false,
         metalfx: false,
+        traced: Traced::ALL,
         moves: Moves { on: 1, ..Moves::default() },
     };
     let open = |features| {
@@ -324,12 +338,17 @@ fn gsr2_gets_along_with_them() {
 }
 #[test]
 fn some_of_them_are_enough() {
-    let only = |sky, sun, mirrors| trace(Features::EXPERIMENTAL_RAY_QUERY, Traced { sky, sun, mirrors }, false);
+    let only =
+        |sky, sun, mirrors| trace(Features::EXPERIMENTAL_RAY_QUERY, Traced { sky, sun, mirrors, baked: false }, false);
     std::thread::scope(|s| {
         s.spawn(|| only(true, false, false));
         s.spawn(|| only(false, true, false));
         s.spawn(|| only(false, false, true));
     });
+}
+#[test]
+fn light_is_baked_without_complaints() {
+    trace(Features::EXPERIMENTAL_RAY_QUERY, Traced::BAKED, false);
 }
 #[test]
 fn nobody_minds_when_they_cannot_be_traced() {
@@ -346,7 +365,17 @@ fn whatever_happens_does_no_harm() {
     let (device, queue) = device(Features::empty());
     let mut settings = [0.0, 0.0, 0.0, 0.0, 0.4];
     let (mut hour, mut page, mut tilt) = (12.0, 0.5, [0.0; 2]);
-    let first = Input { dt: 0.0, hour, settings: &settings, page, tilt, gsr2, metalfx: false, moves: Moves::default() };
+    let first = Input {
+        dt: 0.0,
+        hour,
+        settings: &settings,
+        page,
+        tilt,
+        gsr2,
+        metalfx: false,
+        traced: Traced::ALL,
+        moves: Moves::default(),
+    };
     let mut wallpaper = Wallpaper::new(device.clone(), queue, FORMAT, 1, &first);
     let mut target = canvas(&device, wallpaper.resize(1080, 2400, 2.75, 1));
     for _ in 0..frames {
@@ -386,7 +415,10 @@ fn whatever_happens_does_no_harm() {
             tap: [0.5 + some(0.5), 0.5 + some(0.5), some(3.0).max(0.0).ceil()],
             ..Moves::default()
         };
-        wallpaper.frame(&target, &Input { dt, hour, settings: &settings, page, tilt, gsr2, metalfx: false, moves });
+        wallpaper.frame(
+            &target,
+            &Input { dt, hour, settings: &settings, page, tilt, gsr2, metalfx: false, traced: Traced::ALL, moves },
+        );
         device.poll(PollType::Poll).expect("the device is gone");
     }
 }

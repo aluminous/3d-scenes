@@ -8,6 +8,7 @@ use tabletop_gen::traffic::Traffic;
 use tabletop_gen::world::{Amount, World};
 use wgpu::*;
 
+use crate::baked::{self, Baker};
 use crate::bindings::{Around, Bindings, EYES};
 use crate::camera::{Camera, Pose, Shot, FAR};
 use crate::finder::Finder;
@@ -46,6 +47,8 @@ pub struct Quality {
     pub blur_step: f64,
     /// what is found out with rays, if the graphics card can trace them
     pub traced: Traced,
+    /// how much goes into light that is baked
+    pub baked: baked::Effort,
     /// whether Qualcomm's GSR 2 fills in what is not drawn, see `Scene::resize_from`. There is one sample to the pixel then
     pub gsr2: bool,
     /// and whether Apple's MetalFX does so in its place, where it can
@@ -62,6 +65,7 @@ impl Quality {
         much: Amount { trees: 1.0, cars: 1.0, people: 1.0, card: 1.0 },
         blur_step: 1.0,
         traced: Traced::ALL,
+        baked: baked::Effort { pages: 4, texels: 8192 },
         gsr2: false,
         metalfx: false,
     };
@@ -74,6 +78,7 @@ impl Quality {
         much: Amount { trees: 0.6, cars: 0.6, people: 0.5, card: 1.6 },
         blur_step: 1.3,
         traced: Traced::NONE,
+        baked: baked::Effort { pages: 2, texels: 2048 },
         ..Quality::LARGE
     };
 }
@@ -120,6 +125,8 @@ pub struct Scene {
     paces: Option<Paces>,
     /// where rays are traced
     finder: Option<Finder>,
+    /// or where they have been traced once and for all
+    baker: Option<Baker>,
     lens: Lens,
     canvas: Option<Canvas>,
     series: Series,
@@ -151,13 +158,16 @@ impl Scene {
 
         let shades = Shades::new(&gpu, quality.shade);
         let plan = Plan::new(&gpu, &world);
-        let stage = Stage::new(&gpu, &mut world, traced.any(), quality.gsr2);
+        let stage = Stage::new(&gpu, &mut world, traced, quality.baked, quality.gsr2);
         let around = Around { maps: &maps, sky: &sky, shades: &shades, plan: &plan };
         let bindings = Bindings::new(&gpu, &stage, around, quality.slant);
         let light = Hour::Day.light_of(&world);
         let [frame, around] = [&bindings.frame_layout, &bindings.around_layout];
-        let finder = stage.rays.as_ref().map(|r| Finder::new(&gpu, [frame, around, &r.layout], traced));
-        let layouts: Vec<_> = [frame, around].into_iter().chain(finder.as_ref().map(|f| &f.found_layout)).collect();
+        let rays = stage.rays.as_ref().map(|r| [frame, around, &r.layout]);
+        let finder = rays.filter(|_| traced.seeks()).map(|layouts| Finder::new(&gpu, layouts, traced));
+        let baker = rays.filter(|_| traced.bakes()).map(|layouts| Baker::new(&gpu, layouts, quality.baked));
+        let found = finder.as_ref().map(|f| &f.found_layout).or(baker.as_ref().map(|b| &b.known_layout));
+        let layouts: Vec<_> = [frame, around].into_iter().chain(found).collect();
         let mut scene = Self {
             picture: Looks::picture(&gpu, &layouts, quality.samples, traced),
             shadows: Looks::shadows(&gpu, &bindings.frame_layout),
@@ -180,6 +190,7 @@ impl Scene {
             plan,
             stage,
             finder,
+            baker,
             lens,
             canvas: None,
             series: Series::default(),
@@ -220,6 +231,9 @@ impl Scene {
             let w = d.nx as f64 * d.cell;
             f.shore = single([d.x0 - d.cell / 2.0, d.z0 - d.cell / 2.0, 1.0 / w, 1.0 / w]);
         }
+        if let (Some(baker), Some(tiles)) = (&mut self.baker, &self.stage.tiles) {
+            baker.settle_in(&self.gpu, &self.bindings.frame_layout, &self.stage.forest.places, tiles);
+        }
         self.views = views(&self.world);
         self.camera.farthest = self.views["overview"].dist * 1.3;
         self.outdate();
@@ -243,8 +257,8 @@ impl Scene {
     pub fn show(&mut self, world: World) {
         let moved = world.city.place != self.world.city.place;
         self.world = world;
-        let Quality { traced, gsr2, .. } = self.quality;
-        self.stage = Stage::new(&self.gpu, &mut self.world, traced.any(), gsr2);
+        let Quality { traced, baked, gsr2, .. } = self.quality;
+        self.stage = Stage::new(&self.gpu, &mut self.world, traced, baked, gsr2);
         self.bindings.settle(&self.gpu, &self.stage);
         self.plan = Plan::new(&self.gpu, &self.world);
         self.look_round();
@@ -359,6 +373,23 @@ impl Scene {
             self.show_clouds(1.0);
         }
         share
+    }
+    /// For pictures of a city that stands still: finds all the light that is baked. It takes the graphics card a few seconds.
+    pub fn bake(&mut self, rounds: u32) {
+        while let (Some(baker), Some(rays), Some(tiles)) = (&mut self.baker, &mut self.stage.rays, &self.stage.tiles) {
+            let now = (self.mood.settled.sun, self.mood.style);
+            if baker.is_done(tiles, now, rounds) {
+                break;
+            }
+            let mut encoder = self.gpu.encoder("bake");
+            if !rays.stands() {
+                rays.build(&self.gpu, &mut encoder);
+            }
+            baker.run(&self.gpu, &mut encoder, tiles, &self.frame, [&self.bindings.around, &rays.group], now, 1.0);
+            self.gpu.submit(encoder);
+            let wait = PollType::Wait { submission_index: None, timeout: None };
+            self.gpu.device.poll(wait).expect("the graphics card is there");
+        }
     }
     /// The clouds for another light are on their way: frames take longer than usual.
     pub fn tracing(&self) -> bool {
@@ -477,8 +508,13 @@ impl Scene {
         let eyes = &self.bindings.eyes;
         self.shades.draw(gpu, encoder, &mut self.stage, &self.shadows, &eyes[1..], &view, &detail, clock);
         self.stage.forest.pick(gpu, Part::Picture, &view.seen, &detail);
-        if let Some(rays) = &mut self.stage.rays {
+        let baker = self.baker.as_mut();
+        if let Some(rays) = self.stage.rays.as_mut().filter(|r| baker.is_none() || !r.stands()) {
             rays.build(gpu, encoder);
+        }
+        if let (Some(baker), Some(rays), Some(tiles)) = (baker, &self.stage.rays, &self.stage.tiles) {
+            let groups = [&self.bindings.around, &rays.group];
+            baker.run(gpu, encoder, tiles, &self.frame, groups, (self.mood.settled.sun, self.mood.style), dt);
         }
         if let (Some(finder), Some(rays)) = (&mut self.finder, &self.stage.rays) {
             let groups = [&eyes[PICTURE], &self.bindings.around, &rays.group];
@@ -493,7 +529,9 @@ impl Scene {
         let mut pass = gpu.draw(encoder, "city", &[Some(colour)], Some(depths(canvas.depth())));
         pass.set_bind_group(0, &eyes[PICTURE], &[]);
         pass.set_bind_group(1, &self.bindings.around, &[]);
-        if let Some(found) = self.finder.as_ref().and_then(Finder::found) {
+        if let Some(found) =
+            self.finder.as_ref().and_then(Finder::found).or(self.baker.as_ref().map(|b| &b.known_group))
+        {
             pass.set_bind_group(2, found, &[]);
         }
         self.stage.draw(&mut pass, &self.picture, &view);

@@ -4,14 +4,14 @@ use objc2::{rc::{autoreleasepool, Retained}, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
 use objc2_foundation::{NSDate, NSDefaultRunLoopMode, NSPoint, NSRect, NSSize, NSString, NSURL};
 use objc2_quartz_core::CAMetalLayer;
-use shell::{abi::{GSR2, HDR, METALFX, RAYS}, player::Player, window::Window};
+use shell::{abi::{BAKED, GSR2, HDR, METALFX, RAYS}, player::Player, window::Window};
 use shell::controls::{By, Phase};
 use std::time::Instant;
 
 /// Just above the system's own wallpaper, and below the icons: kCGDesktopWindowLevel.
 const DESKTOP: isize = i32::MIN as isize + 25;
-/// The keys R, G, M and B, by their places on the keyboard, and the extras that they switch on and off.
-const SWITCHES: [(u16, u32); 4] = [(15, RAYS), (5, GSR2), (46, METALFX), (11, HDR)];
+/// The keys R, L, G, M and B, by their places on the keyboard, and the extras that they switch on and off.
+const SWITCHES: [(u16, u32); 5] = [(15, RAYS), (37, BAKED), (5, GSR2), (46, METALFX), (11, HDR)];
 /// A press that is shorter and moves less than this, in seconds and points, is a click.
 const CLICK: (f64, f64) = (0.4, 9.0);
 /// The places of the keys 1 to 9.
@@ -182,7 +182,7 @@ pub fn play(scene: &Scene, o: &Options) -> bool {
         if told.elapsed().as_secs_f32() >= 2.0 {
             told = Instant::now();
             let s = player.speed();
-            let with: String = [(RAYS, ", rays"), (GSR2, ", GSR 2"), (METALFX, ", MetalFX")].into_iter().filter(|(extra, _)| chosen.look.extras & extra != 0).map(|(_, name)| name).collect();
+            let with: String = [(RAYS, ", rays"), (BAKED, ", baked light"), (GSR2, ", GSR 2"), (METALFX, ", MetalFX")].into_iter().filter(|(extra, _)| chosen.look.extras & extra != 0).map(|(_, name)| name).collect();
             let with = if chosen.look.extras & HDR != 0 { format!("{with}, HDR up to {headroom:.1} times white") } else { with };
             let line = format!("{:.0} fps, longest {:.0} ms, gpu {:.1} ms, cpu {:.1} ms, {}x{}{with}", s.fps, s.longest, s.gpu, s.cpu, s.width, s.height);
             window.setTitle(&NSString::from_str(&format!("{}: {line}", scene.name)));

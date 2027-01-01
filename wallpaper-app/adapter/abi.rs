@@ -5,7 +5,7 @@ use std::ffi::{c_char, c_void};
 /// What hands do with the scene, where it can be controlled. The same in every scene, see controls/ at the top of the repository.
 pub use controls::Moves;
 
-pub const ABI: u32 = 8;
+pub const ABI: u32 = 9;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
 pub const ENTRY: &[u8] = b"scene_api\0";
 pub const MAX_SETTINGS: usize = 16;
@@ -19,11 +19,15 @@ pub const GSR2: u32 = 2;
 pub const METALFX: u32 = 4;
 /// A picture that can be brighter than a white page: on a Mac, and in Android's app but not in its wallpapers.
 pub const HDR: u32 = 8;
+/// Tracing rays once to find the light that stays for a while, and only looking it up after that. Nearly as quick as no rays at all. It makes way for RAYS.
+pub const BAKED: u32 = 16;
+/// Those that need a graphics device whose shaders can trace rays.
+pub const TRACED: u32 = RAYS | BAKED;
 /// From this bit on, each leaves out one part of what a scene does with its extras. Only the benchmark asks for that, to find out what a part costs. Which bit is which part
 /// says `benchmark` in the `scene.json`, in the same order.
 pub const PARTS: u32 = 8;
 /// Their names in a `scene.json`.
-pub const EXTRAS: [(&str, u32); 4] = [("rays", RAYS), ("gsr2", GSR2), ("metalfx", METALFX), ("hdr", HDR)];
+pub const EXTRAS: [(&str, u32); 5] = [("rays", RAYS), ("gsr2", GSR2), ("metalfx", METALFX), ("hdr", HDR), ("baked", BAKED)];
 
 /// Everything that can change from frame to frame. INTERFACE.md explains each field.
 #[repr(C)]

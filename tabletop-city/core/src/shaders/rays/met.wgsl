@@ -33,11 +33,6 @@ fn quick_shadow(p: vec3f, n: vec3f) -> f32 {
     return 1.;
 }
 
-// Glows of windows and lamps come out this strong, see `paper` and `realistic`.
-fn shining(colour: vec3f, look: f32) -> vec3f {
-    return mix(mix(vec3f(1., .60, .30), colour, .35) * .8, colour * 1.15, look);
-}
-
 fn tree_coat(met: Met, p: vec3f, look: f32) -> Coat {
     let at = &trees[met.tree];
     let random = at[6].x;
@@ -161,6 +156,16 @@ fn coat_of(met: Met, p: vec3f, look: f32, wide: f32, lamps: bool) -> Coat {
     return Coat(mix(card, photo, look), glow);
 }
 
+// The light of the lamps of the street.
+fn street_lamps(p: vec3f, n: vec3f, look: f32) -> vec3f {
+    let around = heights_at(p.xz);
+    let up = max(p.y - around.b, 0.);
+    let pool = textureSampleLevel(lamp_map, smooth_edge, (p.xz + vec2f(0., 250.)) / 3840. + .5, 0.).r;
+    let high = max(up - 1.5, 0.) / 5.5;
+    return (vec3f(1., .52, .2) * exp(-up / 10.) * rise(1., 9., around.g)
+        + vec3f(1., .64, .32) * pool * exp(-high * high) * (.42 + .58 * max(n.y, 0.)) * 1.9) * mix(.34, .62, look);
+}
+
 // The light that comes back from what a ray has met at p. `wide` and `lamps` as above.
 fn light_from(met: Met, p: vec3f, look: f32, wide: f32, lamps: bool) -> vec3f {
     let coat = coat_of(met, p, look, wide, lamps);
@@ -175,14 +180,7 @@ fn light_from(met: Met, p: vec3f, look: f32, wide: f32, lamps: bool) -> vec3f {
         light += sun_light * slant * quick_shadow(p, n) * cloud_shadow(p);
     }
     if frame.night > 0. {
-        // the lamps of the street
-        let around = heights_at(p.xz);
-        let up = max(p.y - around.b, 0.);
-        let pool = textureSampleLevel(lamp_map, smooth_edge, (p.xz + vec2f(0., 250.)) / 3840. + .5, 0.).r;
-        let high = max(up - 1.5, 0.) / 5.5;
-        light += (vec3f(1., .52, .2) * exp(-up / 10.) * rise(1., 9., around.g)
-            + vec3f(1., .64, .32) * pool * exp(-high * high) * (.42 + .58 * max(n.y, 0.)) * 1.9)
-            * frame.night * mix(.34, .62, look);
+        light += street_lamps(p, n, look) * frame.night;
     }
     return coat.colour * light + coat.glow;
 }

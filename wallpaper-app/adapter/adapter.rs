@@ -207,9 +207,9 @@ impl<C: Core> Stage<C> {
             let usual = C::limits(adapter.limits());
             let for_rays = C::limits_for_rays(usual.clone());
             let mut offered = C::EXTRAS & if cfg!(target_os = "macos") { !0 } else { !METALFX };
-            if !adapter.features().contains(Features::EXPERIMENTAL_RAY_QUERY) || !for_rays.check_limits(&adapter.limits()) { offered &= !RAYS; }
+            if !adapter.features().contains(Features::EXPERIMENTAL_RAY_QUERY) || !for_rays.check_limits(&adapter.limits()) { offered &= !TRACED; }
             let (device, queue) = loop {
-                let rays = wanted & offered & RAYS != 0;
+                let rays = wanted & offered & TRACED != 0;
                 let asked = adapter.request_device(&DeviceDescriptor {
                     required_features: (C::WANTED | Timer::NEEDS | Timer::BETWEEN | if rays { Features::EXPERIMENTAL_RAY_QUERY } else { Features::empty() }) & adapter.features(),
                     required_limits: if rays { for_rays.clone() } else { usual.clone() },
@@ -221,7 +221,7 @@ impl<C: Core> Stage<C> {
                 match asked {
                     Ok(both) => break both,
                     // better without rays than not at all
-                    Err(e) if rays => { note(&format!("No graphics device that traces rays: {e}")); offered &= !RAYS; }
+                    Err(e) if rays => { note(&format!("No graphics device that traces rays: {e}")); offered &= !TRACED; }
                     Err(e) => return Err(e.to_string()),
                 }
             };
