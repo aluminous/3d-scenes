@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Signs the app with Everpane's own keys, here and on GitHub. usage: sign.sh FILE.apk|FILE.aab ...
+# Signs the app with Everpane's own keys, on one's own machine. On GitHub, aluminous/actions does the same. usage: sign.sh FILE.apk|FILE.aab ...
 # Writes FILE-signed.apk or FILE-signed.aab beside each, and checks it. Needs a JDK, and for an .apk ANDROID_HOME with build-tools.
 # An .apk gets the key of the app itself, as Google Play gives it to phones; an .aab the key that Play knows its sender by.
 set -euo pipefail

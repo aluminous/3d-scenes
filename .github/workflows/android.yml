@@ -1,6 +1,6 @@
 # Builds the wallpaper app for phones after each change on main, and on any branch when it is started by hand: an app to try, the app itself, and the bundle that Google Play wants. They are kept with the run for some days.
-# On main, the app and the bundle are then signed with Everpane's own keys. The job "build" runs code from many crates, so it knows no secret. Only the job "sign" does, and it builds nothing.
-# The job "publish" then gives the bundle to the internal testers on Google Play, or leaves it there as a draft as long as Google takes only that.
+# The job "build" runs code from many crates, so it knows no secret. On main, the job "release" then signs the app and the bundle with Everpane's own keys and gives the bundle to the internal testers on Google Play, or leaves it there as a draft as long as Google takes only that.
+# That part is shared with other apps: github.com/aluminous/actions, "Android release".
 name: Android
 
 on:
@@ -22,7 +22,7 @@ defaults:
   run:
     shell: bash # named, so that a failure inside a pipe counts
 
-concurrency: # a newer push to main makes a build that still runs pointless
+concurrency: # a newer push to main cancels the run before it, whatever that is doing: only the newest goes to the testers
   group: android-${{ github.ref }}
   cancel-in-progress: true
 
@@ -93,68 +93,23 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  sign:
+  release:
     needs: build
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    environment: release # holds the key that opens the signing keys, and only for main
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: unsigned
-          path: unsigned
-      # without gawk, git-secret fails in ways that are easily missed
-      - name: Install the tools
-        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends git-secret gawk
-      - name: Reveal the signing keys
-        env:
-          CI_GPG_PRIVATE_KEY: ${{ secrets.CI_GPG_PRIVATE_KEY }}
-        run: |
-          printf '%s\n' "$CI_GPG_PRIVATE_KEY" | gpg --batch --yes --pinentry-mode loopback --import
-          (umask 077; git secret reveal)
-      - name: Sign the app and the bundle
-        run: |
-          wallpaper-app/android/sign.sh unsigned/*.apk unsigned/*.aab | tee signed.txt
-          (echo '```'; cat signed.txt; echo '```') >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: signed
-          path: unsigned/*-signed.*
-          if-no-files-found: error
-          retention-days: 30
-
-  publish:
-    needs: sign
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    environment: play # Google lets in only this environment of this repository, and it is only for main
     permissions:
       contents: read
       id-token: write # says to Google which job this is. There is no key
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: signed
-          path: signed
-      - name: Sign in to Google
-        id: google
-        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
-        with:
-          workload_identity_provider: ${{ vars.PLAY_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
-          token_format: access_token
-          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
-          access_token_lifetime: 900s
-          create_credentials_file: false
-      - name: Give the bundle to the testers on Google Play
-        env:
-          PLAY_TOKEN: ${{ steps.google.outputs.access_token }}
-        run: wallpaper-app/android/play.py "$PACKAGE" signed/*-signed.aab wallpaper-app/android/release-notes.txt | tee -a "$GITHUB_STEP_SUMMARY"
+    uses: aluminous/actions/.github/workflows/android-release.yml@v1
+    with:
+      package: ${{ vars.ANDROID_PACKAGE || 'us.alumino.everpane' }}
+      keystore: wallpaper-app/android/keys/everpane.p12
+      password-file: wallpaper-app/android/keys/signing.env
+      # both as Play Console shows them under App signing
+      upload-alias: everpane-upload
+      upload-certificate: 86:AE:A5:81:7A:32:F8:F6:E5:44:56:1E:1E:33:0E:42:FB:38:A7:8A:C2:84:20:00:AE:85:E6:F0:7F:14:B2:9A
+      app-alias: everpane-signing
+      app-certificate: 5A:1A:F2:C5:3A:53:EE:55:72:E4:2A:86:6E:D3:6D:1D:BD:B5:13:9E:BC:DE:6E:11:1D:64:C5:BA:97:F9:DA:1E
+      release-notes: wallpaper-app/android/release-notes.txt
+      keep-signed-days: 30
+    secrets:
+      CI_GPG_PRIVATE_KEY: ${{ secrets.CI_GPG_PRIVATE_KEY }} # of the environment "release"
