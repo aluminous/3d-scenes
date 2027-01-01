@@ -19,6 +19,7 @@ const COMMON = {
   overlay: { name: "Show the speed in all scenes", toggle: true },
   quality: { name: "Detail", choices: ["Low", "Medium", "High"], default: 1, kept: true },
   rays: { name: "Ray tracing", toggle: true, about: "True reflections, soft shadows and light from all sides. Much more work." },
+  baked: { name: "Baked light", toggle: true, about: "Light from all sides, as rays find it, but looked for only when the sun has moved on. Hardly any more work. Ray tracing takes its place." },
   metalfx: { name: "MetalFX", toggle: true, about: "Draws fewer pixels, and Apple's MetalFX fills in the others." },
   hdr: { name: "HDR", toggle: true, about: "The sun and lamps are brighter than white, as far as the screen goes. Not in live wallpapers on Android." },
   motion: { name: "Move with the phone", toggle: true },
@@ -28,7 +29,7 @@ const COMMON = {
 /** Names for several of them. */
 const GROUPS = {
   hour: ["day", "hour"],
-  performance: ["speed", "overlay", "quality", "resolution", "rate", "rays", "gsr2", "metalfx", "hdr", "tools"],
+  performance: ["speed", "overlay", "quality", "resolution", "rate", "rays", "baked", "gsr2", "metalfx", "hdr", "tools"],
 };
 
 const ICONS = {

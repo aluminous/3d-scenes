@@ -40,8 +40,9 @@ struct Met {
     // the corners of the triangle, and where between them
     corners: vec3u,
     at: vec3f,
-    // which way it faces, always towards where the ray has come from
+    // which way it faces, always towards where the ray has come from, and whether that is its back
     normal: vec3f,
+    behind: bool,
 }
 
 // The ground of this look.
@@ -100,7 +101,8 @@ fn first_met(start: vec3f, way: vec3f, most: f32, stands: u32, near: f32, moves:
             + unpack4x8snorm(finishes[met.corners.z].normal).xyz * met.at.z;
         met.normal = normalize(hit.object_to_world * vec4f(n, 0.));
     }
-    met.normal *= select(1., -1., dot(met.normal, way) > 0.);
+    met.behind = dot(met.normal, way) > 0.;
+    met.normal *= select(1., -1., met.behind);
     return met;
 }
 

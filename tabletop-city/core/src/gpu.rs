@@ -94,6 +94,8 @@ pub struct Look<'a> {
     pub depth: Option<Hides>,
     /// It is closed: what faces away need not be drawn.
     pub closed: bool,
+    /// As much of it as the blend constant says takes the place of what is there.
+    pub mixes: bool,
     pub samples: u32,
 }
 /// How something and its surroundings hide each other.
@@ -213,9 +215,19 @@ impl Gpu {
             dst_factor: BlendFactor::One,
             operation: BlendOperation::Add,
         };
+        let mix = BlendComponent {
+            src_factor: BlendFactor::Constant,
+            dst_factor: BlendFactor::OneMinusConstant,
+            operation: BlendOperation::Add,
+        };
+        let blend = if look.mixes {
+            Some(BlendState { color: mix, alpha: mix })
+        } else {
+            light.then_some(BlendState { color: add, alpha: BlendComponent::REPLACE })
+        };
         let target = |format| ColorTargetState {
             format,
-            blend: light.then_some(BlendState { color: add, alpha: BlendComponent::REPLACE }),
+            blend,
             write_mask: if light { ColorWrites::COLOR } else { ColorWrites::ALL },
         };
         let targets: Vec<_> = look.targets.iter().map(|f| Some(target(*f))).collect();

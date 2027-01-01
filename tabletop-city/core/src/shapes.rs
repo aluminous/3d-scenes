@@ -196,6 +196,14 @@ impl Shapes {
     pub fn places(&self, shape: &Shape) -> &[[f32; 3]] {
         &self.solid.places[shape.base as usize..][..shape.corners as usize]
     }
+    /// Those of all shapes, like those of `Buffers::solid`.
+    pub fn all_places(&self) -> &[[f32; 3]] {
+        &self.solid.places
+    }
+    /// The corners of its triangles, as numbers in the list of its own corners.
+    pub fn indices(&self, shape: &Shape) -> &[u32] {
+        &self.indices[shape.indices.start as usize..shape.indices.end as usize]
+    }
     pub fn finishes(&self, shape: &Shape) -> &[Finish] {
         &self.solid.rest[shape.base as usize..][..shape.corners as usize]
     }

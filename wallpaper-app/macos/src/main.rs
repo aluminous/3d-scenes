@@ -20,6 +20,7 @@ scenes bench [SCENE...]            how long a frame takes at each quality, out o
   hour=12          time of day; play follows the clock if there is none
   settings=1,0.5   in the order of the scene's .json
   rays=1           traces rays. check and bench then take only the scenes that can
+  baked=1          traces rays only now and then, for the light that stays, in the scenes that can
   gsr2=1           draws fewer pixels and fills in the others with Qualcomm's GSR 2, in the scenes that can
   metalfx=1        the same with Apple's MetalFX, in every scene
   hdr=1            the sun and lamps can be brighter than white, in the scenes that can and as far as the screen goes
@@ -34,7 +35,7 @@ scenes bench [SCENE...]            how long a frame takes at each quality, out o
 
 In the window: drag or left and right arrows to look around, W A S D or up and down arrows to move, E and Q for up and down, Shift to
 hurry, scroll or pinch to come closer, Space to pause, 1 to 9 for the places, F for the full screen, R for rays,
-G for GSR 2, M for MetalFX and B for HDR, which is brighter than white. H or a click on the scene puts the controls aside, and H
+L for baked light, G for GSR 2, M for MetalFX and B for HDR, which is brighter than white. H or a click on the scene puts the controls aside, and H
 brings them back. Tab, the arrows and Space work in them. Escape puts them aside, too, and then ends it.";
 
 #[cfg(not(target_os = "macos"))]

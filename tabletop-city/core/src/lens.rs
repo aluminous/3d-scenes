@@ -258,6 +258,7 @@ impl Lens {
                 targets: &[if last { format } else { step.paints.format() }],
                 depth: None,
                 closed: false,
+                mixes: false,
                 samples: 1,
             });
             (layout, pipeline)
@@ -395,7 +396,8 @@ mod tests {
     /// Two fields that change places in only one of the two would give a wrong picture and no error.
     #[test]
     fn layout_matches_the_shaders() {
-        let module = naga::front::wgsl::parse_str(&[RISE, FLAT, include_str!("shaders/lens/head.wgsl")].concat()).expect("head.wgsl");
+        let module = naga::front::wgsl::parse_str(&[RISE, FLAT, include_str!("shaders/lens/head.wgsl")].concat())
+            .expect("head.wgsl");
         let (_, theirs) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Lens")).expect("the struct");
         let naga::TypeInner::Struct { members, span } = &theirs.inner else { panic!("Lens is not a struct") };
         let theirs: Vec<_> = members.iter().map(|m| (m.name.as_deref().unwrap(), m.offset as usize)).collect();

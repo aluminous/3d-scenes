@@ -84,6 +84,18 @@ At this size the page draws at most 39 % of the pixels, and the wallpaper 29 %.
 - Rays have a guard against directions that are not numbers, over which a graphics chip may stop for good. It costs about 1 % of a frame.
 - Not tried: graphics chips other than the M5, phones above all, and Direct3D 12.
 
+### Baked light
+
+A trial from 31 December 2026: `Traced::baked`, see `README.md`. So far only on Mesa's software driver (llvmpipe 25.2.8), so **what it costs on a real graphics card is still to be measured**: `native time tools/shots.txt passes` with and without `rays=baked`, and "Baked light" in the benchmark "Parts of ray tracing" of the app.
+
+- Once everything is found, a frame costs the software driver the same as without rays, within what two runs without rays differ: 1007 ms of work against 1093 and 1043 in `street`, 1002 against 1103 and 957 in `night`. The city looks up one texel more, and the lighting saves twelve looks at the map of heights.
+- While light is being looked for, the passes `baking` and now and then `settle` come on top, for `Quality::baked` texels a frame with some 32 rays each, and more where these meet something. If a card finds that too much, that number is the one to lower: it only takes longer then.
+- The first round for a stretch has about 170,000 to 460,000 texels, so at 1,024 a frame it is there after three to eight seconds at 60 frames a second.
+- Without rays no pixel of six pictures from `tools/shots.txt` differs from before.
+- Faint streaks show where many narrow faces meet, as on the wall around the round gate of `canal`: texels of faces side by side do not line up.
+- Compared with all rays, places in the shade are about as bright, and there is less grain at dusk. Mirrors, shadows of lamps and shade on people and cars are not in it.
+- Two degrees of the sun are looked for anew without a jump: half of the old light goes in each of four rounds.
+
 ## GSR 2
 
 A trial on the same Apple M5. How far pictures made of fewer pixels are from those with every pixel drawn, on average, of 255: a canal, a street at night, the road and a street, while the camera moves.

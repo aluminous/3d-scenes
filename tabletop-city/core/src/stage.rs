@@ -8,6 +8,7 @@ use tabletop_gen::draw::*;
 use tabletop_gen::world::World;
 use wgpu::*;
 
+use crate::baked::{self, Tiles};
 use crate::code::*;
 use crate::forest::Forest;
 use crate::gpu::*;
@@ -15,6 +16,7 @@ use crate::math::*;
 use crate::moves::{Listed, Steps};
 use crate::rays::{self, moves, sort, stands, Net, Rays, Traced};
 use crate::shapes::*;
+use crate::views::views;
 
 /// Things of one kind that move or come and go: their shape, and where in the list of this frame they are.
 #[derive(Clone, Default)]
@@ -59,10 +61,22 @@ const LEAF: [VertexAttribute; 4] = vertex_attr_array![0 => Float32x3, 1 => Float
 const PLACED: [VertexAttribute; 4] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x2];
 const THING: [VertexAttribute; 3] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4];
 const STEP: [VertexAttribute; 1] = vertex_attr_array![9 => Float32x3];
+/// Where the light of a corner lies.
+const TILE: [VertexAttribute; 1] = vertex_attr_array![10 => Unorm16x2];
 const FIGURE: [VertexAttribute; 4] = vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Unorm8x4, 8 => Unorm8x4];
 
 /// The corners of everything, and what surfaces need to know of them.
-const POINTS: &str = concat!(include_str!("shaders/shapes.wgsl"), include_str!("shaders/points.wgsl"));
+const POINTS: &str = concat!(
+    include_str!("shaders/shapes.wgsl"),
+    include_str!("shaders/point_plain.wgsl"),
+    include_str!("shaders/points.wgsl")
+);
+/// The same where light has been baked.
+const BAKED_POINTS: &str = concat!(
+    include_str!("shaders/shapes.wgsl"),
+    include_str!("shaders/point_baked.wgsl"),
+    include_str!("shaders/points.wgsl")
+);
 
 type Slot = Option<VertexBufferLayout<'static>>;
 fn corners<V>(attributes: &'static [VertexAttribute]) -> Slot {
@@ -74,20 +88,30 @@ fn copies<V>(attributes: &'static [VertexAttribute]) -> Slot {
 
 impl Looks {
     /// For the picture itself. `layouts` are those of the groups of bindings: of the frame, of the pictures around, and of what
-    /// rays have found if there are any.
+    /// rays have found if there are any: for every pixel, or once and for all.
     pub fn picture(gpu: &Gpu, layouts: &[&BindGroupLayout], samples: u32, traced: Traced) -> Self {
         const SURFACE: &str = include_str!("shaders/surface.wgsl");
         const WAVES: &str = include_str!("shaders/waves.wgsl");
-        let found = if traced.any() { FOUND } else { "" };
+        let found = if traced.seeks() { FOUND } else { "" };
         let pick = |traced: bool, found: &'static str, guessed: &'static str| if traced { found } else { guessed };
-        let sky = pick(traced.sky, include_str!("shaders/sky_traced.wgsl"), include_str!("shaders/sky_guess.wgsl"));
+        const SKY_GUESS: &str = concat!(include_str!("shaders/sky_open.wgsl"), include_str!("shaders/sky_guess.wgsl"));
+        const SKY_TRACED: &str =
+            concat!(include_str!("shaders/sky_relief.wgsl"), include_str!("shaders/sky_traced.wgsl"));
+        const SKY_BAKED: &str = concat!(
+            include_str!("shaders/sky_open.wgsl"),
+            include_str!("shaders/sky_relief.wgsl"),
+            include_str!("shaders/sky_baked.wgsl")
+        );
+        let bakes = traced.bakes();
+        let sky = pick(traced.sky, SKY_TRACED, if bakes { SKY_BAKED } else { SKY_GUESS });
+        let points = if bakes { BAKED_POINTS } else { POINTS };
         let sun = pick(traced.sun, include_str!("shaders/sun_traced.wgsl"), include_str!("shaders/sun_guess.wgsl"));
         let glass =
             pick(traced.mirrors, include_str!("shaders/glass_traced.wgsl"), include_str!("shaders/glass_guess.wgsl"));
         let pond =
             pick(traced.mirrors, include_str!("shaders/water_traced.wgsl"), include_str!("shaders/water_guess.wgsl"));
         let surface =
-            |name, own| gpu.module(name, &[FRAME, AROUND, COATS, POINTS, SURFACE, found, sky, sun, glass, own]);
+            |name, own| gpu.module(name, &[FRAME, AROUND, COATS, points, SURFACE, found, sky, sun, glass, own]);
         let city = surface("city", include_str!("shaders/city.wgsl"));
         let land = surface("land", include_str!("shaders/land.wgsl"));
         let tree = surface("tree", include_str!("shaders/tree.wgsl"));
@@ -105,19 +129,24 @@ impl Looks {
                 targets: &[COLOUR],
                 depth: Some(hides),
                 closed,
+                mixes: false,
                 samples,
             })
         };
         let solid = |copies| [corners::<[f32; 3]>(&PLACE), corners::<Finish>(&FINISH), copies];
         let still = &solid(None)[..2];
+        let tiled =
+            solid(Some(VertexBufferLayout { array_stride: 4, step_mode: VertexStepMode::Vertex, attributes: &TILE }));
+        let (streets, tiled): (_, &[Slot]) = if bakes { ("vs_tiled", &tiled) } else { ("vs_still", still) };
+        let country = if bakes { "vs_country" } else { "vs_still" };
         let bark = [corners::<[f32; 3]>(&PLACE), corners::<Bark>(&BARK), copies::<Placed>(&PLACED)];
         let leaf = [corners::<LeafVertex>(&LEAF), None, copies::<Placed>(&PLACED)];
         let placed = solid(copies::<Placed>(&PLACED));
         let (thing, figure) = (solid(copies::<Thing>(&THING)), solid(copies::<Figure>(&FIGURE)));
         Self {
-            still: make("city", &city, "vs_still", "fs", still, Hides::First, true),
-            land: make("land", &land, "vs_still", "fs", still, Hides::First, true),
-            split: make("land", &land, "vs_still", "fs_split", still, Hides::First, true),
+            still: make("city", &city, streets, "fs", tiled, Hides::First, true),
+            land: make("land", &land, country, "fs", still, Hides::First, true),
+            split: make("land", &land, country, "fs_split", still, Hides::First, true),
             placed: make("placed", &city, "vs_placed", "fs", &placed, Hides::Yes, true),
             tree: make("tree", &tree, "vs_tree", "fs", &bark, Hides::Yes, true),
             leaf: make("leaf", &tree, "vs_leaf", "fs_leaf", &leaf, Hides::Yes, false),
@@ -154,6 +183,7 @@ impl Looks {
                 targets: &[COLOUR],
                 depth: Some(hides),
                 closed: true,
+                mixes: false,
                 samples: 1,
             })
         };
@@ -188,6 +218,7 @@ impl Looks {
                 targets: &[],
                 depth: Some(Hides::Shadow),
                 closed: false,
+                mixes: false,
                 samples: 1,
             })
         };
@@ -236,6 +267,7 @@ impl Paces {
                 targets: &[COLOUR],
                 depth: Some(Hides::Again),
                 closed: true,
+                mixes: false,
                 samples: 1,
             })
         };
@@ -301,6 +333,8 @@ pub struct Stage {
     people: Vec<Crew>,
     /// the same city for rays
     pub rays: Option<Rays>,
+    /// where it has its light, if that is baked
+    pub tiles: Option<Tiles>,
     /// how far all that moves has come, for GSR 2
     steps: Option<[Steps; 3]>,
 }
@@ -341,9 +375,11 @@ impl<T> Drop for Moving<T> {
 }
 
 impl Stage {
-    /// Takes the large shapes out of the world: from here on only the graphics card needs them. `traced`: whether rays are to
-    /// meet them, too. `steps`: whether it matters how far things move.
-    pub fn new(gpu: &Gpu, world: &mut World, traced: bool, steps: bool) -> Self {
+    /// Takes the large shapes out of the world: from here on only the graphics card needs them. `traced`: what
+    /// rays are to find out about them; `baked`: how much goes into that if it is done once and for all. `steps`: whether it
+    /// matters how far things move.
+    pub fn new(gpu: &Gpu, world: &mut World, traced: Traced, baked: baked::Effort, steps: bool) -> Self {
+        let middle = views(world)["overview"].target;
         let [houses, ground] = [&mut world.city.b, &mut world.city.g].map(|b| std::mem::take(&mut b.chunks));
         let (soft, cards) = world.land.take().map(|l| (l.soft, l.cards.chunks)).unwrap_or_default();
         let squares = [&houses, &ground, &cards].into_iter().flatten().map(|(_, b)| b);
@@ -383,7 +419,8 @@ impl Stage {
             + world.furniture.sets.iter().map(|s| s.near.max + s.far.as_ref().map_or(0, |f| f.max)).sum::<usize>();
         let figures = folk.fine.max + folk.plain.max + folk.dog.max;
         let corners = shapes.filled(gpu);
-        let rays = traced.then(|| {
+        let tiles = traced.bakes().then(|| Tiles::new(gpu, &shapes, houses.iter().chain(&ground), middle, baked));
+        let rays = traced.any().then(|| {
             fn all<'a>(blocks: impl IntoIterator<Item = &'a Block>, mask: u8, sort: u32) -> Vec<(&'a Block, u8, u32)> {
                 blocks.into_iter().map(|b| (b, mask, sort)).collect()
             }
@@ -395,8 +432,12 @@ impl Stage {
                 all(&water, stands::WATER, sort::POND),
             ]
             .concat();
-            let most = placed + things + figures;
+            // light that stays as it is does not care for what moves
+            let most = if traced.seeks() { placed + things + figures } else { 0 };
             let mut rays = Rays::new(gpu, &corners, &squares, &forest.kinds(), &forest.list, most);
+            if most == 0 {
+                return rays;
+            }
             for crew in actors.iter_mut().chain(&mut cars).chain(&mut furniture).filter(|c| c.shape.corners > 0) {
                 crew.nets = vec![rays.net(gpu, &corners, &crew.shape, None)];
             }
@@ -413,6 +454,7 @@ impl Stage {
         });
         Self {
             rays,
+            tiles,
             steps: steps.then(|| [placed, things, figures].map(|most| Steps::new(gpu, most))),
             corners,
             houses,
@@ -471,7 +513,7 @@ impl Stage {
     }
     /// Puts all that moves into the scene that rays meet.
     fn show_to_rays(&mut self) {
-        let Some(rays) = &mut self.rays else { return };
+        let Some(rays) = self.rays.as_mut().filter(|_| self.tiles.is_none()) else { return };
         rays.begin();
         let all = |list: &Range<u32>| list.start as usize..list.end as usize;
         let nets = |crews: &'_ [Crew]| -> Vec<(Net, Range<usize>)> {
@@ -502,12 +544,20 @@ impl Stage {
         pass.set_index_buffer(self.corners.indices.slice(..), IndexFormat::Uint32);
         self.corners(pass, &self.corners.solid);
         if view.part != Part::Movers {
+            // trees use the same slot
+            let light = || self.tiles.as_ref().filter(|_| looks.rest.is_some()).map(|t| t.places.slice(..));
+            if let Some(light) = light() {
+                pass.set_vertex_buffer(2, light);
+            }
             self.blocks(pass, &looks.still, view, &mut self.houses.iter());
             pass.set_pipeline(&looks.tree);
             self.corners(pass, &self.corners.trees);
             self.forest.draw(pass, view.part);
             // the ground after what stands on it
             self.corners(pass, &self.corners.solid);
+            if let Some(light) = light() {
+                pass.set_vertex_buffer(2, light);
+            }
             pass.set_pipeline(&looks.still);
             self.ground.iter().filter(|b| view.seen.meets(b.ball.p, b.ball.r)).for_each(|b| b.draw(pass, None));
             if let Some(rest) = &looks.rest {

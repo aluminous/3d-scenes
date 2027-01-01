@@ -5,7 +5,8 @@
 //!     native wallpaper DIR [WIDTHxHEIGHT] [gsr2]         the live wallpaper: pictures, time and memory for each quality
 //!
 //! SHARE is how many pixels are drawn for each one of the finished picture, along an edge: 1 or less. With `rays`, a graphics card
-//! that can do so traces them for mirrors, lamps, sky and bounce, or for some of these: `rays=mirrors,lamps`. With `gsr2`,
+//! that can do so traces them for mirrors, lamps, sky and bounce, or for some of these: `rays=mirrors,lamps`. With
+//! `rays=baked` rays look only once for the light that reaches buildings, before the picture is taken. With `gsr2`,
 //! Qualcomm's GSR 2 puts the frames together.
 
 mod device;

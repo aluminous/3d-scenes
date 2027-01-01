@@ -2,6 +2,7 @@
 //! glass, lamps, rain, and what a camera makes of it all. The shaders of each part are in `shaders/`.
 
 mod bake;
+mod baked;
 mod bounce;
 mod frame;
 mod gpu;
@@ -34,6 +35,7 @@ use crate::path::{waves, wrap};
 use crate::people::{self, item};
 use crate::props;
 use crate::stretch::Key;
+use baked::{Baker, Site};
 use frame::{Frame, mat};
 use gpu::{Holds, depths, slot};
 use grass::Grass;
@@ -54,7 +56,7 @@ const FROM_ABOVE: usize = 5;
 const OVER_LAWNS: usize = 6;
 const VIEW_SLOT: u64 = 256;
 /// Bytes that belong to a stretch: see `solid::STRETCH`.
-const STRETCH_DATA: u64 = 20;
+const STRETCH_DATA: u64 = 24;
 const BIRDS: u32 = 46;
 /// The shaders' clock starts again after so many seconds, as they don't have many digits.
 const LAP: f64 = 28_800.;
@@ -80,6 +82,8 @@ pub struct Quality {
     pub lazy: u32,
     /// What rays find out, on a card that can trace them. Looked at only when the renderer is made.
     pub traced: Traced,
+    /// About how many texels of baked light are filled in a frame, while any are left to fill. See baked.rs.
+    pub baked: u32,
     /// Whether Qualcomm's GSR 2 puts the frames together, shaders/gsr2.wgsl, or shaders/steady.wgsl. Looked at only when the
     /// renderer is made, too.
     pub gsr2: bool,
@@ -99,6 +103,7 @@ impl Quality {
         ahead: 15,
         lazy: 1,
         traced: Traced::ALL,
+        baked: 1024,
         gsr2: false,
         metalfx: false,
     };
@@ -116,6 +121,7 @@ impl Quality {
         ahead: 11,
         lazy: 2,
         traced: Traced::NONE,
+        baked: 512,
         gsr2: false,
         metalfx: false,
     };
@@ -232,6 +238,8 @@ pub struct Renderer {
     solids: Solids,
     hidden: Hidden,
     screen: Screen,
+    /// Light that is found out once and for all, if there is any.
+    baked: Option<Baker>,
     /// Corners of quads, for all meshes that are made of these.
     quads: Buffer,
     stretch_data: Buffer,
@@ -254,6 +262,8 @@ pub struct Renderer {
     before: Option<(View, Vec3)>,
     /// For how many frames the camera has not moved.
     calm: u32,
+    /// Whether the last frame still looked for light that stays.
+    baking: bool,
     aspect: f64,
 }
 
@@ -285,7 +295,11 @@ impl Renderer {
     pub fn new(gpu: Gpu, format: TextureFormat, quality: Quality, size: [u32; 2]) -> Self {
         let poses = gait::bake();
         let fallen = petals::map(&gpu);
-        let (noise, surfaces) = bake::bake(&gpu, &poses, &fallen);
+        let bakes = gpu.traces() && quality.traced.bakes();
+        let baked = bakes.then(|| Baker::picture(&gpu, quality.shadow));
+        let all = TextureViewDescriptor { dimension: Some(TextureViewDimension::D2Array), ..Default::default() };
+        let baked_view = baked.as_ref().map(|t| t.create_view(&all));
+        let (noise, surfaces) = bake::bake(&gpu, &poses, &fallen, baked_view.as_ref());
 
         let frame_size = size_of::<Frame>() as u64;
         let mut kinds = vec![(0, Holds::Uniform(frame_size)), (4, Holds::Nearest)];
@@ -331,17 +345,19 @@ impl Renderer {
         let layouts = Layouts { base: &base_layout, view: &view_layout };
         let solid = [&base_layout, &surfaces.layout, &view_layout];
         let mut things = things_stock(&gpu, &quads);
-        let rays = (gpu.traces() && quality.traced != Traced::NONE)
+        let baked = baked.map(|picture| Baker::new(&gpu, &base_layout, &quads, &mut things, &surfaces.leaves, picture));
+        let rays = (gpu.traces() && !bakes && quality.traced != Traced::NONE)
             .then(|| (Rays::new(&gpu, quality.traced, &quads, &mut things, &surfaces.leaves), quality.traced));
         Self {
-            solids: Solids::new(&gpu, &solid),
+            solids: Solids::new(&gpu, &solid, bakes),
             grass: Grass::new(&gpu, &solid),
             hidden: Hidden::new(&gpu, &base_layout),
             fallen: Fallen::new(&gpu, &base_layout, fallen),
             screen: {
                 let sizes = sizes(&gpu, size, 1., quality.pixels);
-                Screen::new(&gpu, &layouts, format, quality.shadow, sizes, rays, quality.gsr2, quality.metalfx)
+                Screen::new(&gpu, &layouts, format, quality.shadow, sizes, rays, bakes, quality.gsr2, quality.metalfx)
             },
+            baked,
             things,
             surfaces: surfaces.group,
             poses: surfaces.poses,
@@ -362,6 +378,7 @@ impl Renderer {
             clear_air: true,
             before: None,
             calm: 0,
+            baking: false,
             aspect: ratio(size),
             gpu,
             quality,
@@ -445,12 +462,16 @@ impl Renderer {
         let lawn = box_around(chunk.verts.iter().filter(|v| v.mat == M::Lawn as u8 && v.pos[1] < grass::GROUND));
         let vertices = self.gpu.filled("stretch", BufferUsages::VERTEX | self.gpu.for_rays(), &chunk.verts);
         let solid = &chunk.verts[..chunk.solid as usize];
-        let met = self.screen.rays.as_mut().and_then(|rays| rays.learn(&self.gpu, solid, &vertices));
+        let rays = self.screen.rays.as_mut().or(self.baked.as_mut().map(|b| &mut b.rays));
+        let met = rays.and_then(|rays| rays.learn(&self.gpu, solid, &vertices));
         let count = chunk.verts.len() as u32;
-        chunk.verts = Vec::new();
         let free = |place: &usize| self.stretches.iter().all(|s| s.place != *place);
         let place = (0..MOST_STRETCHES).find(free).expect("no more stretches than there is room for");
         self.hidden.learn(&self.gpu, place, pieces.iter().map(|(_, bounds)| bounds));
+        if let Some(baker) = self.baked.as_mut().filter(|_| !key.is_far()) {
+            baker.learn(&self.gpu, place, solid, &vertices);
+        }
+        chunk.verts = Vec::new();
         let z = key.begins();
         self.stretches.push(Stretch { key, place, chunk, z, vertices, count, painted, pieces, lawn, shown: 0., met });
         self.heights = None;
@@ -464,8 +485,12 @@ impl Renderer {
         self.stretches.retain(|s| {
             let stays = worth(s.key);
             if !stays {
-                if let (Some(rays), Some(met)) = (&mut self.screen.rays, &s.met) {
+                let rays = self.screen.rays.as_mut().or(self.baked.as_mut().map(|b| &mut b.rays));
+                if let (Some(rays), Some(met)) = (rays, &s.met) {
                     rays.forget(met);
+                }
+                if let Some(baker) = &mut self.baked {
+                    baker.forget(s.place);
                 }
                 // a browser does not take back what is only let go of
                 s.vertices.destroy();
@@ -478,6 +503,9 @@ impl Renderer {
     pub fn show_all(&mut self) {
         for s in &mut self.stretches {
             s.shown = 1.;
+        }
+        if let Some(baker) = &mut self.baked {
+            baker.appear(1.);
         }
         self.cut();
     }
@@ -509,6 +537,9 @@ impl Renderer {
         for s in &mut self.stretches {
             s.shown = (s.shown + shot.dt * if s.is_far() { 2. } else { 0.9 }).min(1.);
         }
+        if let Some(baker) = &mut self.baked {
+            baker.appear(shot.dt);
+        }
         let mut instances = Vec::new();
         let maps = self.plan_maps(shot, &mut instances);
         let plan = self.plan(shot, &view, &mut instances);
@@ -527,12 +558,13 @@ impl Renderer {
         views[FROM_ABOVE][0] = mat(to_card(heights.matrix(eye)));
         views[OVER_LAWNS][0] = mat(to_card(self.grass.matrix(eye)));
         let offset = |s: &Stretch| place([0.; 3], s.z, eye).as_vec3().to_array();
-        let stretches: Vec<[f32; 5]> = self
+        let baked = |s: &Stretch| self.baked.as_ref().map_or(-1., |b| b.about(s.place));
+        let stretches: Vec<[f32; 6]> = self
             .stretches
             .iter()
             .map(|s| {
                 let [x, y, z] = offset(s);
-                [x, y, z, s.shown as f32, wrap(s.z) as f32]
+                [x, y, z, s.shown as f32, wrap(s.z) as f32, baked(s)]
             })
             .collect();
         let candidates = plan.stretches.iter().map(|&i| &self.stretches[i as usize]);
@@ -583,6 +615,7 @@ impl Renderer {
         let mut encoder = self.gpu.encoder("city");
         let odd = (number & 1) as usize;
         let (jitter, restart) = (frame.jitter, self.restart);
+        self.baking = self.bake(shot, &mut encoder);
         let f = Context { gpu: &self.gpu, base: &self.base, odd, lamps: seen_lamps > 0, jitter, restart };
         for map in &maps {
             self.draw_map(&mut encoder, map);
@@ -640,6 +673,46 @@ impl Renderer {
 
         self.before = Some((view, eye));
         self.restart = false;
+    }
+
+    /// Looks for the light of a few more walls, if any still lack it. Says whether there was something to do.
+    fn bake(&mut self, shot: &Shot, encoder: &mut CommandEncoder) -> bool {
+        let Some(baker) = &mut self.baked else { return false };
+        let eye = shot.camera.at;
+        let here = crate::path::chunk(eye.z);
+        let near = |i: i32| self.stretches.iter().any(|s| s.key == Key::Near(i));
+        // whatever stands two stretches farther on still counts. Nothing is built more than two behind the camera
+        let is_complete = |i: i32| (i - 2..=i + 2).all(|k| k < here - 2 || near(k));
+        let sites: Vec<_> = (self.stretches.iter())
+            .filter_map(|s| {
+                let Key::Near(i) = s.key else { return None };
+                let offset = place([0.; 3], s.z, eye);
+                let middle = offset.z + crate::path::L / 2.;
+                // those behind come later
+                let away = if middle < 0. { -3. * middle } else { middle };
+                Some(Site { stretch: s.place, away, offset, complete: is_complete(i) })
+            })
+            .collect();
+        let stretches = &self.stretches;
+        let gather = |rays: &mut Rays, z: f64| {
+            for s in stretches {
+                if let Some(met) = &s.met {
+                    rays.put_stretch(met, place([0.; 3], s.z, eye).as_vec3().to_array(), s.is_far());
+                }
+                for p in &s.chunk.props {
+                    let at = place(p.at, s.z, eye);
+                    if baked::is_near(at, z) {
+                        rays.put_thing(p.kind as usize, &thing(p, at));
+                    }
+                }
+            }
+        };
+        baker.run(&self.gpu, &self.base, encoder, shot.env, self.quality.baked, &sites, &self.instances, gather)
+    }
+
+    /// Whether the last frame still had to look for light that stays, see baked.rs.
+    pub fn is_baking(&self) -> bool {
+        self.baking
     }
 
     /// Finds out which maps of depth have to be drawn again, and what goes into them.
@@ -1001,6 +1074,10 @@ impl Renderer {
             }
             pass.set_vertex_buffer(0, stretch.vertices.slice(..));
             pass.set_vertex_buffer(1, self.stretch_data.slice(u64::from(i) * STRETCH_DATA..));
+            if let Some(baker) = &self.baked {
+                // those without any get other numbers, which nobody looks at
+                pass.set_vertex_buffer(2, baker.places(stretch.place).unwrap_or(&stretch.vertices).slice(..));
+            }
             for who in painters.clone().filter(|who| !stretch.painted[*who].is_empty()) {
                 if listed {
                     self.hidden.draw(pass, number, who);

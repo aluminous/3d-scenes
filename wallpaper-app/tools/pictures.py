@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draws a scene library built for this computer, through the same calls the app makes. Needs a Vulkan driver (Mesa's software one will do).
-usage: pictures.py libscene_x.so out.png [name=value ...]   e.g. hour=21 tilt=0.4,0 down=0.5,-0.8,0 touch=0.5,0.5,1 settings=1,0 quality=2 share=0.5 native=1 size=540x960 frames=30 extras=1 (1: rays, 2: GSR 2, 3: both, 8: HDR, with headroom=2 or as much brighter as the screen can be, see adapter/abi.rs)
+usage: pictures.py libscene_x.so out.png [name=value ...]   e.g. hour=21 tilt=0.4,0 down=0.5,-0.8,0 touch=0.5,0.5,1 settings=1,0 quality=2 share=0.5 native=1 size=540x960 frames=30 extras=1 (1: rays, 2: GSR 2, 3: both, 16: baked light, 8: HDR, with headroom=2 or as much brighter as the screen can be, see adapter/abi.rs)
 By hand: look=0.02,0.01 zoom=1.01 walk=0,1 in each of the frames. hold=10: then so many more in which all stands still. then=1: before these, the scene is made again with other extras, and has to look as if nothing had happened."""
 import ctypes as C, sys
 from PIL import Image
@@ -28,7 +28,7 @@ for k, v in o.items():
     elif k in ("look", "zoom", "walk"): i.moves.on = 1; setattr(i.moves, k, v[0] if k == "zoom" else tuple(v))
     else: getattr(i, k)[:len(v)] = v
 so = C.CDLL(lib); so.scene_api.restype = C.POINTER(Api); api = so.scene_api().contents
-assert api.abi == 8, api.abi
+assert api.abi == 9, api.abi
 def begin():
     s = api.open(None, None, i.extras); assert s, "no graphics device"
     assert api.load(s, quality, i) and api.attach(s, None, w, h, w / 411, quality)

@@ -125,10 +125,11 @@ final class Panel extends WebView {
                 v.put("rate", chosen.getInt("fps", 30));
                 if (scene.resolution) v.put("resolution", chosen.getFloat("resolution", 0));
                 if ((scene.can & Scene.RAYS) != 0) v.put("rays", on(chosen, "rays", false));
+                if ((scene.can & Scene.BAKED) != 0) v.put("baked", on(chosen, "baked", false));
                 if ((scene.can & Scene.GSR2) != 0) v.put("gsr2", on(chosen, "gsr2", false)).put("license", 1);
                 if (bright) v.put("hdr", on(chosen, "hdr", false));
                 v.put("overlay", on(general, "speed", false)).put("benchmark", 1);
-                if (noRays != null) no.put("rays", noRays);
+                if (noRays != null) no.put("rays", noRays).put("baked", noRays);
                 return new JSONObject().put("values", v).put("refuses", no).toString();
             } catch (JSONException e) { throw new IllegalStateException(e); }
         }
@@ -138,7 +139,7 @@ final class Panel extends WebView {
             switch (id) {
                 case "day": e.putInt("day", Math.round(v)); break;
                 case "hour": e.putFloat("hour", Math.min(v, 23.99f)); break;
-                case "motion": case "rays": case "gsr2": case "hdr": e.putBoolean(id, v > 0.5f); break;
+                case "motion": case "rays": case "baked": case "gsr2": case "hdr": Scene.choose(e, id, v > 0.5f); break;
                 case "quality": e.putInt("quality", Math.round(v)); break;
                 case "rate": e.putInt("fps", Math.round(v)); break;
                 case "resolution": e.putFloat("resolution", v); break;

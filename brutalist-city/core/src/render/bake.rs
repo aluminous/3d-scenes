@@ -24,8 +24,8 @@ pub struct Surfaces {
     pub poses: TextureView,
 }
 
-/// `fallen`: the map of what lies below the trees, which the ground needs too.
-pub fn bake(gpu: &Gpu, poses: &Poses, fallen: &TextureView) -> (Noise, Surfaces) {
+/// `fallen`: the map of what lies below the trees, which the ground needs too. `baked`: the light of baked.rs, if there is any.
+pub fn bake(gpu: &Gpu, poses: &Poses, fallen: &TextureView, baked: Option<&TextureView>) -> (Noise, Surfaces) {
     let mut baker = Baker::new(gpu);
     let cast_face = baker.relief("cast_concrete", 3., 0.55);
     let grunge = baker.flat("dirt", 1024);
@@ -71,9 +71,10 @@ pub fn bake(gpu: &Gpu, poses: &Poses, fallen: &TextureView) -> (Noise, Surfaces)
 
     let mut kinds: Vec<(u32, Holds)> = (0..3).map(|i| (i, Holds::Sampler)).collect();
     kinds.extend((3..15).map(|i| (i, if i == 11 || i == 12 { Holds::Layers } else { Holds::Texture })));
+    kinds.extend(baked.map(|_| (15, Holds::Layers)));
     let layout = gpu.layout("surfaces", ShaderStages::VERTEX_FRAGMENT, &kinds);
     let samplers = samplers.iter().map(BindingResource::Sampler);
-    let resources = samplers.chain(textures.map(BindingResource::TextureView));
+    let resources = samplers.chain(textures.into_iter().chain(baked).map(BindingResource::TextureView));
     let group = gpu.bind("surfaces", &layout, &(0..).zip(resources).collect::<Vec<_>>());
     (noise, Surfaces { layout, group, leaves, poses })
 }

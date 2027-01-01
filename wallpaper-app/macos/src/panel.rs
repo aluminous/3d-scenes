@@ -6,14 +6,14 @@ use objc2::{class, define_class, msg_send, rc::{Allocated, Retained}, runtime::{
 use objc2_app_kit::*;
 use objc2_foundation::{ns_string, NSDate, NSDefaultRunLoopMode, NSDictionary, NSNumber, NSPoint, NSRect, NSRunLoop, NSSize, NSString, NSURL};
 use serde_json::{json, Map, Value};
-use shell::{abi::{GSR2, HDR, METALFX, RAYS}, bench::{NO_METALFX, NO_RAYS}, player::{Look, Player}};
+use shell::{abi::{BAKED, GSR2, HDR, METALFX, RAYS}, bench::{NO_METALFX, NO_RAYS}, player::{Look, Player}};
 use std::{cell::{Cell, RefCell}, collections::BTreeSet, rc::Rc, time::{Duration, Instant}};
 
 #[link(name = "WebKit", kind = "framework")]
 extern "C" {}
 
 /// The extras: each with its id in the controls, and what to say where it can't be had.
-pub const EXTRAS: [(u32, &str, &str); 4] = [(RAYS, "rays", NO_RAYS), (GSR2, "gsr2", "GSR 2 is not to be had."), (METALFX, "metalfx", NO_METALFX), (HDR, "hdr", "HDR is not to be had.")];
+pub const EXTRAS: [(u32, &str, &str); 5] = [(RAYS, "rays", NO_RAYS), (BAKED, "baked", NO_RAYS), (GSR2, "gsr2", "GSR 2 is not to be had."), (METALFX, "metalfx", NO_METALFX), (HDR, "hdr", "HDR is not to be had.")];
 /// The day: as the clock has it, at one hour, or in ten minutes.
 const FIXED: u32 = 1;
 const FAST: u32 = 2;
@@ -37,6 +37,7 @@ impl Chosen {
         let look = Look { quality: o.quality.unwrap_or(2), fps: 0.0, settings: o.settings(scene), extras: o.extras, resolution: o.resolution.unwrap_or(0.0), most: 1.0 };
         let mut c = Chosen { look, rate: o.fps.unwrap_or(0.0), day: o.hour.map_or(0, |_| FIXED), hour: o.hour.unwrap_or(12.0), can: None };
         if c.look.extras & METALFX != 0 { c.look.extras &= !GSR2; }
+        if c.look.extras & RAYS != 0 { c.look.extras &= !BAKED; }
         c
     }
     /// How all of it stands, by the ids of the controls. What is not in here is not shown.
@@ -71,8 +72,8 @@ impl Chosen {
     pub fn switch(&mut self, scene: &Scene, extra: u32, on: bool) {
         if !on { self.look.extras &= !extra; return; }
         if scene.extras & self.can.unwrap_or(!0) & extra == 0 { return; }
-        // GSR 2 and MetalFX do the same: the one that was switched on last does it
-        if extra & (GSR2 | METALFX) != 0 { self.look.extras &= !(GSR2 | METALFX); }
+        // GSR 2 and MetalFX do the same, and so do rays and baked light: the one that was switched on last does it
+        for pair in [GSR2 | METALFX, RAYS | BAKED] { if extra & pair != 0 { self.look.extras &= !pair; } }
         self.look.extras |= extra;
     }
     /// It has turned out what the graphics chip can do.
@@ -272,6 +273,7 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
     wait(&mut panel, &mut chosen, &mut wrong, &|_| false, 2.5); // its clock goes only once a second there
     // both can't be on, and the page has to have seen that
     if chosen.look.extras & METALFX != 0 && scene.extras & GSR2 != 0 { panel.run("if (document.querySelector('[data-id=gsr2] [aria-pressed=true]').textContent !== 'Off') Phone.fail('GSR 2 is shown as on')"); }
+    if chosen.look.extras & BAKED != 0 && scene.extras & RAYS != 0 { panel.run("if (document.querySelector('[data-id=rays] [aria-pressed=true]').textContent !== 'Off') Phone.fail('rays are shown as on')"); }
     if let Err(e) = picture(&panel.web, &format!("pictures/{}-controls-pressed.png", scene.id)) { wrong.push(e); }
     // back once, and forth again
     panel.run("controls.tapped()");
@@ -287,9 +289,9 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
     if wanted != came { wrong.push(format!("pressed {came:?}, but there should be {wanted:?}")); }
     if acts != (scene.extras & GSR2 != 0) as u32 { wrong.push(format!("{acts} buttons for the license")); }
     for id in &wanted {
-        // each has to end up as it was pressed last; GSR 2 makes way for MetalFX, and the hour is gone once the day goes on
+        // each has to end up as it was pressed last; GSR 2 makes way for MetalFX, rays for baked light, and the hour is gone once the day goes on
         let (now, last) = (chosen.state(scene)["values"][id].as_f64(), heard.iter().rev().find(|(i, _)| i == id).map(|(_, v)| *v as f64));
-        let gone = id == "hour" || id == "gsr2" && chosen.look.extras & METALFX != 0;
+        let gone = id == "hour" || id == "gsr2" && chosen.look.extras & METALFX != 0 || id == "rays" && chosen.look.extras & BAKED != 0;
         if !gone && (now.is_none() || last.is_none() || (now.unwrap_or(0.0) - last.unwrap_or(0.0)).abs() > 1e-3) { wrong.push(format!("{id} is {now:?} after {last:?}")); }
     }
     println!("{:16} {} controls, {}", scene.id, wanted.len(), if wrong.is_empty() { "fine".into() } else { format!("WRONG: {}", wrong.join("; ")) });

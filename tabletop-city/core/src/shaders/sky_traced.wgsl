@@ -2,7 +2,9 @@
 // these and takes those that lie on the same surface.
 
 // Rays find the glow of lit streets by themselves.
-const STREETS_GLOW = 0.;
+const streets_glow = 0.;
+
+fn begin_sky(p: Point) {}
 
 var<private> found: vec3f;
 
@@ -36,15 +38,7 @@ fn look_round(open: f32, leafy: bool) {
     found = mix(guess, sum / max(weight, 1e-9), known);
 }
 
-// Rays know nothing of the relief that is only painted on: slopes of it get as much more or less as they would under an open
-// sky.
-fn on_relief(light_above: f32, i: i32) -> f32 {
-    let above = select(frame.sky_light[0].rgb, frame.sky_light[1].rgb, i == 1);
-    let below = select(frame.ground_light[0].rgb, frame.ground_light[1].rgb, i == 1);
-    let grey = vec3f(.3, .5, .2);
-    return dot(mix(below, above, light_above), grey) / dot(mix(below, above, flat_normal.y * .5 + .5), grey);
-}
-// Down in the streets the eye gets used to the shade, as in sky_guess.wgsl.
+// Down in the streets the eye gets used to the shade, as in sky_open.wgsl.
 fn light_on_card(light_above: f32, open: f32) -> vec3f {
     return found * mix(1., open_sky, .9) * on_relief(light_above, 0) * (1. + .3 * frame.close);
 }
