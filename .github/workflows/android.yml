@@ -24,7 +24,7 @@ concurrency: # a newer push to main makes a build that still runs pointless
   cancel-in-progress: true
 
 env:
-  PACKAGE: ${{ vars.ANDROID_PACKAGE || 'app.scenes' }}
+  PACKAGE: ${{ vars.ANDROID_PACKAGE || 'us.alumino.everpane' }}
 
 jobs:
   build:

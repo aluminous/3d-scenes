@@ -23,7 +23,7 @@ The app is signed with a test key, `android/test.keystore`, made on the first bu
 
 `android/build.py --bundle` makes `out/scenes-arm64-v8a.aab` instead, the form in which Google Play wants new apps. It is not signed, and needs `BUNDLETOOL`, the path of [bundletool](https://github.com/google/bundletool/releases)'s jar. `--version=NUMBER` sets the version, which Play takes only upwards, and `--package=NAME` the app's name to Android. On Play that name can never be changed again.
 
-On GitHub the workflow "Android" (`.github/workflows/android.yml`) builds both after each change on `main`, and on another branch when it is started there by hand. A run's page has the trial app for 14 days and the bundle for 7. Each run signs the trial app with a key of its own, so remove the last one from the phone before installing the next. The repository variable `ANDROID_PACKAGE` sets the name; without it, it is `app.scenes`.
+On GitHub the workflow "Android" (`.github/workflows/android.yml`) builds both after each change on `main`, and on another branch when it is started there by hand. A run's page has the trial app for 14 days and the bundle for 7. Each run signs the trial app with a key of its own, so remove the last one from the phone before installing the next. The repository variable `ANDROID_PACKAGE` sets the name; without it, it is `us.alumino.everpane`.
 
 Tests: `cargo build -p scene-test && cargo test -p shell -p scene-test -p scene-archipelago` (some need a Vulkan driver; Mesa's software one will do).
 

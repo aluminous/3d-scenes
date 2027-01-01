@@ -6,7 +6,7 @@ Needs ANDROID_HOME with an NDK, build-tools and a platform, a JDK, and Rust with
 --test   puts the test scene in too (it is always in when there is no other)
 --trial  an app of its own, "Everpane trial", that can be installed beside the usual one
 --bundle an app bundle (.aab) for Google Play instead of an app. It is not signed. Needs BUNDLETOOL, the path of bundletool-all-*.jar
---package  the app's name to Android, app.scenes if nothing else is said
+--package  the app's name to Android, us.alumino.everpane if nothing else is said
 --version  the version's number. Google Play takes each only once, and only upwards
 --only   only these scenes, by their folders
 --skip-broken  makes the app without the scenes that do not compile. Otherwise one of them stops the build: installing an app without a scene takes that wallpaper off the phone
@@ -26,7 +26,7 @@ abi = next((a for a in sys.argv[1:] if not a.startswith("--")), "arm64-v8a")
 given = dict(f[2:].split("=", 1) for f in flags if "=" in f)
 flags = {f for f in flags if "=" not in f}
 only = given["only"].split(",") if "only" in given else None
-package, version = given.get("package", "app.scenes"), given.get("version", "1")
+package, version = given.get("package", "us.alumino.everpane"), given.get("version", "1")
 if set(given) - {"only", "package", "version"} or not re.fullmatch(r"[a-z]\w*(\.[a-z]\w*)+", package) or not re.fullmatch(r"[1-9]\d{0,9}", version) or flags - {"--quick", "--test", "--check", "--trial", "--bundle", "--skip-broken"} or flags >= {"--trial", "--bundle"} or abi not in ("arm64-v8a", "x86_64"): sys.exit(__doc__)
 
 def run(*cmd, **kw):

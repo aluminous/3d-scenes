@@ -16,7 +16,7 @@ export ANDROID_HOME=/root/android/sdk         # NDK, build-tools and platform 36
 cd wallpaper-app
 android/build.py x86_64 --quick --test        # makes out/scenes-x86_64-quick.apk
 adb install -r out/scenes-x86_64-quick.apk
-adb shell am start -n app.scenes/.Main
+adb shell am start -n us.alumino.everpane/app.scenes.Main
 ```
 
 Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
@@ -28,7 +28,7 @@ Worth checking, with `adb logcat -s scenes AndroidRuntime DEBUG` open:
 6. `adb emu sensor set acceleration 5:8:0` tips the water of the test scene and of the cube of sea on the home screen.
 7. **Show the speed** puts the numbers over every scene, and **Benchmark** compares detail levels, times of day, one setting's choices or every scene.
 8. Turning the screen, and leaving and coming back quickly while it loads, do no harm.
-9. **Ray tracing** and **GSR 2** in both cities: the scene is made again with each switch, goes on where it was, and the preview and the wallpaper follow. Where the graphics chip can't trace rays, that switch is grey and says why. `adb shell am force-stop app.scenes` within five seconds of switching one on stands for a driver that fails: the page then says that it is switched off again, and it is.
+9. **Ray tracing** and **GSR 2** in both cities: the scene is made again with each switch, goes on where it was, and the preview and the wallpaper follow. Where the graphics chip can't trace rays, that switch is grey and says why. `adb shell am force-stop us.alumino.everpane` within five seconds of switching one on stands for a driver that fails: the page then says that it is switched off again, and it is.
 
 In an emulator on a Mac no scene starts: its Vulkan driver says itself that it is not certified, so wgpu hides it. To try the app there, set `flags` in `adapter/driver.rs` to `InstanceFlags::ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER` for the time being, start the emulator with `-gpu host`, and take a system image of Android 17 (API 37.1; 37.0 has no working Vulkan there). It can't trace rays.
 
