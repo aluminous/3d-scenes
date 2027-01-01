@@ -1244,6 +1244,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "scenes-host"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "shell",
+]
+
+[[package]]
 name = "scenes-macos"
 version = "0.1.0"
 dependencies = [

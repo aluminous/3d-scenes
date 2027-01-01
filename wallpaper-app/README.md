@@ -8,6 +8,7 @@ Everpane, one Android app that holds the scenes as live wallpapers. Pick a scene
 - `shell/` the drawing thread, pace, how much there is to draw, how a wallpaper comes to life, time of day, motion and the benchmark. Knows no graphics.
 - `android/` the screens and the wallpaper services, in Java without other libraries, and `build.py`.
 - `macos/` a trial of the same on a Mac, on Metal. See its README.
+- `macos/extension/` a trial of the scenes as a real wallpaper on a Mac, lock screen included, through a private interface. See its README.
 - `tools/panel.py` puts the page with the controls together, for the app, for a Mac and for the test of the controls.
 - `tools/pictures.py` draws a scene library on a computer, through the same calls the app makes.
 - `privacy.html` Everpane's privacy policy. `.github/pages/pages.py` publishes it at https://aluminous.github.io/3d-scenes/everpane/privacy/, the address Google Play has and the line under the app's pictures (`Main.java`) opens. Whoever changes what the app stores, reads or sends changes it too.

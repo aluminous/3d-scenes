@@ -521,3 +521,29 @@ fn the_test_scene_plays() {
         assert!(f.frame > 0.0 && f.width > 0 && !b.chip().is_empty());
     }
 }
+#[test]
+fn it_comes_to_rest_on_a_desktop_and_still_gives_pictures() {
+    let (_g, p) = begin(0);
+    p.window(window(50));
+    p.present(true);
+    wait(300);
+    assert!(SEEN.lock().unwrap().unwrap().dt > 0.03, "at full speed on the lock screen");
+    p.present(false);
+    wait(3500);
+    let n = p.frames();
+    wait(500);
+    assert_eq!(p.frames(), n, "nothing is drawn at rest");
+    assert_eq!(p.picture(4, 2, Duration::from_secs(1)).map(|p| p.len()), Some(32), "a picture at rest");
+    p.window(window(60));
+    until(|| p.frames() > n && ATTACHED.load(SeqCst) == 60);
+    p.show(false);
+    wait(50);
+    assert!(p.picture(4, 2, Duration::from_secs(1)).is_some(), "a picture out of sight");
+    p.present(true);
+    wait(300);
+    assert_eq!((STILL.load(SeqCst), LOADS.load(SeqCst)), (1, 1), "only the very first frame may jump");
+    end(p);
+    let (_g, p) = (_g, Player::start([0.0; 3], Files::default(), || Ok(&PRETEND)));
+    assert!(p.picture(4, 2, Duration::from_millis(50)).is_none(), "nothing to show yet, and nobody waits for it");
+    end(p);
+}
