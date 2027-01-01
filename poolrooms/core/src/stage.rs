@@ -606,7 +606,7 @@ impl Stage {
         let to = self.sent.as_ref().map_or([to[0], to[2]], |s| s.front());
         let Some(to) = footing(ground, to, feet) else { return };
         if let Some(way) = find(ground, self.body.at, to, taste, 9000) {
-            self.route.join(ground, &way, feet);
+            self.route.join(ground, &way);
         }
     }
 
@@ -618,9 +618,9 @@ impl Stage {
         if m.travels() {
             (self.route, self.sent) = (Route::default(), None);
         }
-        let [x, feet, z] = self.body.at;
-        self.route.pass([x, z]);
-        if let Some(next) = self.route.next(&self.scene.near, [x, z], feet).filter(|_| self.route.left() > 1.) {
+        let [x, _, z] = self.body.at;
+        self.route.pass(self.body.at);
+        if let Some(next) = self.route.next(&self.scene.near, self.body.at).filter(|_| self.route.left() > 1.) {
             let way = [next[0] - x, next[1] - z];
             let long = way[0].hypot(way[1]).max(1e-6);
             want = way.map(|v| v / long * clamp(self.route.left() / 6., 0.3, 1.));

@@ -82,7 +82,8 @@ impl Plot<'_> {
             self.waters.iter().any(|w| w[0] <= p && p < w[2] && w[1] <= q && q < w[3])
         };
         let off = |p: &[f64; 2]| ((p[0] - u).hypot(p[1] - v) - 17.).abs();
-        let all = sides.into_iter().chain(corners).filter(|p| self.floor < 0 || !deep(p));
+        let free = |p: &[f64; 2]| (self.floor < 0 || !deep(p)) && self.hidden(*p, [u, v]) < 100.;
+        let all = sides.into_iter().chain(corners).filter(free);
         let Some(eye) = all.min_by(|a, b| off(a).total_cmp(&off(b))) else { return };
         let far = (eye[0] - u).hypot(eye[1] - v);
         let fov = clamp(2. * (8. / far).atan().to_degrees(), 34., 58.);
@@ -110,8 +111,12 @@ impl Plot<'_> {
     /// A lounger beside a wall, in the lane nearest to the middle that nobody walks through. `from`: how far away from the wall.
     /// `other`: whether it looks the other way.
     pub(super) fn lounger(&mut self, side: usize, from: i32, other: bool) {
-        let Some(at) = self.free_lane(side, 9) else { return };
-        let [a, b] = self.at_wall(side, [at - 6, at + 6], [from - 2, from + 2], [3, 5]);
+        let long = self.long(side);
+        let place = |l: i32| self.at_wall(side, [l - 6, l + 6], [from - 2, from + 2], [3, 5]);
+        // it may end at a corner, and there may be a door around it
+        let free = lanes(long).filter(|l| self.clear(side, l - 9, l + 9) && self.beside(place(*l)));
+        let Some(at) = free.min_by_key(|l| (l - long / 2).abs()) else { return };
+        let [a, b] = place(at);
         self.s.block(a, b);
         let mid = [0, 2].map(|i| f64::from(a[i] + b[i]) / 2.);
         let turn = if side.is_multiple_of(2) { PI / 2. } else { 0. } + if other { PI } else { 0. };

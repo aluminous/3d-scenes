@@ -4,7 +4,7 @@
 use crate::chance::Chance;
 use crate::math::*;
 use crate::maze::{Form, Kind, Maze, Mood, Place};
-use crate::path::{find, footing, Route, Taste};
+use crate::path::{find, flat, footing, Route, Taste};
 use crate::site::{Slide, Works};
 use crate::stage::Light;
 use crate::walk::{march, Body, Ground};
@@ -124,8 +124,8 @@ impl Wander {
     /// Where to go for the next `dt` seconds: along x and z, in tiles a second. Turns `gaze`, too.
     pub fn step(&mut self, maze: &Maze, ground: &dyn Ground, body: &Body, dt: f64) -> [f64; 2] {
         self.time += dt;
-        let at = [body.at[0], body.at[2]];
-        self.route.pass(at);
+        let at = flat(body.at);
+        self.route.pass(body.at);
         let left = self.route.left();
         if left < 16. && self.stop.is_none() && self.slide.is_none() && !body.falls() && self.time > self.later {
             self.plan(maze, ground, body);
@@ -135,7 +135,7 @@ impl Wander {
             (self.was, self.still) = (at, 0.);
         }
         self.still += dt;
-        if self.still > 14. {
+        if self.still > 5. {
             self.still = 0.;
             self.forget();
         }
@@ -155,14 +155,15 @@ impl Wander {
                 return [0.; 2];
             }
         }
-        let Some(next) = self.route.next(ground, at, body.at[1]) else { return [0.; 2] };
+        let Some(next) = self.route.next(ground, body.at) else { return [0.; 2] };
         // the eyes are ahead of the feet, as far as they can see, and wander, too
         let eye = body.eye();
         let seen = |p: &[f64; 2]| {
             let way = [p[0] - eye[0], 0., p[1] - eye[2]];
             march(ground, eye, norm(way), len(way), |_| {}).is_none()
         };
-        let far = [26., 19., 13., 8.].into_iter().filter_map(|far| self.route.ahead(far)).find(seen).unwrap_or(next);
+        let ahead = [26., 19., 13., 8.].into_iter().filter_map(|far| self.route.ahead(far)).map(flat);
+        let far = ahead.into_iter().find(seen).unwrap_or(next);
         let mut look = turns([far[0] - eye[0], 0., far[1] - eye[2]]);
         if (far[0] - eye[0]).hypot(far[1] - eye[2]) < 3. {
             look[0] = self.gaze.turn;
@@ -205,10 +206,8 @@ impl Wander {
 
     /// Makes up their mind where to go next.
     fn plan(&mut self, maze: &Maze, ground: &dyn Ground, body: &Body) {
-        let end = self.route.end().unwrap_or([body.at[0], body.at[2]]);
-        let feet = crate::walk::floor(ground, end, body.at[1].max(1.)).max(-8.9);
-        let from = [end[0], feet, end[1]];
-        let Some(here) = maze.room_at(end).or(self.to) else { return };
+        let from = self.route.end().unwrap_or(body.at);
+        let Some(here) = maze.room_at(flat(from)).or(self.to) else { return };
         self.to = Some(here);
         let new = self.seen.last() != Some(&here);
         if new {
@@ -247,7 +246,7 @@ impl Wander {
         }
         let Some(to) = footing(ground, [spot.eye[0], spot.eye[2]], 1.) else { return false };
         let Some(way) = find(ground, from, to, self.taste, 5000) else { return false };
-        self.route.join(ground, &way, from[1]);
+        self.route.join(ground, &way);
         self.stop = Some(Stop { look: spot.to, seconds: self.chance.between(3.5, 8.) });
         true
     }
@@ -263,7 +262,7 @@ impl Wander {
         }
         let Some(to) = footing(ground, slide.front(), 1.) else { return false };
         let Some(way) = find(ground, from, to, self.taste, 5000) else { return false };
-        self.route.join(ground, &way, from[1]);
+        self.route.join(ground, &way);
         self.stop = Some(Stop { look: slide.way.at(6.).at, seconds: self.chance.between(0.8, 2.) });
         self.slide = Some(slide);
         true
@@ -319,7 +318,7 @@ impl Wander {
                 }
                 continue;
             };
-            self.route.join(ground, &way, from[1]);
+            self.route.join(ground, &way);
             self.to = Some(exit.to);
             return;
         }
@@ -327,6 +326,10 @@ impl Wander {
         if std::mem::take(&mut self.quest).is_empty() {
             self.shut.clear();
             self.later = self.time + 1.;
+            // from a bench one may have to jump
+            if let Some([x, z]) = footing(ground, flat(from), 1.) {
+                self.route.join(ground, &[from, [x, 1., z]]);
+            }
         }
     }
 }

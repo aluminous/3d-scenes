@@ -16,7 +16,7 @@ use crate::chance::Chance;
 use crate::finish::*;
 use crate::math::*;
 use crate::maze::{Form, Kind, Mood, Room, Style, VAULT};
-use crate::site::{Frame, Site, Works};
+use crate::site::{Frame, Site, Works, BORE};
 use crate::tiles::*;
 
 /// How high the eyes are above the floor.
@@ -60,6 +60,8 @@ pub struct Plot<'a> {
     pub wet_lamp: u8,
     /// What stands in the way of a view: where, and half of how thick it is.
     posts: Vec<([f64; 2], f64)>,
+    /// Where slides pass as high up as eyes are.
+    tubes: Vec<[f64; 2]>,
     /// How far all walls stand out into the room.
     rim: f64,
     /// Where there is water, about, and whether somebody has left something there.
@@ -145,6 +147,7 @@ impl<'a> Plot<'a> {
             electric,
             wet_lamp,
             posts: Vec::new(),
+            tubes: Vec::new(),
             rim: 0.,
             waters: Vec::new(),
             finds: Chance::at(room.seed as u32 as u64, &[2]),
@@ -219,6 +222,13 @@ impl<'a> Plot<'a> {
     fn free_lane(&self, side: usize, half: i32) -> Option<i32> {
         let mid = self.long(side) / 2;
         lanes(self.long(side)).filter(|l| self.clear(side, l - half, l + half)).min_by_key(|l| (l - mid).abs())
+    }
+    /// Whether something that reaches from `a` to `b` leaves all openings free for whoever comes in.
+    fn beside(&self, [a, b]: [[i32; 3]; 2]) -> bool {
+        !self.gaps.iter().any(|g| {
+            let [c, d] = self.at_wall(g.side, g.at, [0, 6], [0, 1]);
+            [0, 2].iter().all(|&i| a[i] < d[i] && c[i] < b[i])
+        })
     }
     /// How long a wall is.
     fn long(&self, side: usize) -> i32 {
@@ -397,8 +407,12 @@ impl<'a> Plot<'a> {
         // a pillar may stand in the picture, but not in the middle of it
         self.aim(eye, [to[0], y, to[1]], &ASIDE, fov, worth);
     }
-    /// How much the posts nearby hide of a view.
+    /// How much the posts nearby hide of a view: 100 or more where nobody can stand.
     fn hidden(&self, eye: [f64; 2], to: [f64; 2]) -> f64 {
+        // right beside a slide there is nothing else to see
+        if self.tubes.iter().any(|at| (at[0] - eye[0]).hypot(at[1] - eye[1]) < BORE + 2.) {
+            return 100.;
+        }
         let way = [to[0] - eye[0], to[1] - eye[1]];
         let long = way[0].hypot(way[1]).max(1e-6);
         let sum = self.posts.iter().map(|(at, r)| {

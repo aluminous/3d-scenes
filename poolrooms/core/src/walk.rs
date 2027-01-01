@@ -2,6 +2,7 @@
 //! out again at any edge.
 
 use crate::math::*;
+use crate::path::footing;
 use crate::solid::stack;
 use crate::tiles::*;
 
@@ -46,6 +47,8 @@ pub const EYE: f64 = 10.8;
 /// Half as wide as one is, and how high.
 const WIDE: f64 = 2.;
 const TALL: f64 = 12.4;
+/// The same for their feet.
+const FEET: f64 = 0.9;
 /// How high up one steps: usually, and out of the water, which carries one.
 const STEP: f64 = 2.3;
 const LIFT: f64 = 3.3;
@@ -70,6 +73,10 @@ fn reach(feet: f64) -> f64 {
 fn blocks(feet: f64) -> u128 {
     stack(reach(feet).floor() as i32, (feet.max(AFLOAT) + TALL).ceil() as i32)
 }
+/// The edges that they have to climb onto, as they are too high for a step.
+fn ledges(feet: f64) -> u128 {
+    stack((feet + STEP).floor() as i32, reach(feet).floor() as i32)
+}
 
 /// The columns that a disc touches.
 fn under([x, z]: [f64; 2], r: f64) -> impl Iterator<Item = [i32; 2]> {
@@ -83,15 +90,42 @@ fn under([x, z]: [f64; 2], r: f64) -> impl Iterator<Item = [i32; 2]> {
 /// The floor under somebody at a place whose feet are at this height, or what can be stepped onto from there.
 pub fn floor(ground: &dyn Ground, at: [f64; 2], feet: f64) -> f64 {
     let below = stack(LOW, (reach(feet) + 1e-6).floor() as i32);
-    let tops = under(at, 0.9).map(|[x, z]| 128 - (ground.column(x, z) & below).leading_zeros() as i32);
+    let tops = under(at, FEET).map(|[x, z]| 128 - (ground.column(x, z) & below).leading_zeros() as i32);
     f64::from(tops.max().unwrap_or(0) + LOW)
 }
 
+/// Whether nothing is in the way of somebody whose feet are at this height.
+fn fits(ground: &dyn Ground, at: [f64; 2], feet: f64) -> bool {
+    under(at, WIDE - 0.05).all(|[x, z]| ground.column(x, z) & blocks(feet) == 0)
+}
 /// Whether somebody can be there: how high their feet are then.
 pub fn stands(ground: &dyn Ground, at: [f64; 2], from: f64) -> Option<f64> {
     let feet = floor(ground, at, from).max(AFLOAT);
-    let free = under(at, WIDE - 0.05).all(|[x, z]| ground.column(x, z) & blocks(feet) == 0);
-    free.then_some(feet)
+    // what is too high for a step only looks like a floor, as far up as one reaches
+    let firm = feet <= from || floor(ground, at, feet) == feet;
+    (firm && fits(ground, at, feet)).then_some(feet)
+}
+/// Whether somebody gets from one place to another one beside it: how high their feet are there.
+pub fn walks(ground: &dyn Ground, from: [f64; 2], feet: f64, to: [f64; 2]) -> Option<f64> {
+    stands(ground, to, feet).filter(|there| passes(ground, from, feet, to, *there))
+}
+/// Whether nothing is in the way between two places beside each other where somebody can be with their feet at these heights.
+pub fn passes(ground: &dyn Ground, from: [f64; 2], feet: f64, to: [f64; 2], there: f64) -> bool {
+    let on = |t: f64| [0, 1].map(|k| mix(from[k], to[k], t));
+    if there == feet {
+        // at most the corner of a pool
+        return floor(ground, on(0.5), feet).max(AFLOAT) == feet;
+    }
+    // Until one is down a step, one is as high as before, and until one is up, one cannot step onto what is still higher. So something
+    // may be in the way that is not at either end.
+    let mut high = feet;
+    (1..=4).all(|i| {
+        let at = on(f64::from(i) / 4.);
+        let up = floor(ground, at, high).max(high);
+        let free = fits(ground, at, high) && (up == high || fits(ground, at, up));
+        high = up;
+        free
+    })
 }
 
 pub struct Body {
@@ -112,11 +146,14 @@ pub struct Body {
 }
 
 impl Body {
-    /// Somebody who stands at a place, as high as the floor below `eye` is.
+    /// Somebody who stands at a place, as high as the floor below `eye` is, or beside it if something is in their way.
     pub fn at(ground: &dyn Ground, eye: V3) -> Self {
-        let place = [eye[0], eye[2]];
-        let feet = floor(ground, place, eye[1] - EYE).max(AFLOAT);
-        let at = [eye[0], feet, eye[2]];
+        let (place, high) = ([eye[0], eye[2]], eye[1] - EYE);
+        let free = clear(ground, place, blocks(high), WIDE);
+        let free = Some(free).filter(|p| stands(ground, *p, high).is_some());
+        let [x, z] = free.or_else(|| footing(ground, place, high)).unwrap_or(place);
+        let feet = floor(ground, [x, z], high).max(AFLOAT);
+        let at = [x, feet, z];
         Self {
             at,
             speed: [0.; 2],
@@ -167,7 +204,8 @@ impl Body {
         let parts = (far / 0.7).ceil().max(1.);
         for _ in 0..parts as i32 {
             let to = [0, 1].map(|i| self.at[i * 2] + self.speed[i] * dt / parts);
-            let free = clear(ground, to, self.at[1]);
+            let free = clear(ground, to, blocks(self.at[1]), WIDE);
+            let free = beside_ledges(ground, free, self.at[1], want);
             let floor = floor(ground, free, self.at[1]);
             if self.lies > 0.2 && floor > self.at[1] + 1. {
                 // whoever comes flying does not get hold of the edge of a pool
@@ -224,13 +262,25 @@ impl Body {
     }
 }
 
-/// The nearest place outside of all walls.
-fn clear(ground: &dyn Ground, mut p: [f64; 2], feet: f64) -> [f64; 2] {
-    let walls = blocks(feet);
+/// Where somebody is who touches the edge of a pool from within: still there if they want to climb out, and otherwise beside it.
+fn beside_ledges(ground: &dyn Ground, at: [f64; 2], feet: f64, want: [f64; 2]) -> [f64; 2] {
+    let off = clear(ground, at, ledges(feet), FEET + 0.01);
+    let way = [off[0] - at[0], off[1] - at[1]];
+    let towards = -(want[0] * way[0] + want[1] * way[1]);
+    let climbs = towards > 0.25 * want[0].hypot(want[1]) * way[0].hypot(way[1]);
+    if off == at || climbs || !fits(ground, off, feet) {
+        at
+    } else {
+        off
+    }
+}
+
+/// The nearest place so far away from all walls. `walls`: the tiles of a column that make it one.
+fn clear(ground: &dyn Ground, mut p: [f64; 2], walls: u128, wide: f64) -> [f64; 2] {
     for _ in 0..6 {
         // the nearest tile first: then the others along the same wall are far enough away
-        let mut near = (WIDE - 1e-6, [0.; 2]);
-        for [x, z] in under(p, WIDE) {
+        let mut near = (wide - 1e-6, [0.; 2]);
+        for [x, z] in under(p, wide) {
             if ground.column(x, z) & walls == 0 {
                 continue;
             }
@@ -253,7 +303,7 @@ fn clear(ground: &dyn Ground, mut p: [f64; 2], feet: f64) -> [f64; 2] {
             break;
         }
         for i in 0..2 {
-            p[i] += near.1[i] * (WIDE - near.0);
+            p[i] += near.1[i] * (wide - near.0);
         }
     }
     p
@@ -333,6 +383,17 @@ mod tests {
         // at the wall one stops, and slides along it
         assert!((body.at[0] - 58.).abs() < 1e-3 && body.at[2] > 3., "{:?}", body.at);
         assert!((body.eye()[1] - 11.8).abs() < 0.3);
+    }
+
+    /// Nobody gets onto the edge of a pool just because they swim along it.
+    #[test]
+    fn one_climbs_out_only_where_one_wants_to() {
+        let mut body = Body::at(&Hall, [36., 1.9, 0.5]);
+        assert_eq!(body.at[1], AFLOAT);
+        walk(&mut body, [1., 8.], 8.);
+        assert!((body.at[0] - 40. + FEET).abs() < 0.02 && body.at[2] > 25. && body.at[1] < -8., "{:?}", body.at);
+        walk(&mut body, [4., 8.], 1.);
+        assert!(body.at[0] > 40. && body.at[1] == 1., "{:?}", body.at);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Where slides from the level above come down, and where others lead on.
 
 use super::*;
-use crate::site::{BORE, SHELL};
+use crate::site::SHELL;
 use crate::track::{ending_at, Track};
 
 /// How high the middle of a slide's end is above the water, and that of its beginning above the floor.
@@ -157,6 +157,9 @@ impl Plot<'_> {
                 self.posts.push(([at[0], at[2]], 0.55));
             }
         }
+        let eye = f64::from(self.floor) + EYE;
+        let near = way.steps.iter().step_by(3).filter(|s| (s.at[1] - eye).abs() < BORE + 2.);
+        self.tubes.extend(near.map(|s| [s.at[0], s.at[2]]));
         self.s.tube(&way, colour);
     }
 
