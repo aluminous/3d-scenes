@@ -118,8 +118,11 @@ impl Plot<'_> {
         self.waters.push([7, 7, w - 7, d - 7]);
         let lit = lit.unwrap_or(inset);
         self.lamps([lit, lit, w - lit, d - lit], 3 - y, None);
-        self.above([w / 2 - least / 5, d / 2 - least / 5, w / 2 + least / 5, d / 2 + least / 5]);
-        if least >= 44 {
+        let pillars = least >= 44;
+        // the light is no wider than the room between the pillars
+        let half = if pillars { (least / 5).min(least / 2 - PIER - 2) } else { least / 5 };
+        self.above([w / 2 - half, d / 2 - half, w / 2 + half, d / 2 + half]);
+        if pillars {
             for (u, v) in [(PIER, PIER), (w - PIER, PIER), (PIER, d - PIER), (w - PIER, d - PIER)] {
                 self.pillar([u, v], 2, [-14, tall]);
             }
