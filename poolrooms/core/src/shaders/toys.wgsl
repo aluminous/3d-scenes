@@ -50,19 +50,22 @@ fn plastic(in: Skin, rays: bool) -> vec4f {
     let edge = grows(max(dot(n, -v), 0.0));
     let share = mix(0.045 + 0.7 * edge, 0.75 + 0.2 * edge, steel);
     var seen = light_near(in.at, r) * 0.5;
-    if (rays && in.at.y >= 0.0) {
+    // What is bent a lot, like the edges of a tube, shows no more than that light: single looks would hit a lamp in one pixel and miss
+    // it in the next.
+    let rough = smoothstep(0.1, 0.45, bends);
+    if (rays && in.at.y >= 0.0 && rough < 1.0) {
         // A steel tube mirrors half the room, only a few pixels wide: one look for each of them would find thin things here and there,
         // and make rows of specks out of them.
         let looks = select(1, 4, steel > 0.5);
-        let most = vec3f(0.7 / max(bends, 0.01));
-        seen = vec3f(0.0);
+        let most = vec3f(min(0.7, 0.1 / max(bends, 0.01)) / max(bends, 0.01));
+        var sum = vec3f(0.0);
         for (var k = 0; k < looks; k++) {
             let side = (vec2f(f32(k & 1), f32(k >> 1u)) - 0.5) * select(0.0, 1.0, looks > 1);
             // no two of them in the same row or column
             let off = side * 0.5 + vec2f(-side.y, side.x) * 0.25;
-            seen += min(met(in.at + n * 0.1, normalize(r + right * off.x + down * off.y), bends / sqrt(f32(looks))), most);
+            sum += min(met(in.at + n * 0.1, normalize(r + right * off.x + down * off.y), bends / sqrt(f32(looks))), most);
         }
-        seen /= f32(looks);
+        seen = mix(sum / f32(looks), seen, rough);
     }
     c = mix(c, seen * mix(vec3f(1.0), in.skin.xyz, steel), share);
     c += view.sunlight.xyz * (sun * share * 14.0 * smoothstep(0.985, 0.9995, dot(r, view.sun.xyz)));
