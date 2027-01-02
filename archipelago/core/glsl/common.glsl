@@ -1,7 +1,10 @@
 uniform vec3 uCam,uR,uU,uF,uL,uSunD,uSun,uLit,uShade,uBase,uHaze,uZen,uHor;
 uniform vec2 uTan,uRes,uW1,uW2,uShC; uniform float uT,uCover,uNight,uFrame,uGlow;
 uniform sampler2D tT,tN,tW,tW0,tS,tX,tL; uniform highp sampler3D t3; uniform float uLamp,uLate; // tL: light spilled by every lamp and window
-const float CB=1.25,CT=4.75,SHR=24.;
+uniform float uLift; // how much higher than by themselves the clouds hang, km
+#define CB (1.25+uLift) // base and top of the clouds
+#define CT (4.75+uLift)
+const float SHR=24.;
 // squall cells. uSq: xy centre, z rain radius, w rain strength. uSr: x cloud radius, y cloud strength, z lightning, w seed
 uniform vec4 uSq[5],uSr[5]; uniform float uSquall,uFlash;
 uniform vec4 uSl[5];                                             // xy: how the wind slants the rain, offset per km of height. zw: where the cloud's heart lies from the rain
@@ -16,7 +19,7 @@ vec3 shafts(int i,vec2 s,float u,float lo){
   return vec3(e*mix(.85,.42+.85*smoothstep(.43,.60,n.r*.5+n.a*.12+b*.38+.07*(1.-rim)),smoothstep(0.,.45,u)),smoothstep(.40,.62,n.a),rr); } // one sheet at the base, parting into shafts lower down
 vec2 lean(int i,float u){ return uSl[i].xy*CB*u*(.45+.55*u); }     // slower air near the sea: the curtain trails and curves
 float rainAt(vec2 p){ float w=0.; for(int i=0;i<5;i++) if(uSq[i].w>.01){ vec2 s=p-uSq[i].xy+lean(i,1.); if(dot(s,s)<uSq[i].z*uSq[i].z*3.7) w=max(w,uSq[i].w*sat(shafts(i,s,1.,1.).x)); } return w; }
-vec3 flashAt(vec3 p){ vec3 c=vec3(0); for(int i=0;i<5;i++) if(uSr[i].z>.004){ vec3 e=p-vec3(uSq[i].x+uSl[i].z,1.8,uSq[i].y+uSl[i].w); c+=uSr[i].z*vec3(.42,.56,1.20)*exp(-dot(e,e)/(uSr[i].x*uSr[i].x*.42)); } return c; }
+vec3 flashAt(vec3 p){ vec3 c=vec3(0); for(int i=0;i<5;i++) if(uSr[i].z>.004){ vec3 e=p-vec3(uSq[i].x+uSl[i].z,1.8+uLift,uSq[i].y+uSl[i].w); c+=uSr[i].z*vec3(.42,.56,1.20)*exp(-dot(e,e)/(uSr[i].x*uSr[i].x*.42)); } return c; }
 vec3 ray(vec2 uv){ vec2 n=(uv*2.-1.)*uTan; return normalize(uF+n.x*uR+n.y*uU); }
 const float ZN=.2,ZF=95.,ZA=(ZF+ZN)/(ZF-ZN),ZB=-2.*ZF*ZN/(ZF-ZN);          // depth buffer mapping shared by the ground and the trees
 float zwin(float z){ return .5*(ZA+ZB/max(z,ZN))+.5; }
@@ -32,7 +35,7 @@ float fieldW(vec3 p,vec4 w,int fine,float lod){
   float hh=h/mix(.20,1.,w.g);                                     // steep flanks, domed top
   gH=hh; gT=w.g; gR=w.b; float d=w.r+uCover-.63-.40*min(hh*hh*sqrt(hh),2.)-.26*smoothstep(.06,0.,h);
   if(d<-.36) return d+.12;
-  vec3 q=p; q.xz-=uW2; q.y=q.y*.86-uT*.009;                       // billows are a little taller than wide, and rise
+  vec3 q=p; q.xz-=uW2; q.y=(q.y-uLift)*.86-uT*.009;              // billows are a little taller than wide, and rise
   vec4 n=textureLod(t3,q/5.2,lod);
   float am=mix(.45,1.,smoothstep(-.1,.14,d)), cr=smoothstep(.05,.55,hh);  // crisp crowns, smoother bellies
   d+=am*((n.r-.68)*.37+(n.g-.68)*.23+(n.b-.68)*mix(.05,.095,cr));

@@ -4,7 +4,7 @@ All twelve are in the app. Each has a Rust core with the four calls of `INTERFAC
 
 | Scene | What is particular |
 |---|---|
-| archipelago | Settings: squalls, clouds, islands. `page` and `tilt` turn the view. |
+| archipelago | Settings: squalls, clouds, their height, islands. `page` and `tilt` turn the view. |
 | cube-of-sea | It brings the four calls itself (`core/src/wallpaper.rs`), with `down`, `tilt`, `page` and `touch`. Settings: which cube, sea, yacht, zoom. A change of quality makes the scene again. |
 | unfinished-city | It brings the four calls itself, with `hour`, `page` and `tilt`. Settings: sheet, turning the sheets, white on black, flip-book, border. The flip-book draws about 11 pictures a second, which saves power. |
 | six-forests | It brings the four calls itself (`rust/crates/wallpaper`), with `hour`, `page` and `tilt`. Settings: which forest, view, weather, land. Its textures shrank from 28 to 5 MB. A change of quality makes the scene again. Another land is grown between two frames, so the picture stands still for that long. |

@@ -9,9 +9,11 @@ struct Archipelago { scene: Scene, view: [f64; 2],
     /// How far a hand has turned the view, without what the page and the tilt add.
     turned: f64 }
 
-controls::settings!(Setting: squalls, clouds, islands);
+controls::settings!(Setting: squalls, clouds, cloud_height, islands);
 fn squalls(i: &Input) -> usize { i.settings[Setting::squalls as usize] as usize }
 fn cover(i: &Input) -> f64 { i.settings[Setting::clouds as usize] as f64 }
+/// From the sea to the base of the clouds, in km.
+fn base(i: &Input) -> f64 { i.settings[Setting::cloud_height as usize] as f64 }
 fn seed(i: &Input) -> u32 { [7, 21, 42, 77][(i.settings[Setting::islands as usize] as usize).min(3)] }
 /// Changing home screens looks to the side, and so, a little, does turning the phone.
 fn yaw(i: &Input) -> f64 { (i.page as f64 - 0.5) * 0.5 + i.tilt[0] as f64 * 0.12 }
@@ -19,7 +21,8 @@ fn yaw(i: &Input) -> f64 { (i.page as f64 - 0.5) * 0.5 + i.tilt[0] as f64 * 0.12
 impl Core for Archipelago {
     const EXTRAS: u32 = HDR;
     async fn new(device: wgpu::Device, queue: wgpu::Queue, format: wgpu::TextureFormat, quality: u32, i: &Input) -> Self {
-        let state = State { hour: i.hour as f64, squalls: squalls(i), cover: cover(i), seed: seed(i), yaw: yaw(i), ..Default::default() };
+        let mut state = State { hour: i.hour as f64, squalls: squalls(i), cover: cover(i), seed: seed(i), yaw: yaw(i), ..Default::default() };
+        state.raise_clouds(base(i));
         let dice = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |t| t.subsec_nanos().max(1));
         let scene = Scene::new(Gpu::new(device, queue), state, quality as usize, format, dice).await;
         Archipelago { scene, view: [1.0; 2], turned: 0.0 }
@@ -43,6 +46,7 @@ impl Core for Archipelago {
         // the length of a drag of 1, in points, as controls/src/hands.rs measures it
         if i.moves.on > 0 { s.s.follow(&i.moves, controls::drag_length(self.view[0], self.view[1]), i.dt as f64); } else { s.s.let_go(); }
         self.turned = s.s.yaw;
+        s.s.raise_clouds(base(i));
         s.paused = i.moves.on > 0 && i.moves.pause > 0;
         (s.s.hour, s.s.squalls, s.s.cover, s.s.yaw) = (i.hour as f64, squalls(i), cover(i), self.turned + yaw(i));
         s.render(target, i.dt as f64);

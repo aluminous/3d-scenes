@@ -10,6 +10,8 @@ const KEYS: f64 = 0.9;
 /// How far one can look down and up, and how low and high one can fly, in km.
 const PITCH: [f64; 2] = [-1.45, 1.25];
 const ALT: [f64; 2] = [1.9, 9.0];
+/// How low and high the clouds can hang, in km. Lower ones would lie on the islands, higher ones come near the veils of ice.
+const BASES: [f64; 2] = [0.5, 3.5];
 /// How many times faster than by itself the flight can get, by the hand on W.
 const FAST: f64 = 8.0;
 /// How much quicker everything goes in a hurry.
@@ -19,6 +21,14 @@ const HURRY: f64 = 2.5;
 fn firm(v: f32) -> f64 { if v.abs() < 0.25 { 0.0 } else { v as f64 } }
 
 impl State {
+    /// How high the clouds hang by themselves, in km.
+    pub const BASE: f64 = 1.25;
+    /// Hangs the clouds `base` km above the sea. The viewer rises and sinks with them, to stay above.
+    pub fn raise_clouds(&mut self, base: f64) {
+        let base = base.clamp(BASES[0], BASES[1]);
+        self.alt = (self.alt + (base - self.base)).clamp(ALT[0], ALT[1]);
+        self.base = base;
+    }
     /// Follows the hands for `dt` seconds. `unit`: the points that a drag of 1 is long. What they do lasts, but for flying on while time stands still.
     pub fn follow(&mut self, m: &Moves, unit: f64, dt: f64) {
         let dt = dt.clamp(0.0, 0.1) * if m.run > 0 { HURRY } else { 1.0 };
@@ -39,7 +49,7 @@ impl State {
     /// Forgets what the hands have done: the flight goes on as it does by itself.
     pub fn let_go(&mut self) {
         let d = State::default();
-        (self.pitch, self.alt, self.pace, self.push) = (d.pitch, d.alt, d.pace, d.push);
+        (self.pitch, self.alt, self.pace, self.push) = (d.pitch, d.alt + (self.base - d.base), d.pace, d.push);
         (self.yaw, self.course) = (whole(self.yaw), whole(self.course));
     }
 }
@@ -89,6 +99,19 @@ mod tests {
         let s = after(State::default(), Moves { pause: 1, ..walk(0.0, -1.0) }, 1.0);
         assert_eq!((s.push, s.pace), (-1.0, 1.0));
         assert_eq!(after(s, Moves { pause: 1, ..walk(0.0, 0.0) }, 1.0).push, 0.0);
+    }
+    #[test]
+    fn the_viewer_rises_with_the_clouds_and_comes_back_with_them() {
+        let mut s = State::default();
+        s.raise_clouds(3.25);
+        assert_eq!((s.base, s.alt), (3.25, 7.1));
+        s.alt = 2.0;
+        s.let_go();
+        assert_eq!(s.alt, 7.1, "let go, one is above them again");
+        s.raise_clouds(9.0);
+        assert_eq!(s.base, 3.5);
+        s.raise_clouds(1.25);
+        assert!((s.alt - 5.1).abs() < 1e-9);
     }
     #[test]
     fn letting_go_leads_back_without_a_spin() {

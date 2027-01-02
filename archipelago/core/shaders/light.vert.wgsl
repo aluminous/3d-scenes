@@ -29,21 +29,21 @@ struct GlobalsB {
     uBase: vec3<f32>,
     uLate: f32,
     uHaze: vec3<f32>,
-    uSquall: f32,
+    uLift: f32,
     uZen: vec3<f32>,
-    uFlash: f32,
+    uSquall: f32,
     uHor: vec3<f32>,
-    uSid: f32,
+    uFlash: f32,
     uMoon: vec3<f32>,
-    uDark: f32,
+    uSid: f32,
     pCam: vec3<f32>,
-    uLy: i32,
+    uDark: f32,
     pR: vec3<f32>,
-    uReset: f32,
+    uLy: i32,
     pU: vec3<f32>,
-    uKeep: f32,
+    uReset: f32,
     pF: vec3<f32>,
-    uBrush: f32,
+    uKeep: f32,
     uTan: vec2<f32>,
     uRes: vec2<f32>,
     uW1_: vec2<f32>,
@@ -55,8 +55,8 @@ struct GlobalsB {
     uJitC: vec2<f32>,
     uMove: vec2<f32>,
     uCan: vec2<f32>,
+    uBrush: f32,
     _e0_: f32,
-    _e1_: f32,
 }
 
 struct VertexOutput {
@@ -66,8 +66,6 @@ struct VertexOutput {
     @builtin(position) gl_Position: vec4<f32>,
 }
 
-const CB: f32 = 1.25f;
-const CT: f32 = 4.75f;
 const SHR: f32 = 24f;
 const ZN: f32 = 0.2f;
 const ZF: f32 = 95f;

@@ -29,21 +29,21 @@ struct GlobalsB {
     uBase: vec3<f32>,
     uLate: f32,
     uHaze: vec3<f32>,
-    uSquall: f32,
+    uLift: f32,
     uZen: vec3<f32>,
-    uFlash: f32,
+    uSquall: f32,
     uHor: vec3<f32>,
-    uSid: f32,
+    uFlash: f32,
     uMoon: vec3<f32>,
-    uDark: f32,
+    uSid: f32,
     pCam: vec3<f32>,
-    uLy: i32,
+    uDark: f32,
     pR: vec3<f32>,
-    uReset: f32,
+    uLy: i32,
     pU: vec3<f32>,
-    uKeep: f32,
+    uReset: f32,
     pF: vec3<f32>,
-    uBrush: f32,
+    uKeep: f32,
     uTan: vec2<f32>,
     uRes: vec2<f32>,
     uW1_: vec2<f32>,
@@ -55,8 +55,8 @@ struct GlobalsB {
     uJitC: vec2<f32>,
     uMove: vec2<f32>,
     uCan: vec2<f32>,
+    uBrush: f32,
     _e0_: f32,
-    _e1_: f32,
 }
 
 struct VertexOutput {
@@ -65,8 +65,6 @@ struct VertexOutput {
     @builtin(position) gl_Position: vec4<f32>,
 }
 
-const CB: f32 = 1.25f;
-const CT: f32 = 4.75f;
 const SHR: f32 = 24f;
 const ZN: f32 = 0.2f;
 const ZF: f32 = 95f;
@@ -147,7 +145,7 @@ fn main_1() {
     var Q: array<vec2<f32>, 6> = array<vec2<f32>, 6>(vec2<f32>(0f, -1f), vec2<f32>(1f, -1f), vec2<f32>(1f, 1f), vec2<f32>(0f, -1f), vec2<f32>(1f, 1f), vec2<f32>(0f, 1f));
     var q: vec2<f32>;
     var u: f32;
-    var top: f32 = 1.55f;
+    var top: f32;
     var s_2: f32;
     var local: f32;
     var local_1: f32;
@@ -165,132 +163,134 @@ fn main_1() {
     var local_5: f32;
     var W: f32;
 
-    let _e17 = gl_InstanceIndex_1;
-    b = i32(_e17);
-    let _e21 = gl_VertexIndex_1;
-    sg = (i32(_e21) / 6i);
-    let _e46 = gl_VertexIndex_1;
-    let _e51 = Q[(i32(_e46) % 6i)];
-    q = _e51;
-    let _e53 = sg;
-    let _e55 = q;
-    u = ((f32(_e53) + _e55.x) / 26f);
-    let _e63 = global.uB;
-    s_2 = _e63.w;
-    let _e66 = b;
-    if (_e66 == 0i) {
-        let _e69 = top;
-        local_1 = _e69;
+    let _e19 = gl_InstanceIndex_1;
+    b = i32(_e19);
+    let _e23 = gl_VertexIndex_1;
+    sg = (i32(_e23) / 6i);
+    let _e48 = gl_VertexIndex_1;
+    let _e53 = Q[(i32(_e48) % 6i)];
+    q = _e53;
+    let _e55 = sg;
+    let _e57 = q;
+    u = ((f32(_e55) + _e57.x) / 26f);
+    let _e64 = global.uLift;
+    top = ((1.25f + _e64) + 0.3f);
+    let _e69 = global.uB;
+    s_2 = _e69.w;
+    let _e72 = b;
+    if (_e72 == 0i) {
+        let _e75 = top;
+        local_1 = _e75;
     } else {
-        let _e70 = top;
-        let _e71 = b;
-        if (_e71 == 1i) {
+        let _e76 = top;
+        let _e77 = b;
+        if (_e77 == 1i) {
             local = 0.72f;
         } else {
             local = 0.48f;
         }
-        let _e77 = local;
-        local_1 = (_e70 * _e77);
+        let _e83 = local;
+        local_1 = (_e76 * _e83);
     }
-    let _e80 = local_1;
-    y0_ = _e80;
-    let _e82 = b;
-    if (_e82 == 0i) {
-        let _e85 = top;
-        local_2 = _e85;
+    let _e86 = local_1;
+    y0_ = _e86;
+    let _e88 = b;
+    if (_e88 == 0i) {
+        let _e91 = top;
+        local_2 = _e91;
     } else {
-        let _e86 = top;
-        local_2 = (_e86 * 0.34f);
+        let _e92 = top;
+        local_2 = (_e92 * 0.34f);
     }
-    let _e90 = local_2;
-    len = _e90;
-    let _e92 = y0_;
-    let _e93 = u;
-    let _e94 = len;
-    y_2 = (_e92 - (_e93 * _e94));
+    let _e96 = local_2;
+    len = _e96;
     let _e98 = y0_;
-    let _e99 = s_2;
-    let _e100 = zig(_e98, _e99);
-    let _e102 = b;
-    let _e106 = b;
-    if (_e106 == 0i) {
-        let _e109 = y_2;
-        let _e110 = s_2;
-        let _e111 = zig(_e109, _e110);
-        local_4 = _e111;
+    let _e99 = u;
+    let _e100 = len;
+    y_2 = (_e98 - (_e99 * _e100));
+    let _e104 = y0_;
+    let _e105 = s_2;
+    let _e106 = zig(_e104, _e105);
+    let _e108 = b;
+    let _e112 = b;
+    if (_e112 == 0i) {
+        let _e115 = y_2;
+        let _e116 = s_2;
+        let _e117 = zig(_e115, _e116);
+        local_4 = _e117;
     } else {
-        let _e112 = b;
-        if (_e112 == 1i) {
+        let _e118 = b;
+        if (_e118 == 1i) {
             local_3 = 1f;
         } else {
             local_3 = -1f;
         }
-        let _e118 = local_3;
-        let _e119 = u;
-        let _e123 = y_2;
-        let _e125 = b;
-        let _e129 = s_2;
-        let _e130 = zig((_e123 + (9f * f32(_e125))), _e129);
-        let _e132 = y0_;
-        let _e134 = b;
-        let _e138 = s_2;
-        let _e139 = zig((_e132 + (9f * f32(_e134))), _e138);
-        local_4 = ((((_e118 * _e119) * 0.26f) + _e130) - _e139);
+        let _e124 = local_3;
+        let _e125 = u;
+        let _e129 = y_2;
+        let _e131 = b;
+        let _e135 = s_2;
+        let _e136 = zig((_e129 + (9f * f32(_e131))), _e135);
+        let _e138 = y0_;
+        let _e140 = b;
+        let _e144 = s_2;
+        let _e145 = zig((_e138 + (9f * f32(_e140))), _e144);
+        local_4 = ((((_e124 * _e125) * 0.26f) + _e136) - _e145);
     }
-    let _e142 = local_4;
-    X = ((_e100 * step(0.5f, f32(_e102))) + _e142);
-    let _e145 = global.uB;
-    let _e147 = global.uCam;
-    f_1 = normalize((_e145.xy - _e147.xz));
-    let _e152 = f_1;
-    let _e155 = f_1;
-    g = vec2<f32>(-(_e152.y), _e155.x);
-    let _e159 = global.uB;
-    let _e161 = g;
-    let _e163 = X;
-    let _e166 = y_2;
-    let _e167 = global.uB;
-    let _e169 = g;
-    let _e171 = X;
-    let _e175 = global.uCam;
-    w = (vec3<f32>((_e159.x + (_e161.x * _e163)), _e166, (_e167.y + (_e169.y * _e171))) - _e175);
-    let _e178 = w;
-    let _e179 = global.uF;
-    z = dot(_e178, _e179);
-    let _e183 = z;
-    let _e184 = global.uTan;
-    let _e192 = b;
-    if (_e192 == 0i) {
+    let _e148 = local_4;
+    X = ((_e106 * step(0.5f, f32(_e108))) + _e148);
+    let _e151 = global.uB;
+    let _e153 = global.uCam;
+    f_1 = normalize((_e151.xy - _e153.xz));
+    let _e158 = f_1;
+    let _e161 = f_1;
+    g = vec2<f32>(-(_e158.y), _e161.x);
+    let _e165 = global.uB;
+    let _e167 = g;
+    let _e169 = X;
+    let _e172 = y_2;
+    let _e173 = global.uB;
+    let _e175 = g;
+    let _e177 = X;
+    let _e181 = global.uCam;
+    w = (vec3<f32>((_e165.x + (_e167.x * _e169)), _e172, (_e173.y + (_e175.y * _e177))) - _e181);
+    let _e184 = w;
+    let _e185 = global.uF;
+    z = dot(_e184, _e185);
+    let _e189 = z;
+    let _e190 = global.uTan;
+    let _e198 = b;
+    if (_e198 == 0i) {
         local_5 = 1f;
     } else {
-        let _e198 = u;
-        local_5 = (0.55f * (1f - (_e198 * 0.6f)));
+        let _e204 = u;
+        local_5 = (0.55f * (1f - (_e204 * 0.6f)));
     }
-    let _e204 = local_5;
-    W = (max(0.034f, (((_e183 * _e184.y) * 2f) * 0.0055f)) * _e204);
-    let _e207 = w;
-    let _e208 = g;
-    let _e210 = g;
-    let _e214 = q;
-    let _e217 = W;
-    w = (_e207 + ((vec3<f32>(_e208.x, 0f, _e210.y) * _e214.y) * _e217));
-    let _e220 = w;
-    let _e221 = global.uF;
-    z = dot(_e220, _e221);
-    let _e223 = u;
-    let _e224 = q;
-    vU = vec2<f32>(_e223, _e224.y);
-    let _e227 = w;
-    vZ = length(_e227);
-    let _e230 = w;
-    let _e231 = global.uR;
+    let _e210 = local_5;
+    W = (max(0.034f, (((_e189 * _e190.y) * 2f) * 0.0055f)) * _e210);
+    let _e213 = w;
+    let _e214 = g;
+    let _e216 = g;
+    let _e220 = q;
+    let _e223 = W;
+    w = (_e213 + ((vec3<f32>(_e214.x, 0f, _e216.y) * _e220.y) * _e223));
+    let _e226 = w;
+    let _e227 = global.uF;
+    z = dot(_e226, _e227);
+    let _e229 = u;
+    let _e230 = q;
+    vU = vec2<f32>(_e229, _e230.y);
     let _e233 = w;
-    let _e234 = global.uU;
-    let _e237 = global.uTan;
-    let _e238 = (vec2<f32>(dot(_e230, _e231), dot(_e233, _e234)) / _e237);
-    let _e239 = z;
-    let _e242 = z;
-    gl_Position = vec4<f32>(_e238.x, _e238.y, ((ZA * _e239) + ZB), _e242);
+    vZ = length(_e233);
+    let _e236 = w;
+    let _e237 = global.uR;
+    let _e239 = w;
+    let _e240 = global.uU;
+    let _e243 = global.uTan;
+    let _e244 = (vec2<f32>(dot(_e236, _e237), dot(_e239, _e240)) / _e243);
+    let _e245 = z;
+    let _e248 = z;
+    gl_Position = vec4<f32>(_e244.x, _e244.y, ((ZA * _e245) + ZB), _e248);
     return;
 }
 

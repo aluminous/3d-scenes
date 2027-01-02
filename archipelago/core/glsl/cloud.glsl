@@ -9,7 +9,8 @@ void main(){
   if(t1>t0){ float t=t0+jt*.09, tl=t; bool inside=false;
     for(int i=0;i<STEPS;i++){
       if(t>t1||T<.02) break;
-      vec3 p=uCam+rd*t; float lod=max(0.,log2(t*.055)-.4); float d=field(p,1,lod)-1.2*smoothstep(1.9,.7,t), mn=.026+t*.0052; // clouds part around the camera
+      vec3 p=uCam+rd*t; if(uLift<0.&&p.y<1.3&&p.y<textureLod(tT,p.xz/TP,1.).r) break; // low clouds: a mountain hides those behind it
+      float lod=max(0.,log2(t*.055)-.4); float d=field(p,1,lod)-1.2*smoothstep(1.9,.7,t), mn=.026+t*.0052; // clouds part around the camera
       if(d>0.){
         if(!inside&&i>0){ float a=tl,b=t; for(int k=0;k<4;k++){ float m=(a+b)*.5; if(field(uCam+rd*m,1,lod)>1.2*smoothstep(1.9,.7,m)) b=m; else a=m; } t=b+.35*mn*jt; p=uCam+rd*t; d=max(field(p,1,lod)-1.2*smoothstep(1.9,.7,t),.004); }
         inside=true; float cr=smoothstep(.34,.74,gP); vec4 here=gW;
@@ -34,10 +35,12 @@ void main(){
         inside=false; tl=t; t+=st; }
     } }
   if(T<.02){ c/=1.-T; T=0.; }
-  if(uSquall>0.&&T>.02&&rd.y<-.01) for(int i=0;i<5;i++){ vec4 q=uSq[i]; if(q.w<.01) continue;
+  bool under=uCam.y<CB; // then the rain stands before the clouds, and reaches above the horizon
+  vec3 c0=c, k0=vec3(T,dw,ds); if(under){ c=vec3(0); T=1.; dw=ds=0.; }
+  if(uSquall>0.&&T>.02&&(under||rd.y<-.01)) for(int i=0;i<5;i++){ vec4 q=uSq[i]; if(q.w<.01) continue;
     // bounds: a leaning column, sheared so the ray meets a plain circle
     vec2 LEAN=uSl[i].xy, a2=uCam.xz-LEAN*(uCam.y-CB)-q.xy, v=rd.xz-LEAN*rd.y; float R=q.z*1.90+.08, A=dot(v,v), B=dot(a2,v), D=B*B-A*(dot(a2,a2)-R*R); if(D<=0.) continue; D=sqrt(D);
-    float ta=max(max((-B-D)/A,(CB+.30-uCam.y)/rd.y),.2), tb=min((-B+D)/A,-uCam.y/rd.y); if(tb<=ta) continue;
+    float top=(CB+.30-uCam.y)/rd.y, ta=max(max((-B-D)/A,rd.y<0.?top:0.),.2), tb=min((-B+D)/A,rd.y<0.?-uCam.y/rd.y:top); if(tb<=ta) continue;
     float ds2=(tb-ta)/14., lo=max(0.,log2(ta*.06)), bow=degrees(acos(clamp(-mu,-1.,1.)));
     vec3 rb=smoothstep(vec3(1.7),vec3(0.),abs(vec3(bow)-vec3(42.4,41.0,39.6)))*(1.-uNight);                       // rainbow, 42 degrees round the point opposite the sun
     for(int k=0;k<14;k++){ float tt=ta+ds2*(float(k)+jt); vec3 p=uCam+rd*tt; if(p.y<textureLod(tT,p.xz/TP,1.).r) break;
@@ -54,6 +57,7 @@ void main(){
       w+=uSun*sh*rb*.55; if(uFlash>.004) w+=flashAt(vec3(p.x,p.y+.8,p.z))*.8;
       c+=T*al*mix(w,uHaze,fog); dw+=T*al*tt; ds+=T*al; T*=1.-al; }
   }
+  if(under){ c+=T*c0; dw+=T*k0.y; ds+=T*k0.z; T*=k0.x; }
   // light shafts between the cloud deck and the sea
   if(rd.y<-.02){ float g0=max(0.,(CB+.25-uCam.y)/rd.y), g1=min(-uCam.y/rd.y,45.); if(g1>g0&&T>.02){ float s=0.; for(int i=0;i<10;i++) s+=cloudSh(uCam+rd*mix(g0,g1,(float(i)+jt)/10.)); s*=.1;
     float k=1.-exp(-(g1-g0)*.10); c+=T*uSun*s*s*k*(.10+.62*pow(max(mu*.5+.5,0.),5.))*(1.15-.6*uL.y); } }
