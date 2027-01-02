@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["shell", "macos", "macos/host", "scenes/*"]
+members = ["shell", "macos", "macos/host", "macos/settings", "scenes/*"]
 exclude = ["scenes/test/core"]
 
 [profile.release]

@@ -24,6 +24,14 @@ struct Choice {
         return to
     }()
 
+    /// What the app has saved for the wallpaper, a file per scene. The app is not in a sandbox, so this is in the user's own home folder, which NSHomeDirectory does not give here.
+    /// The same as KEPT and WALLPAPER in ../settings. Wallpaper.entitlements has it, too.
+    static var saved: URL = {
+        let home = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? NSHomeDirectory()
+        return URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/us.alumino.everpane/wallpaper")
+    }()
+    var settings: URL { Self.saved.appendingPathComponent("\(id).json") }
+
     static func tiles() -> NSObject? {
         let me = Bundle.main.bundleIdentifier ?? "", none: Value = ["none": [:] as Value]
         let items = all.enumerated().map { i, c -> Value in
