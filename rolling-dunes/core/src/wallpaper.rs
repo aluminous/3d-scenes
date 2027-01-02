@@ -22,7 +22,7 @@ pub struct Input<'a> {
     /// From 0 to 24.
     pub hour: f32,
     /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, camera, land, sand,
-    /// whether the hour is left to chance, the focal length and the contrast.
+    /// whether the hour is left to chance, the focal length, the contrast and the relief.
     pub settings: &'a [f32],
     /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
     pub page: f32,
@@ -52,13 +52,14 @@ pub struct Wallpaper {
     lucky: Option<f32>,
     /// Knows which one is next, if there is to be another one each time.
     round: Round,
-    /// What is followed a little behind: page, tilt, wind, dust, focal length, contrast.
+    /// What is followed a little behind: page, tilt, wind, dust, focal length, contrast, relief.
     page: f32,
     tilt: [f32; 2],
     wind: f32,
     dust: f32,
     closer: f32,
     contrast: f32,
+    relief: f32,
     guide: Guide,
     /// The choice how the camera moves by itself, as it was last obeyed.
     ride: Ride,
@@ -109,9 +110,10 @@ fn effort(quality: u32) -> (f32, f32) {
     }
 }
 
-/// `closer` and `contrast` of `Now`.
-fn lens(settings: &[f32]) -> [f32; 2] {
-    [closer(setting(settings, 8, 1.)), setting(settings, 9, 0.).clamp(-100., 100.) / 100.]
+/// `closer`, `contrast` and `relief` of `Now`.
+fn lens(settings: &[f32]) -> [f32; 3] {
+    let share = |k: usize, default: f32, from: f32, to: f32| setting(settings, k, default).clamp(from, to) / 100.;
+    [closer(setting(settings, 8, 1.)), share(9, 0., -100., 100.), share(10, 100., 0., 200.)]
 }
 
 fn ride(settings: &[f32]) -> Ride {
@@ -160,6 +162,7 @@ impl Wallpaper {
             dust: share(2, 0.25),
             closer: lens(first.settings)[0],
             contrast: lens(first.settings)[1],
+            relief: lens(first.settings)[2],
             guide: Guide::new(false),
             ride: Ride::Not,
             asked: [5, 6].map(|k| setting(first.settings, k, 0.)),
@@ -242,9 +245,10 @@ impl Wallpaper {
         let time = if input.moves.pause > 0 && !back { PAUSE } else { dt };
         let share = |rate: f32| if back { 1. } else { 1. - (-dt * rate).exp() };
         let follow = |is: &mut f32, to: f32, rate: f32| *is += (to - *is) * share(rate);
-        let [closer, contrast] = lens(input.settings);
+        let [closer, contrast, relief] = lens(input.settings);
         follow(&mut self.closer, closer, 6.);
         follow(&mut self.contrast, contrast, 6.);
+        follow(&mut self.relief, relief, 6.);
         self.guide.zoom(self.closer);
         self.guide.obey(&mut self.scene, &input.moves, dt, true);
         self.guide.run(&self.scene, hour, self.page * 2. - 1., time);
@@ -263,6 +267,7 @@ impl Wallpaper {
             photo: if setting(input.settings, 3, 0.) < 0.5 { 1. } else { 0. },
             closer: self.closer,
             contrast: self.contrast,
+            relief: self.relief,
             aside: self.page * 2. - 1.,
             lean: [self.tilt[0] * 2.5, -self.tilt[1] * 1.8],
             stand,

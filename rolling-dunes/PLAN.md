@@ -131,6 +131,20 @@ The skies in the photos fit a depth of 0.35 to 1.6, but their shadows need less 
 
 *As built:* the sky and the haze take a thicker dust than the light of the sun does, so skies are peachy while shadows stay crisp. That is what the photos show, but no single real load of dust does it. In the true color look the difference is smaller.
 
+### Light that shows the shape of a dune
+
+Around sunset nearly everything in a picture of dunes gets its light from the sky alone. In dust that light comes from all over, and every slope gets about as much as the next one: in the view of "The great dune" at 17:43 almost all of the sand lay between 46 and 52 of 100 in lightness (CIELAB). Where a side got a little more light the sand happened to be redder and darker, and nothing of the shape was left.
+
+More exact light is no help. A reference with 192 rays from each point, to the same sky and to the sand that hides it, came out within one or two steps of the quick formula. Life is as flat as that, for a camera. Eyes settle on the land by itself, though, and painters and photographers treat it apart from the sky.
+
+*As built:* what a slope gets from all over is compared with what flat open ground gets, and counts three times: the ratio is taken to the third power (`relief` in `common.wgsl`). The sky, the sun, its glow and the shadows stay as they are, which more contrast for the whole picture cannot do. Three rules go with it:
+
+- **At dusk the lit sides rise, by day the others sink.** Without the sun a slope with 0.86 of the light of flat ground stays as it is. While the sun shines on the sand that is flat ground itself, or its shadows would fade.
+- **Rocks do not count as hollows.** What a rock hides of the sky darkens the sand beside it as before, and not three times, or every stone had a black ring. Rocks get half as much relief, around the light that an upright wall has, and so stay as bright as they were.
+- **Grains follow the ground they lie on,** so that nothing changes where one begins to see them.
+
+At noon it does next to nothing: there the sun itself is what makes things flat.
+
 ### A view worth looking at: sun, shade or gold
 
 *As built:* the scene looks for its views by itself, so it has to know a good one. Whoever writes about photos of dunes begins with the sun: where it stands ["anchors the image"](https://www.photocascadia.com/how-to-photograph-sand-dunes/), crests get the warm light, and what lies behind them the shade. How long the hour is golden depends on whom one asks: from when the sun is [6° below the horizon to 6° above](https://www.timeanddate.com/astronomy/golden-hour.html), or [from 4° below, or up to 10° above](https://en.wikipedia.org/wiki/Golden_hour_(photography)).
