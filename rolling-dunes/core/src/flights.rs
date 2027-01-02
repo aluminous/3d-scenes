@@ -120,7 +120,13 @@ impl Plan {
 
     /// What somebody sees by this second. `at`: the middle of the place; `size`: of the picture.
     pub fn gaze(&self, time: f32, at: [f32; 2], size: [f32; 2]) -> Gaze {
-        let lens = self.track.lens(time, at, size);
+        self.gaze_through(0., time, at, size)
+    }
+
+    /// The same through another lens: `closer` of `Now`.
+    pub fn gaze_through(&self, closer: f32, time: f32, at: [f32; 2], size: [f32; 2]) -> Gaze {
+        let mut lens = self.track.lens(time, at, size);
+        lens.half = lens.half.map(|h| h / closer.exp2());
         Gaze { eye: lens.eye, planes: lens.planes() }
     }
 

@@ -24,7 +24,7 @@ struct Frame {
   slid: vec4f,      // 1 / how wide and long that is, or 0 if there is none; seconds
   face: vec4f,      // which way the north of the moon is on the sky, right and up; how far the land is shifted for that, where the picture goes from -1 to 1
   shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes; how wide those edges are, against the side of the level; 1 / how many pixels the land has
-  exact: vec4f,     // how much higher the eye is than `eye.z` tells: for somebody who lies on the sand that is a lot; how high the ground is in the hollows, and how far up from there dust hangs that strong wind lifts
+  exact: vec4f,     // how much higher the eye is than `eye.z` tells: for somebody who lies on the sand that is a lot; how high the ground is in the hollows, and how far up from there dust hangs that strong wind lifts; how much contrast to add, 0 for none
   // Where a finger went through the sand: where; seconds since; how wide
   marks: array<vec4f, MARKS>,
 }
@@ -334,6 +334,8 @@ fn develop(light: vec3f, uv: vec2f, at: vec2f) -> vec3f {
   // the edges of a lens get less light
   let e = (uv - 0.5)*vec2f(min(f.size.x/f.size.y, 1.), min(f.size.y/f.size.x, 1.));
   c *= 1. - photo*0.55*dot(e, e);
+  // more contrast, or less: what is as bright as the middle of the picture stays as it is, and the sun stays the sun
+  if f.exact.w != 0. { c *= pow(clamp(bright(c), 1e-4, 1.)/mix(0.18, 0.035, night), f.exact.w); }
   // on a screen that can be brighter than white the curve sees less than all of what is bright
   let by = above(c);
   c /= by;
