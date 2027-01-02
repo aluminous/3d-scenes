@@ -1,0 +1,47 @@
+{
+  "id": "tabletop_city",
+  "name": "Tabletop city",
+  "about": "A miniature city with traffic, trains and people, in white and blue paper or as a photograph.",
+  "color": "#8fc3e6",
+  "theme": { "ink": "#10324a", "paper": "#fdfefe", "accent": "#0a6fc2", "round": 12 },
+  "uses": ["hour", "page", "tilt", "rays", "baked", "gsr2", "look", "zoom", "walk", "fly", "resolution", "hdr"],
+  "settings": [
+    {
+      "id": "place",
+      "name": "Place",
+      "choices": ["River", "Harbour", "Hills", "Islands", "Canals", "Mountains"],
+      "default": 0
+    },
+    { "id": "city", "name": "City", "choices": ["First", "Second", "Third", "Fourth", "Fifth"], "default": 0 },
+    { "id": "look", "name": "Look", "choices": ["Paper", "Realistic"], "default": 0 },
+    {
+      "id": "tour",
+      "name": "View",
+      "choices": ["From afar", "Another each time", "Round trip"],
+      "wallpaper_only": true,
+      "default": 0
+    },
+    { "id": "miniature", "name": "Miniature", "from": 0, "to": 1, "default": 0.4 }
+  ],
+  "live": [
+    { "id": "place", "pictures": "places.webp", "rows": "look" },
+    { "id": "another", "name": "Or one that nobody has seen", "actions": [{ "id": "new", "name": "New city" }] },
+    { "id": "view", "name": "View", "choices": [], "changes": true },
+    { "id": "drift", "name": "Drift slowly when left alone", "toggle": true },
+    { "id": "light", "name": "Light", "choices": ["Day", "Golden hour", "Night"] },
+    { "id": "still", "name": "Stand still", "toggle": true },
+    { "id": "miniature", "about": "How much the lens blurs what is nearer or further away." },
+    {
+      "id": "map",
+      "name": "Show",
+      "choices": ["Finished", "Colour", "Relief", "Reflectivity"],
+      "about": "The baked maps that every facade, roof and street is built from. For reflectivity, white is like a mirror and navy is matte."
+    }
+  ],
+  "sections": [
+    { "name": "Place", "controls": ["place", "city", "another", "view", "tour", "drift", "motion"] },
+    { "name": "Light", "controls": ["light", "hour", "still"] },
+    { "name": "Look", "controls": ["look", "miniature", "map"] },
+    { "name": "Performance", "controls": ["performance"] }
+  ]
+}

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Castaway cove</title>
+<meta name="claude:search" content="An explorable 3D tropical beach drawn live in the browser: a canvas tent under gnarled trees, palms, driftwood, a moored dinghy and turquoise surf under cumulus clouds. Walk around, ripple the water, draw in the sand, light the camp fire, and change the time of day, wind, swell and clouds. A real-time graphics demo or relaxing island scene, made with Rust and WebGPU.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="panel.css">
+<style>
+:root{color-scheme:dark;--ink:#f8ecd3;--dim:#c5cfc1;--sand:#f2dcae;--night:#12302f;--rope:#e4553b;--line:rgb(248 236 211/.17);
+--l:max(12px,env(safe-area-inset-left,0px));--r:max(12px,env(safe-area-inset-right,0px));--t:max(12px,env(safe-area-inset-top,0px));--b:max(12px,env(safe-area-inset-bottom,0px))}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;position:relative;overflow:hidden;background:#1d6f86;color:var(--ink);font:500 16px/1.4 "Familjen Grotesk",system-ui,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#stage{position:absolute;inset:0;touch-action:none;outline:0;cursor:grab}
+#stage.drag{cursor:grabbing}#stage.touch{cursor:crosshair}
+#stage:focus-visible{box-shadow:inset 0 0 0 3px var(--sand);z-index:0}
+#stage canvas{width:100%;height:100%;display:block}
+
+header{position:absolute;left:0;right:0;top:0;padding:var(--t) var(--r) 0 max(20px,var(--l));display:flex;align-items:center;justify-content:space-between;gap:12px;pointer-events:none}
+h1{margin:0;font-size:24px;font-weight:600;line-height:44px;text-shadow:0 1px 12px rgb(4 28 32/.8);white-space:nowrap}
+.share{display:flex;gap:6px;pointer-events:auto;--claude-color:var(--ink);--claude-background:rgb(12 51 55/.9);--claude-radius:10px;--claude-font-family:inherit}
+
+#stick{position:fixed;width:116px;height:116px;margin:-58px;border-radius:50%;border:2px solid rgb(248 236 211/.5);pointer-events:none}
+#stick i{position:absolute;left:33px;top:33px;width:46px;height:46px;border-radius:50%;background:rgb(248 236 211/.6)}
+.aside .share{display:none}
+
+#veil{position:absolute;z-index:5;inset:0;display:grid;align-content:end;background:#1d6f86 url(poster.jpg) center/cover;transition:opacity 1.2s,visibility 0s 1.2s}
+#veil.gone{opacity:0;visibility:hidden;pointer-events:none}
+#veil div{padding:110px max(24px,6vw) calc(var(--b) + 30px);background:linear-gradient(transparent,rgb(6 34 38/.9) 60%)}
+#veil strong{display:block;font-size:clamp(34px,6vw,52px);line-height:1.05;font-weight:600}
+#veil p{margin:8px 0 0;max-width:58ch;-webkit-user-select:text;user-select:text}
+progress{appearance:none;-webkit-appearance:none;display:block;width:min(440px,100%);height:8px;margin-top:18px;border:0;border-radius:4px;overflow:hidden;background:rgb(248 236 211/.28)}
+progress::-webkit-progress-bar{background:none}
+progress::-webkit-progress-value{background:var(--rope)}
+progress::-moz-progress-bar{background:var(--rope)}
+#veil button{font:inherit;border:0;border-radius:9px;min-height:44px;padding:0 13px;cursor:pointer;margin-top:16px;background:var(--sand);color:var(--night)}
+
+@media(max-width:600px){h1{font-size:21px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="stage" tabindex="0" role="img" aria-label="A sandy cove with a canvas tent under trees, palms, driftwood, a small moored boat and breaking waves. Drag to look around. The keys W, A, S and D or the up and down arrows walk; the left and right arrows turn; E and Q fly up and down."></div>
+
+<header>
+  <h1>Castaway cove</h1>
+  <div class="share"><claude-people></claude-people><claude-comment></claude-comment><claude-share></claude-share></div>
+</header>
+
+<div id="stick" hidden aria-hidden="true"><i></i></div>
+
+<div id="veil"><div>
+  <strong id="head">Castaway cove</strong>
+  <p id="step" role="status">Fetching the engine</p>
+  <progress id="bar" max="1" value="0" aria-label="Loading"></progress>
+  <button type="button" id="again" hidden>Start again</button>
+</div></div>
+
+<script type="module" src="page.js"></script>
+</body>
+</html>

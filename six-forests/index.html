@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Six forests (WebGPU)</title>
+    <meta
+      name="claude:search"
+      content="A real-time 3D forest laid out by code in the browser with Rust and WebGPU, using photo-scanned bark, leaves, rocks and soil. Forty-six forms of tree, saplings to veterans of some 26 species, grow in mixed stands. Take a filmed tour, walk or fly through redwoods, autumn maples, pine and birch, snowy spruce, a cypress swamp and cherry blossom. Change the time of day, weather, lens and world seed: rain, storms, snow, blizzards, fog, starry nights with the Milky Way over a lake. Painted trail-sign controls over a full-screen landscape. Also: procedural world, terrain generator, nature walking simulator."
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=National+Park:wght@400;600;800&display=swap"
+    />
+    <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas
+      id="view"
+      tabindex="0"
+      role="img"
+      aria-label="A 3D forest. Drag, or press the left and right arrows, to look around. W, A, S and D walk, E and Q rise and sink, T goes on tour, space holds everything still, 1 to 6 choose a forest, H hides the controls."
+    ></canvas>
+    <div id="load">
+      <div>
+        <canvas id="lmap" width="310" height="310" aria-hidden="true"></canvas>
+        <h2>Six forests</h2>
+        <p id="stage" role="status">Fetching the renderer</p>
+        <i><b id="bar"></b></i>
+      </div>
+    </div>
+    <header>
+      <h1>Six forests</h1>
+      <span id="where"></span>
+    </header>
+    <div id="reticle" hidden></div>
+    <div id="stick" hidden aria-hidden="true"><i></i></div>
+    <!-- goes into the controls -->
+    <div id="map" hidden>
+      <canvas id="mapc" width="310" height="310" role="img" aria-label="Map of the world. Click to go there."></canvas>
+      <form id="seedf">
+        <label for="seed">Another land grows from every seed</label>
+        <input id="seed" type="text" autocomplete="off" maxlength="24" />
+        <button id="grow">Grow</button>
+        <button id="dice" type="button">Random</button>
+        <small id="count"></small>
+      </form>
+    </div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Overgrown yard</title>
+<meta name="claude:search" content="A walkable 3D scene of an abandoned container yard in the tropics, taken over by palms, ivy, ferns and bougainvillea. Look around, walk or fly between viewpoints, open container doors, brush past leaves, change the time of day, and bring on the rain. Drawn live in the browser with Rust and WebGPU; every leaf is modelled. A jungle ruin or shipping yard world to explore.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a211a">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="modulepreload" href="yard.js">
+<link rel="modulepreload" href="sound.js">
+<link rel="modulepreload" href="hands.js">
+<link rel="modulepreload" href="panel.js">
+<link rel="preload" href="scene.json" as="fetch" crossorigin>
+<script>
+  // Ask for the program at once, behind the picture and the scripts. Without WebGPU nobody needs it.
+  if (navigator.gpu) document.head.append(Object.assign(document.createElement("link"), {
+    rel: "preload", as: "fetch", crossOrigin: "anonymous", fetchPriority: "low", href: "yard_bg.wasm",
+  }));
+</script>
+<link rel="stylesheet" href="panel.css">
+<link rel="stylesheet" href="yard.css">
+</head>
+<body class="loading">
+<canvas id="view" tabindex="0" role="application" aria-label="The yard. Drag or press the left and right arrow keys to look, W A S D to walk, E and Q to rise and sink, Space to hold everything still. Click doors and leaves."></canvas>
+<div id="stick" hidden><i></i></div>
+
+<section id="cover">
+  <picture>
+    <source media="(orientation: portrait)" srcset="alley-tall.jpg">
+    <img id="still" src="alley.jpg" fetchpriority="high" alt="A green path along stacks of rusting containers, palms and big leaves beside it, morning sun ahead">
+  </picture>
+  <div class="card">
+    <h1>Overgrown yard</h1>
+    <p id="say" role="status">Opening the gate</p>
+    <div id="bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+    <div id="more" hidden></div>
+  </div>
+</section>
+
+<nav id="tools">
+  <claude-comment></claude-comment>
+  <claude-share></claude-share>
+</nav>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rolling dunes</title>
+<meta name="claude:search" content="A live 3D desert: rolling sand dunes and worn sandstone cliffs under a dust-colored sky, from a wide sand sea, a great star dune and a view from high rocks down to wind ripples and single grains. Visitors go between eleven places, let the wind shape new random lands, fly on over dunes that never end, look around, walk or fly over the sand and come down until single grains show, and change the time of day, wind and dust, from noon through a red dusk to a starry night. Realistic real-time WebGPU, written in Rust.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="modulepreload" href="web.js">
+<link rel="preload" href="web_bg.wasm" as="fetch" type="application/wasm" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Reem+Kufi:wght@400;600&display=swap">
+<link rel="stylesheet" href="panel.css">
+<link rel="preload" href="scene.json" as="fetch" crossorigin>
+<style>
+:root{color-scheme:dark;--sand:#f3d9bd;--shade:#3a211b;--glow:#ff9d4d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:#b98662;color:var(--sand);font:400 16px/1.4 "Reem Kufi","Gill Sans","Trebuchet MS",sans-serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:none}
+canvas.held{cursor:grabbing}
+h1{position:fixed;left:24px;top:18px;margin:0;font-size:clamp(28px,3.4vw,42px);font-weight:600;line-height:1.05;color:#fff6ea;pointer-events:none;text-shadow:0 1px 14px #3a211b90,0 0 3px #3a211b60}
+#stick{position:fixed;width:116px;height:116px;margin:-58px;border:2px solid #fff6ea73;border-radius:50%;pointer-events:none}
+#stick i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:#fff6ea8c}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:16px;background:linear-gradient(#d9b592,#e9b47c 55%,#a9623f 55.2%,#7d432f);color:#fff6ea;text-align:center;transition:opacity 1.4s;padding:24px}
+#load p{margin:0;font-size:20px;max-width:44ch;background:#3a211be6;border-radius:10px;padding:12px 20px}
+#load button{justify-self:center;background:var(--sand);color:var(--shade);padding:6px 24px}
+#load.done{opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#load{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Live 3D view of rolling sand dunes. W A S D walk, the arrow keys left and right turn the view, E and Q go up and down, Space lets everything stand still."></canvas>
+<div id="stick" hidden><i></i></div>
+<h1>Rolling dunes</h1>
+<div id="load" role="status"><p id="loadt">Laying out the dunes</p><button id="again" hidden>Start again</button></div>
+<script type="module" src="page.js"></script>
+</body>
+</html>

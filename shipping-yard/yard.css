@@ -1,0 +1,51 @@
+:root {
+  color-scheme: dark;
+  --ink: #f1f3e8;
+  --mark: #f1f3e8;
+  --on: #161c16;
+  --pad: 14px;
+}
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body {
+  margin: 0; overflow: hidden; background: #1a211a; color: var(--ink);
+  font: 500 15px/1.4 Barlow, "Avenir Next", system-ui, sans-serif;
+  overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0; cursor: grab; }
+canvas.held { cursor: grabbing; }
+#more button {
+  font: inherit; color: var(--ink); background: none; border: 0; padding: 0; min-width: 44px; height: 44px; border-radius: 10px;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation;
+}
+:focus-visible { outline: 2px solid var(--mark); outline-offset: 2px; }
+canvas:focus-visible { outline: 0; }
+.tabbing canvas:focus { outline: 3px solid var(--mark); outline-offset: -5px; }
+[hidden] { display: none !important; }
+
+.loading :is(.panel, .lift, .word) { visibility: hidden; }
+#tools {
+  position: fixed; top: calc(var(--pad) + env(safe-area-inset-top)); right: calc(var(--pad) + env(safe-area-inset-right)); display: flex; gap: 1px;
+  --claude-color: var(--ink); --claude-background: transparent; --claude-radius: 10px; --claude-height: 44px;
+}
+:is(.aside, .loading) #tools { visibility: hidden; }
+.word { top: calc(20px + env(safe-area-inset-top)); }
+
+#stick { position: fixed; width: 116px; height: 116px; margin: -58px; border-radius: 50%; border: 1.5px solid rgb(241 243 232 / .4); pointer-events: none; }
+#stick i { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; background: rgb(241 243 232 / .55); }
+
+#cover { position: fixed; inset: 0; background: #1a211a; transition: opacity 1.4s ease; }
+#cover picture { display: contents; }
+#cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 38%, rgb(12 17 13 / .82) 100%); }
+#cover.open { opacity: 0; pointer-events: none; }
+#cover.open .card { opacity: 0; }
+.card { transition: opacity .4s; position: absolute; z-index: 1; left: max(24px, 6vw); right: max(24px, 6vw); bottom: calc(max(36px, 8vh) + env(safe-area-inset-bottom)); max-width: 560px; }
+h1 { font: 700 clamp(46px, 9vw, 92px)/.92 "Big Shoulders Stencil", Impact, "Arial Narrow", sans-serif; margin: 0 0 14px; }
+#say { margin: 0 0 12px; font-size: 17px; }
+#bar { height: 5px; border-radius: 3px; background: rgb(241 243 232 / .25); overflow: hidden; max-width: 360px; }
+#bar i { display: block; height: 100%; width: 0; background: var(--mark); border-radius: 3px; transition: width .25s; }
+#more { font-size: 16px; } #more p { margin: 0 0 14px; max-width: 46ch; }
+#more button { padding: 0 18px; background: var(--mark); color: var(--on); font-weight: 600; }
+
+@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } }

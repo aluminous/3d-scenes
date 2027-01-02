@@ -1,0 +1,61 @@
+/* One palette for every theme: the scene is lit like a studio photograph. */
+:root {
+  color-scheme: dark;
+  --dark: #04262f;
+  --title: var(--dark);
+  --foam: #f2faf8;
+  --line: rgb(242 250 248 / 0.42);
+  --buoy: #ff6b3d;
+  --edge: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+*, ::before, ::after { box-sizing: border-box; }
+* { min-width: 0; }
+[hidden] { display: none !important; }
+body[data-cube="deep"] { --title: #e8f5f7; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body {
+  position: relative;
+  background: #2b7480;
+  color: var(--foam);
+  font: 16px/1.4 "Libre Caslon Text", "Iowan Old Style", Palatino, Georgia, serif;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#scene { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; opacity: 0; transition: opacity 0.7s; }
+.ready #scene { opacity: 1; }
+#scene[data-cursor="water"] { cursor: pointer; }
+#scene[data-cursor="yacht"] { cursor: grab; }
+#scene[data-cursor="view"] { cursor: move; }
+#scene[data-cursor="held"] { cursor: grabbing; }
+
+/* Title, set the way charts name open water */
+h1 { position: absolute; left: calc(var(--edge) + 4px); top: max(16px, env(safe-area-inset-top)); margin: 0; color: var(--title); font: italic 400 clamp(28px, 2.9vw, 38px)/1.1 "Libre Caslon Text", "Iowan Old Style", Palatino, Georgia, serif; letter-spacing: -0.01em; pointer-events: none; transition: color 0.8s; }
+
+/* The two pads among the controls */
+#pads { display: flex; justify-content: space-evenly; gap: 16px; padding: 4px 0 6px; text-align: center; }
+.control[data-id="pads"] > .name { display: none; }
+h2 { margin: 0 0 4px; font: inherit; opacity: 0.8; }
+.pad { position: relative; width: 96px; height: 96px; margin-top: 2px; border-radius: 50%; touch-action: none; cursor: grab; }
+.pad.held { cursor: grabbing; }
+.pad svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.rim { fill: rgb(242 250 248 / 0.07); stroke: var(--line); }
+.ring { fill: none; stroke: var(--line); }
+.knob { position: absolute; inset: 0; pointer-events: none; }
+#tilt .knob::after { content: ""; position: absolute; left: 50%; top: 50%; width: 28px; height: 28px; margin: -14px; border-radius: 50%; background: var(--buoy); border: 3px solid var(--foam); }
+#heading { fill: var(--buoy); stroke: var(--foam); stroke-width: 3; stroke-linejoin: round; }
+
+:focus-visible { outline: 3px solid var(--foam); outline-offset: 3px; }
+#scene:focus-visible { outline: 3px solid var(--foam); outline-offset: -6px; }
+
+#loading, #message { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; }
+#loading label { display: grid; gap: 12px; font-style: italic; }
+progress { width: 200px; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: rgb(242 250 248 / 0.25); -webkit-appearance: none; appearance: none; }
+progress::-webkit-progress-bar { background: rgb(242 250 248 / 0.25); }
+progress::-webkit-progress-value { background: var(--foam); }
+progress::-moz-progress-bar { background: var(--foam); }
+#message { pointer-events: none; }
+#message p { max-width: 30rem; margin: 0; padding: 18px 22px; border-radius: 16px; background: rgb(4 40 50 / 0.88); }
+
+body:not(.ready) .panel, body:not(.ready) .word { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
