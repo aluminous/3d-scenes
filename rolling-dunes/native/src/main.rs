@@ -5,13 +5,14 @@
 //! writes OUT_FOLDER/name.png for each. The keys, all of them optional:
 //!
 //!     place=0  hour=17  size=540x1200  wind=0.5  dust=0.25  photo=1  aside=0  lean=0/0  time=1  touch=0.5/0.8
-//!     focal=2  contrast=0.5  fine=0.35  upscale=1.5  steps=10  drift=0  frames=0  blow=0
+//!     focal=2  contrast=0.5  relief=1  fine=0.35  upscale=1.5  steps=10  drift=0  frames=0  blow=0
 //!
 //! and at=X/Y  to  up  pitch  view  noon  slides to stand elsewhere (`places.rs`), or go=X/Y/UP/TO/PITCH to walk there from the
 //! viewpoint, as a visitor of the page can (`camera.rs`), or film=SECONDS for where a film is by then (`film.rs`). look=1: from
 //! where the place looks best at that hour (`day.rs`).
 //!
 //! `focal`: how many times as long the lens is as the one the place is known with. `contrast`: -1 to 1, as on the page.
+//! `relief`: 0 to 2, 1 is usual.
 //! `time`: seconds that pass before the picture is taken, in so many `steps`. `frames`: how many to time after that.
 //! `drift`: by how much `aside` grows during that. `blow`: so many seconds of wind before all that, without pictures.
 //! `upscale`: draws the land so many times smaller and lets GSR 2 make it large. `fine` counts only in the first picture.
@@ -134,7 +135,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
             if scene.work(dt) {
                 break;
             }
-            scene.frame(&view, &Now { dt, light: 1., ..Default::default() });
+            scene.frame(&view, &Now { dt, light: 1., relief: 1., ..Default::default() });
             wait(&scene.gpu.device);
             if share > shown {
                 save(&path.replace(".png", &format!("-{:.0}.png", share * 100.)), &scene.gpu, &canvas);
@@ -191,6 +192,7 @@ fn take(scene: &mut Scene, shot: &Shot, path: &str) -> String {
         photo: shot.number("photo", 1.),
         closer: shot.number("focal", 1.).log2(),
         contrast: shot.number("contrast", 0.),
+        relief: shot.number("relief", 1.),
         aside: shot.number("aside", 0.),
         lean: shot.pair("lean", '/').unwrap_or([0.; 2]),
         stand: shot

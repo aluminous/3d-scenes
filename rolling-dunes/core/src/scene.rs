@@ -50,6 +50,8 @@ pub struct Now {
     pub closer: f32,
     /// More contrast than the picture has by itself, or less: 0 as it is, 1 half as much again, -1 a third less.
     pub contrast: f32,
+    /// How much the shape of the land shows in light from all over: 0 as in life, 1 as the scene is meant to be.
+    pub relief: f32,
     /// How far we have gone to the side from the viewpoint of the place, and are turned, -1 to 1.
     pub aside: f32,
     /// How far the view leans to the right and up there, in degrees.
@@ -106,6 +108,7 @@ struct Frame {
     face: [f32; 4],
     shown: [f32; 4],
     exact: [f32; 4],
+    relief: [f32; 4],
     marks: [[f32; 4]; marks::MOST],
 }
 
@@ -1417,6 +1420,7 @@ impl Scene {
                 here.hollows[1],
                 (0.6 * now.contrast).exp2() - 1.,
             ],
+            relief: [2. * now.relief, 0., 0., 0.],
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
@@ -1537,7 +1541,7 @@ mod tests {
     fn frame_is_the_same_for_the_shaders() {
         let ours = ours! { super::Frame:
             clip, right, up, ahead, eye, sun, moon, lamp, wind, levels, windows, dims, ripples, look, white, size, sand, touch, middle,
-            slide, slid = slide + 1, face, shown, exact, marks,
+            slide, slid = slide + 1, face, shown, exact, relief, marks,
         };
         assert_eq!(layout(super::COMMON, "Frame"), ours);
     }

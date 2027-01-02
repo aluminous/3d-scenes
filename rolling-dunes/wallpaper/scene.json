@@ -25,7 +25,8 @@
     { "id": "sand", "name": "Sand", "choices": ["Deep", "Thin", "Little"], "default": 0 },
     { "id": "chance", "name": "Random time of day", "choices": ["Off", "On"], "default": 0, "wallpaper_only": true },
     { "id": "focal", "name": "Focal length", "from": 0.5, "to": 3, "default": 1 },
-    { "id": "contrast", "name": "Contrast", "from": -100, "to": 100, "default": 0 }
+    { "id": "contrast", "name": "Contrast", "from": -100, "to": 100, "default": 0 },
+    { "id": "relief", "name": "Relief", "from": 0, "to": 200, "default": 100 }
   ],
   "live": [
     { "id": "place", "default": 1 },
@@ -34,6 +35,7 @@
     { "id": "chance", "about": "Each time you come back it is another hour, mostly near sunrise or sunset. The time of day above does not count then." },
     { "id": "focal", "unit": "×", "about": "Against the lens that each place is known with. Below 1 more of the land is in the picture, above 1 what is far away comes closer." },
     { "id": "contrast", "unit": "%" },
+    { "id": "relief", "unit": "%", "about": "How clearly the dunes show their shape where no sun falls on them. At 0 they are lit as in life, which is flat around sunset." },
     { "id": "camera", "name": "Movement", "choices": ["Still", "Slow moves", "Tour of all places"] },
     {
       "id": "land",
@@ -48,7 +50,7 @@
     { "name": "Place", "controls": ["place"] },
     { "name": "Weather", "controls": ["hour", "chance", "wind", "dust"] },
     { "name": "Terrain", "controls": ["land", "often", "sand"] },
-    { "name": "Camera", "controls": ["camera", "focal", "look", "contrast", "motion"] },
+    { "name": "Camera", "controls": ["camera", "focal", "look", "contrast", "relief", "motion"] },
     { "name": "Performance", "controls": ["performance"] }
   ]
 }

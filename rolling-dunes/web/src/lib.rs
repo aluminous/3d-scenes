@@ -83,9 +83,10 @@ struct Asked {
     wind: f32,
     dust: f32,
     photo: f32,
-    /// How many times as long the lens is as that of the place, and the contrast, from -100 to 100.
+    /// How many times as long the lens is as that of the place; the contrast, from -100 to 100; the relief, from 0 to 200.
     focal: f32,
     contrast: f32,
+    relief: f32,
     day: Day,
     /// The number of the land, 0 is the one that the scene came with; and how much sand lies there: 0 hides all ground.
     seed: u32,
@@ -130,6 +131,7 @@ impl Dunes {
             photo: 1.,
             closer: 0.,
             contrast: 0.,
+            relief: 1.,
             aside: 0.,
             lean: [0.; 2],
             stand: None,
@@ -148,6 +150,7 @@ impl Dunes {
             photo: now.photo,
             focal: 1.,
             contrast: 0.,
+            relief: 100.,
             day: Day::Fixed,
             seed: 0,
             sand: 0,
@@ -306,6 +309,7 @@ impl Panel for Dunes {
             "look" => a.photo = if value < 0.5 { 1. } else { 0. },
             "focal" => a.focal = value.clamp(0.5, 3.),
             "contrast" => a.contrast = value.clamp(-100., 100.),
+            "relief" => a.relief = value.clamp(0., 200.),
             "camera" => {
                 let ride = [Ride::Not, Ride::Here, Ride::Tour][(value as usize).min(2)];
                 self.guide.choose(&self.scene, ride, a.hour);
@@ -349,6 +353,7 @@ impl Panel for Dunes {
             "look" => 1. - a.photo,
             "focal" => a.focal,
             "contrast" => a.contrast,
+            "relief" => a.relief,
             "camera" => match self.guide.ride() {
                 Ride::Not => 0.,
                 Ride::Here => 1.,
@@ -425,7 +430,11 @@ impl Dunes {
         for (is, to) in [(&mut self.now.wind, a.wind), (&mut self.now.dust, a.dust), (&mut self.now.photo, a.photo)] {
             *is += (to - *is) * share(2.);
         }
-        for (is, to) in [(&mut self.now.closer, closer(a.focal)), (&mut self.now.contrast, a.contrast / 100.)] {
+        for (is, to) in [
+            (&mut self.now.closer, closer(a.focal)),
+            (&mut self.now.contrast, a.contrast / 100.),
+            (&mut self.now.relief, a.relief / 100.),
+        ] {
             *is += (to - *is) * share(6.);
         }
     }

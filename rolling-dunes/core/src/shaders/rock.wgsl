@@ -744,6 +744,8 @@ fn wall(p: vec3f, up: vec3f, n0: vec3f, own: u32, age: f32, high: f32, px: f32, 
   return Look(normalize(n1 + g - n1*dot(n1, g)), hollow, crack, c.tone, rubbed, color, old);
 }
 
+const ROCK_MIDDLE = 0.62;
+const ROCK_MUCH = 0.5;
 fn looks(v: Out) -> vec4f {
   let far = length(v.way.xyz);
   let d = v.way.xyz/far;
@@ -844,7 +846,8 @@ fn looks(v: Out) -> vec4f {
   let across_ = max(sat(0.55 - 0.65*dot(n0.xy, lamp.xy)), 0.25)*sat(lamp.z*8.);
   let rocks = vec3f(0.170, 0.088, 0.056)*(l.sun.rgb/PI*0.5*across_ + l.sky[0].rgb);
   let bounce = sheet*(0.5 - 0.5*n.z)*(0.40 + 0.60*open) + rocks*(1. - open)*max(sqrt(open), 0.4*(1. - s.crack))*1.3;
-  c += color*(dome*open + bounce);
+  // its walls get about half of what flat ground does
+  c += color*(dome*open + bounce)*mix(relief(dome, ROCK_MIDDLE, ROCK_MUCH), sand_relief(dome*open + bounce), sandy);
   c += dome*open*0.04*pow(1. - v_n, 4.)*2.*(1. - sandy);
 
   let hazy = smoothstep(1., 3., far);

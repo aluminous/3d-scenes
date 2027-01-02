@@ -1,7 +1,7 @@
 //! Makes the calls of the wallpaper app, as a phone might: with odd sizes, hours and settings one after another, and
 //! through whole days at every place. Ends with an error if the graphics driver complains, a picture is black or anything
 //! panics. Then lets sand slide and run with the wind for a while and looks at where it is. `check odd`, `check hands`,
-//! `check light`, `check sharp`, `check days`, `check gusts`, `check places` and `check slides` do a part of it each, and
+//! `check light`, `check relief`, `check sharp`, `check days`, `check gusts`, `check places` and `check slides` do a part of it each, and
 //! `check days 0 3` only every third place, from place 0 on: three of those side by side take less time than all in a row. `check flights 5 4` flies on
 //! over 4 lands, of the land with the number 5. `check zoom 5 3` waits for the land with the number 5 and comes down to place 3.
 
@@ -24,6 +24,7 @@ const STILL: Now = Now {
     photo: 1.,
     closer: 0.,
     contrast: 0.,
+    relief: 1.,
     aside: 0.,
     lean: [0.; 2],
     stand: None,
@@ -264,6 +265,34 @@ fn best_light(device: &Device, queue: &Queue, plain: Input) {
         );
         assert!(evening > 20 && morning > 20 && day == 0 && away == 0 && later == 0);
     }
+}
+
+/// At sunset all sides of a dune get nearly the same light. The setting "Relief" has to tell them apart, and leave the sky alone.
+fn relief(device: &Device, queue: &Queue, plain: Input) {
+    let bright = |relief: f32| {
+        let settings = [0., 0., 0.25, 0., 0., 0., 0., 0., 1., 0., relief];
+        let plain = Input { hour: 17.72, settings: &settings, ..plain };
+        let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &plain);
+        let t = picture(device, w.resize(320, 208, 1., 1));
+        for dt in [0., 0.1] {
+            w.frame(&t.create_view(&Default::default()), &Input { dt, ..plain });
+        }
+        let wide = t.width() as usize;
+        let all: Vec<f32> = headless::bytes(device, queue, &t, 0)
+            .chunks(4)
+            .map(|p| p[..3].iter().map(|v| f32::from(*v)).sum::<f32>() / 3.)
+            .collect();
+        let high = all.len() / wide;
+        // the dune fills the lower part, from side to side
+        let mut land = all[high * 11 / 20 * wide..].to_vec();
+        land.sort_by(f32::total_cmp);
+        let spread = land[land.len() * 19 / 20] - land[land.len() / 20];
+        (spread, all[..high / 5 * wide].to_vec())
+    };
+    let [(flat, sky), (usual, same), (most, _), (odd, _)] = [0., 100., 200., f32::NAN].map(bright);
+    let off = sky.iter().zip(&same).map(|(a, b)| (a - b).abs()).sum::<f32>() / sky.len() as f32;
+    println!("relief: the land spreads over {flat:.0}, {usual:.0} and {most:.0} of 255, and the sky is {off:.2} off");
+    assert!(usual > flat * 1.35 && most > usual * 1.15 && off < 1. && odd == usual);
 }
 
 /// Whoever chooses another place gets there at once, also as long as the land that is asked for is not made. And a flight goes on
@@ -732,6 +761,9 @@ fn main() {
     }
     if matches!(half.as_deref(), None | Some("light")) {
         best_light(&device, &queue, plain);
+    }
+    if matches!(half.as_deref(), None | Some("relief")) {
+        relief(&device, &queue, plain);
     }
     if matches!(half.as_deref(), None | Some("places")) {
         chosen_places(&device, &queue, plain, number(2));

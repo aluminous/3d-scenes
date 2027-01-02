@@ -44,7 +44,7 @@ fn look(own: vec2i, spin: vec4f, d: vec3f, q: vec2f, sun: f32, wide: f32) -> See
   // frosted: it shines all over, also on the side away from the lamp
   let ahead = sat(dot(d, lamp));
   var frosted = own_/PI*(direct*(1.1*max(facing, 0.) + 0.30 + 0.5*ahead*ahead) + l.glow.rgb*0.6);
-  frosted += own_*(sky_from(n)*0.7 + f.sand.rgb/PI*l.sun.rgb*max(lamp.z, 0.08)*0.5);
+  frosted += own_*(sky_from(n)*0.7*sand_relief(flat_sky()) + f.sand.rgb/PI*l.sun.rgb*max(lamp.z, 0.08)*0.5);
   // clear: one looks through it, bent at both faces
   let into_ = refract(d, n, 1./1.54);
   let back = normalize(turn(spin, leave(own, o + e*s.near, turn_back(spin, into_)/sides, old)/sides));

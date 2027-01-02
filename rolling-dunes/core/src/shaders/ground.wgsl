@@ -192,8 +192,8 @@ fn grain(h: Hit, up: vec3f, px: f32, relief: f32, dark: bool) -> Pile {
 // is out of focus and lights up a whole disc, `soft` pixels wide
 fn limit(c: vec3f, soft: f32) -> f32 { return 0.6/(1. + 3.2*soft*soft)*bright(c)*f.look.x/l.sun.w; }
 // The light from a grain. `color`: of all sand here, and `around` it; `sun`: how much of the lamp comes down to the
-// heap; `shine`: how much of what its faces throw at us, blurred over `soft` pixels
-fn grain_light(g: Pile, d: vec3f, up: vec3f, color: vec3f, around: vec3f, sun: f32, open: f32, shine: f32, soft: f32) -> vec3f {
+// heap; `more`: `relief`; `shine`: how much of what its faces throw at us, blurred over `soft` pixels
+fn grain_light(g: Pile, d: vec3f, up: vec3f, color: vec3f, around: vec3f, sun: f32, open: f32, shine: f32, soft: f32, more: vec3f) -> vec3f {
   let lamp = f.lamp.xyz;
   let own = color*g.kind.color;
   let facing = dot(g.n, lamp);
@@ -207,7 +207,7 @@ fn grain_light(g: Pile, d: vec3f, up: vec3f, color: vec3f, around: vec3f, sun: f
   // the sky and the grains around
   let dome = max(l.sky[0].rgb + 0.667*(l.sky[1].rgb*g.n.x + l.sky[2].rgb*g.n.y + l.sky[3].rgb*g.n.z), vec3f(0.));
   let sheet = around/PI*(l.sun.rgb*sun*max(lamp.z, 0.08)*0.8 + l.glow.rgb*0.3 + PI*(l.sky[0].rgb + 0.667*l.sky[3].rgb));
-  c += own*(dome*open*g.open + sheet*(1. - open*g.open)*0.55)*(1. - 0.4*g.kind.clear);
+  c += own*(dome*open*g.open + sheet*(1. - open*g.open)*0.55)*(1. - 0.4*g.kind.clear)*more;
   c += own/PI*l.glow.rgb*sat(facing*0.8 + 0.2)*open*g.open;
   // its faces are mirrors, some better than others
   let hv = normalize(lamp - 0.999*d);
@@ -754,11 +754,13 @@ fn tongues(p: vec2f, down: vec2f, wide: f32) -> vec2f {
   // what we see of the sand around is lit where it faces the lamp
   // but rock gives little back
   let bounce = sheet*((1. - s.open)*0.9*piled.w + 0.25*(1. - piled.w) + 0.35*(1. - n.z));
-  c += color*(dome*open + bounce);
+  // rocks that hide the sky would get a dark ring, so this goes by the land alone
+  let more = sand_relief(dome*s.open + sheet*((1. - s.open)*0.9 + 0.35*(1. - n.z)));
+  c += color*(dome*open + bounce)*more;
   if whole < 1. {
     let crest = mix(0.12, smoothstep(-0.6, 0.8, r.z), min(size, 1.));
     let g = pile(v.way.xy, d, n, px, 1. - 0.6*ground.much, crest*(1. - ground.much));
-    let own = 1.2*grain_light(g, d, n, color, sand, shadow, open, 1. - tiny, soft) + shine*tiny;
+    let own = 1.2*grain_light(g, d, n, color, sand, shadow, open, 1. - tiny, soft, more) + shine*tiny;
     c = mix(own, c, whole);
   }
 
