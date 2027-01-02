@@ -144,7 +144,7 @@ pub fn check(scene: &Scene, o: &Options) -> bool {
 pub fn picture(web: &NSView, to: &str) -> Result<(), String> {
     let got: Rc<RefCell<Option<Retained<NSImage>>>> = Rc::default();
     // out of sight an answer may never come, but the next time it does
-    for _ in 0..5 {
+    for _ in 0..15 {
         let (g, done) = (got.clone(), Rc::new(Cell::new(false)));
         let d = done.clone();
         // Safety: WebKit gives an image or nil, and keeps the block until it has called it.

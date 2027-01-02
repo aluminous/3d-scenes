@@ -142,7 +142,9 @@ private final class Kept: CAMetalLayer {
             run(2)
             let moving = memory()
             all("default")
-            run(3.3)
+            run(3.1)
+            var last: UInt64 = 0
+            while last != Surfaces.shared.frames(ids[0]) && !asleep() { last = Surfaces.shared.frames(ids[0]); run(0.2) } // the unfinished city first finishes its sheet
             // the last thing that was drawn, against what stays in its place
             let live = layers[1].pixels()
             run(20, until: asleep)
