@@ -410,7 +410,7 @@ private final class Kept: CAMetalLayer {
         run(3)
         let moved = frames()
         all.forEach { $0.picture.present(moving: false) }
-        run(4)
+        run(8) // the unfinished city first finishes its sheet
         let rest = frames()
         run(1)
         let later = frames()
