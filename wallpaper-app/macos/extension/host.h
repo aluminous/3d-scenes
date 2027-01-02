@@ -14,7 +14,7 @@ typedef struct { void *_Nonnull layer; uint32_t width, height; float density; } 
 void player_windows(ScenePlayer *_Nonnull, const ScenePlace *_Nullable, size_t count);
 /// The time of day, which goes on from there.
 void player_clock(ScenePlayer *_Nonnull, float hour);
-/// In sight and moving, or coming to rest over two and a half seconds. At rest it draws nothing.
+/// In sight and moving, or coming to rest. Both take two and a half seconds to get to. At rest it draws nothing.
 void player_present(ScenePlayer *_Nonnull, bool moving);
 /// Out of sight: draws nothing from now on.
 void player_hide(ScenePlayer *_Nonnull);

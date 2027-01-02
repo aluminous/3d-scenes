@@ -137,9 +137,13 @@ impl Player {
             wake: Condvar::new(),
         });
         let s = shared.clone();
-        let run = move || match api() {
-            Ok(api) => draw(&s, api, color, &files),
-            Err(e) => s.lock().problem = Some(e),
+        let run = move || {
+            #[cfg(target_os = "macos")]
+            ahead();
+            match api() {
+                Ok(api) => draw(&s, api, color, &files),
+                Err(e) => s.lock().problem = Some(e),
+            }
         };
         if let Err(e) = std::thread::Builder::new().name("scene".into()).spawn(run) { shared.lock().problem = Some(e.to_string()); }
         Player { shared }
@@ -160,10 +164,10 @@ impl Player {
     pub fn show(&self, visible: bool) { self.show_as(visible, true) }
     /// The same, but not `at_once` it is a still picture at first, which comes to life by and by.
     pub fn show_as(&self, visible: bool, at_once: bool) { self.change(|s| { if visible && !s.visible { s.fresh = true; s.resumed = false; s.tempo = Tempo::new(at_once); s.motion.rest(); (s.rest, s.dozing) = (false, false); s.tally = Tally::new(); } s.visible = visible; if !visible { s.covered = false; s.touch[2] = 0.0; if let Some(h) = &mut s.hands { h.let_go(); } } }) }
-    /// In sight, as a wallpaper on a Mac: `moving`, as on the lock screen, or coming to rest. Once at rest nothing is drawn. It goes on where it was, without a jump.
+    /// In sight, as a wallpaper on a Mac: `moving`, as on the lock screen, or coming to rest. It gets going and comes to rest by and by, and out of sight it has come to rest. Once at rest nothing is drawn. It goes on where it was, without a jump.
     pub fn present(&self, moving: bool) {
         self.change(|s| {
-            if !s.visible { (s.resumed, s.visible, s.rest, s.tempo) = (true, true, false, Tempo::new(moving)); }
+            if !s.visible { (s.resumed, s.visible, s.rest, s.tempo) = (true, true, false, Tempo::still()); }
             s.tempo.rest(!moving);
             if moving { s.dozing = false; }
         })
@@ -234,6 +238,15 @@ impl Drop for Player {
 /// The scene library's side of one running copy, closed when dropped.
 pub(crate) struct Scene { pub api: &'static Api, pub p: *mut c_void, pub ready: bool }
 impl Drop for Scene { fn drop(&mut self) { unsafe { (self.api.close)(self.p) } } }
+
+/// Somebody waits for what this thread does, so on a Mac it goes before programs that work in the background. Otherwise a scene took half a minute to load beside them.
+#[cfg(target_os = "macos")]
+fn ahead() {
+    extern "C" { fn pthread_set_qos_class_self_np(class: u32, relative: i32) -> i32; }
+    const USER_INITIATED: u32 = 0x19;
+    // Safety: only changes how this thread is scheduled.
+    unsafe { pthread_set_qos_class_self_np(USER_INITIATED, 0); }
+}
 
 fn now_less(by: Duration) -> Option<Instant> { Instant::now().checked_sub(by) }
 

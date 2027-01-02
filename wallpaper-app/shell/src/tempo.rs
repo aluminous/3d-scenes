@@ -1,5 +1,5 @@
 //! How fast time passes in a wallpaper. Back on the home screen it is a still picture at first, and then comes to life by and by. On a Mac it is the other way
-//! round: it moves on the lock screen, and comes to rest on the desktop. A scene notices nothing but smaller steps in time.
+//! round: it moves on the lock screen, and comes to rest on the desktop, both by and by. A scene notices nothing but smaller steps in time.
 
 const HOLD: f32 = 1.0; // seconds as a still picture
 const DEVELOP: u32 = 16; // frames drawn at the start of that: many scenes work a picture out over several
@@ -16,11 +16,13 @@ fn smooth(x: f32) -> f32 { x * x * (3.0 - 2.0 * x) }
 impl Tempo {
     /// Comes into sight, at full speed at once or as a still picture.
     pub fn new(at_once: bool) -> Self { Tempo { held: 0.0, drawn: 0, risen: at_once as u32 as f32, hurry: false, rest: false } }
+    /// Comes into sight as a still picture, until `rest(false)`.
+    pub fn still() -> Self { Tempo { held: HOLD, rest: true, ..Self::new(false) } }
     /// Somebody does something, and wants to see that it is alive.
     pub fn hurry(&mut self) { self.hurry = true; }
-    /// Slows down until it is a still picture and stays one, or gets going again.
+    /// Slows down until it is a still picture and stays one, or gets going again, which takes as long.
     pub fn rest(&mut self, rest: bool) {
-        if rest != self.rest { (self.rest, self.hurry, self.drawn) = (rest, !rest, 0); }
+        if rest != self.rest { (self.rest, self.hurry, self.drawn, self.held) = (rest, false, 0, HOLD); }
     }
     /// It was out of sight while it came to rest, so nobody has to see how.
     pub fn settle(&mut self) { if self.rest { self.risen = 0.0; } }
@@ -91,8 +93,23 @@ mod tests {
         t.again();
         assert!(!t.rests() && play(&mut t, 1.0).iter().flatten().count() == DEVELOP as usize, "drawn again, but still");
         t.rest(false);
-        play(&mut t, 0.5);
+        let rise: Vec<_> = play(&mut t, 2.4).into_iter().flatten().collect();
+        assert!(rise.len() == 72 && rise.windows(2).all(|w| w[1] >= w[0] && w[1] - w[0] < 0.03) && rise[18] < 0.2, "at once, but no jerk: {rise:?}");
+        play(&mut t, 0.2);
         assert_eq!(t.next(DT), Some(1.0));
+    }
+    #[test]
+    fn it_turns_round_half_way() {
+        let mut t = Tempo::still();
+        assert_eq!(play(&mut t, 1.0).iter().flatten().count(), DEVELOP as usize, "still at first");
+        t.rest(false);
+        play(&mut t, 1.25);
+        let half = t.next(DT).unwrap();
+        t.rest(true);
+        let back = t.next(DT).unwrap();
+        t.rest(false);
+        let again = t.next(DT).unwrap();
+        assert!((half - 0.5).abs() < 0.05 && (back - half).abs() < 0.03 && (again - back).abs() < 0.03, "{half} {back} {again}");
     }
     #[test]
     fn every_picture_stays_equally_long() {

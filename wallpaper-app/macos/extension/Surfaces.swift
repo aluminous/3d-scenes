@@ -40,7 +40,7 @@ final class Surfaces {
     final class Surface: Stand {
         let id: UUID, context: CAContext, root = CALayer()
         var wish: Wish, choice: Choice, end: DispatchWorkItem?
-        var picture: Picture! { didSet { (metal, still) = (nil, nil) } }
+        var picture: ScenePicture! { didSet { (metal, still) = (nil, nil) } }
         /// What the picture draws to, above the `still` that is shown while it does not.
         var metal: CAMetalLayer?, still: IOSurface?
         init(id: UUID, context: CAContext, wish: Wish, choice: Choice) { (self.id, self.context, self.wish, self.choice) = (id, context, wish, choice) }
@@ -179,9 +179,9 @@ final class Surfaces {
         } else if s.points != size || s.scale != scale { lay(s) }
         move(s)
     }
-    private func picture(_ s: Surface) -> Picture {
+    private func picture(_ s: Surface) -> ScenePicture {
         let (c, wish) = (s.choice, s.wish), screen = wish.display.flatMap(CGDisplayCopyDisplayMode)?.refreshRate ?? 0
-        return c.library == nil ? Pattern() : ScenePicture(c, screen: screen > 0 ? screen : 60, alone: wish.preview == true, stand: s)
+        return ScenePicture(c, screen: screen > 0 ? screen : 60, alone: wish.preview == true, stand: s)
     }
     /// The layers in the size that is asked for. The picture's layer gets no delegate: wgpu would take it for a view.
     private func lay(_ s: Surface) {
@@ -215,6 +215,6 @@ final class Surfaces {
         }
     }
     static func thumb(_ c: Choice) -> CGImage? {
-        c.thumb.flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        CGImageSourceCreateWithURL(c.thumb as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
     }
 }

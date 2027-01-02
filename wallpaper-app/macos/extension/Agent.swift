@@ -6,7 +6,7 @@ import Security
 final class Agent: NSObject {
     typealias Done = (NSError?) -> Void
     typealias Answer = (NSObject?, NSError?) -> Void
-    private static let failed = NSError(domain: "us.alumino.everpane.trial", code: 1)
+    private static let failed = NSError(domain: "us.alumino.everpane", code: 1)
     private static func main(_ f: @escaping () -> Void) { DispatchQueue.main.async(execute: f) }
 
     @objc(acquireWithId:request:reply:) func acquire(_ id: NSObject, _ request: NSObject, _ reply: @escaping Answer) {

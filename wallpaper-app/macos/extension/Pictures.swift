@@ -2,20 +2,6 @@ import AppKit
 import Metal
 import os
 
-/// Something that draws into a layer. Nobody needs a window for it.
-protocol Picture: AnyObject {
-    func show(in layer: CAMetalLayer, width: Int, height: Int, scale: CGFloat)
-    /// In sight, moving or coming to rest.
-    func present(moving: Bool)
-    func hide()
-    /// Writes what it shows just now as BGRA. May take `patience` seconds. Not on the main thread.
-    func write(width: Int, height: Int, to: UnsafeMutablePointer<UInt8>, row: Int, patience: Float) -> Bool
-    var frames: UInt64 { get }
-    /// What it has drawn after a rest is to be seen now.
-    func awake()
-    var problem: String { get }
-}
-
 /// Where a scene is shown, which can do without it for a while. Main thread.
 protocol Stand: AnyObject {
     /// The scene is about to go: fades to this picture of it.
@@ -60,7 +46,7 @@ private final class Shared {
     /// For `write`: the size of the picture, and the picture itself while there is no scene to draw it.
     let shown = OSAllocatedUnfairLock<(width: Int, height: Int, still: IOSurface?)>(uncheckedState: (0, 0, nil))
 
-    private init(_ c: Choice) { player = player_new(c.library!.path, c.json!.path, Choice.caches.path, c.id, 30) }
+    private init(_ c: Choice) { player = player_new(c.library.path, c.json.path, Choice.caches.path, c.id, 30) }
     deinit {
         // waits until the thread has let go of the layers: the agent is not to wait for that
         let (player, inUse) = (player, inUse)
@@ -182,8 +168,8 @@ private final class Shared {
     }
 }
 
-/// One place's view of a scene.
-final class ScenePicture: Picture {
+/// One place's view of a scene. Draws into a layer that needs no window. Main thread, but for `write`.
+final class ScenePicture {
     private let scene: Shared
     private weak var stand: Stand?
     /// Only for the check, which can't wait that long.
@@ -201,8 +187,10 @@ final class ScenePicture: Picture {
         if Thread.isMainThread { scene.leave(id) } else { DispatchQueue.main.async { scene.leave(id) } }
     }
     func show(in layer: CAMetalLayer, width: Int, height: Int, scale: CGFloat) { scene.put(id, stand, layer, width, height, scale) }
+    /// In sight, moving or coming to rest.
     func present(moving: Bool) { scene.present(id, visible: true, moving: moving) }
     func hide() { scene.present(id, visible: false, moving: false) }
+    /// Writes what it shows just now as BGRA. May take `patience` seconds. Not on the main thread.
     func write(width: Int, height: Int, to: UnsafeMutablePointer<UInt8>, row: Int, patience: Float) -> Bool {
         // the picture has the shape of the largest place, and is cut to that of the others
         let (w, h, kept) = scene.shown.withLockUnchecked { $0 }
@@ -218,113 +206,12 @@ final class ScenePicture: Picture {
         return true
     }
     var frames: UInt64 { scene.frames(id) }
+    /// What it has drawn after a rest is to be seen now.
     func awake() { scene.awake() }
     var problem: String {
         var text = [CChar](repeating: 0, count: 2048)
         player_problem(scene.player, &text, text.count)
         return String(cString: text)
-    }
-}
-
-/// Moving stripes with plain Metal, to tell a fault in how the system shows the layer from one in wgpu. Also finds out which clock runs without a window:
-/// a display link, or else a timer. Main thread, but for `write`.
-final class Pattern: NSObject, Picture, CAMetalDisplayLinkDelegate {
-    private static let device = MTLCreateSystemDefaultDevice()
-    private static let queue = device?.makeCommandQueue()
-    private static let pipeline: MTLRenderPipelineState? = {
-        let source = """
-        #include <metal_stdlib>
-        using namespace metal;
-        struct V { float4 at [[position]]; float2 p; };
-        vertex V corner(uint i [[vertex_id]]) { float2 p = float2(i << 1 & 2, i & 2); return { float4(p * 2 - 1, 0, 1), p }; }
-        fragment float4 stripes(V v [[stage_in]], constant float &t [[buffer(0)]]) {
-            float s = smoothstep(-.1, .1, sin((v.p.x + v.p.y * .5) * 30 - t * 2));
-            return float4(mix(float3(.05, .2, .45), float3(.95, .55, .2), s * (.4 + .6 * v.p.y)), 1);
-        }
-        """
-        let d = MTLRenderPipelineDescriptor()
-        let library = try? device?.makeLibrary(source: source, options: nil)
-        d.vertexFunction = library?.makeFunction(name: "corner")
-        d.fragmentFunction = library?.makeFunction(name: "stripes")
-        d.colorAttachments[0].pixelFormat = .bgra8Unorm
-        return try? device?.makeRenderPipelineState(descriptor: d)
-    }()
-
-    private var layer: CAMetalLayer?, link: CAMetalDisplayLink?, timer: Timer?
-    private var time: Float = 0, speed: Float = 0, moving = false, last = CACurrentMediaTime(), ticks = 0
-    private(set) var frames: UInt64 = 0
-    var problem: String { Self.pipeline == nil ? "no Metal" : "" }
-
-    func show(in layer: CAMetalLayer, width: Int, height: Int, scale: CGFloat) {
-        layer.device = Self.device
-        layer.pixelFormat = .bgra8Unorm
-        layer.drawableSize = CGSize(width: width, height: height)
-        self.layer = layer
-        draw(layer.nextDrawable())
-    }
-    func present(moving: Bool) {
-        self.moving = moving
-        guard moving, link == nil, timer == nil, let layer else { return }
-        (last, ticks) = (CACurrentMediaTime(), 0)
-        let link = CAMetalDisplayLink(metalLayer: layer)
-        link.delegate = self
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
-        link.add(to: .main, forMode: .common)
-        self.link = link
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, self.link === link else { return }
-            log("display link: \(ticks) ticks in its first second")
-            if ticks > 20 { return }
-            stop()
-            timer = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] _ in self?.step { layer.nextDrawable() } }
-        }
-    }
-    func hide() { (moving, speed) = (false, 0); stop() }
-    private func stop() { link?.invalidate(); timer?.invalidate(); (link, timer) = (nil, nil) }
-    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) { ticks += 1; step { update.drawable } }
-    private func step(_ drawable: () -> CAMetalDrawable?) {
-        let now = CACurrentMediaTime(), dt = Float(min(now - last, 0.1))
-        last = now
-        speed = moving ? min(speed + dt / 0.4, 1) : max(speed - dt / 2.5, 0)
-        if speed == 0 && !moving { stop(); return }
-        time += dt * speed * speed * (3 - 2 * speed)
-        draw(drawable())
-    }
-    private func draw(_ drawable: CAMetalDrawable?) {
-        guard let drawable, let buffer = Self.encode(time, to: drawable.texture) else { return }
-        buffer.present(drawable)
-        buffer.commit()
-        frames += 1
-    }
-    func awake() {}
-    private static func encode(_ time: Float, to texture: MTLTexture) -> MTLCommandBuffer? {
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = texture
-        pass.colorAttachments[0].loadAction = .dontCare
-        guard let pipeline, let buffer = queue?.makeCommandBuffer(), let e = buffer.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-        var time = time
-        e.setRenderPipelineState(pipeline)
-        e.setFragmentBytes(&time, length: 4, index: 0)
-        e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        e.endEncoding()
-        return buffer
-    }
-    func write(width: Int, height: Int, to: UnsafeMutablePointer<UInt8>, row: Int, patience: Float) -> Bool {
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-        d.usage = .renderTarget
-        d.storageMode = .shared
-        guard let t = Self.device?.makeTexture(descriptor: d), let buffer = Self.encode(time, to: t) else { return false }
-        buffer.commit()
-        buffer.waitUntilCompleted()
-        t.getBytes(to, bytesPerRow: row, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
-        return true
-    }
-    static func thumb() -> URL? {
-        let to = Choice.caches.appendingPathComponent("\(Choice.test).png"), (w, h) = (480, 300)
-        if FileManager.default.fileExists(atPath: to.path) { return to }
-        guard let image = still(width: w, height: h, { Pattern().write(width: w, height: h, to: $0, row: $1, patience: 1) }).flatMap(image(of:)) else { return nil }
-        let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-        return (try? png?.write(to: to)) == nil ? nil : to
     }
 }
 

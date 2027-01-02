@@ -587,8 +587,19 @@ impl<C: Core> Stage<C> {
 /// The C side of `Stage`. Safety: the shell keeps to the order written at `Api`, with pointers it got from `open`.
 pub mod c {
     use super::*;
-    unsafe fn stage<'a, C: Core>(p: *mut c_void) -> &'a mut Stage<C> { &mut *(p as *mut Stage<C>) }
+    #[cfg(target_os = "macos")]
+    use driver::Pool;
+    #[cfg(not(target_os = "macos"))]
+    struct Pool;
+    #[cfg(not(target_os = "macos"))]
+    impl Pool { fn new() -> Self { Pool } }
+    /// A stage for the time of one call. What the system leaves for later meanwhile goes when that is over.
+    struct Held<'a, C: Core> { stage: &'a mut Stage<C>, _pool: Pool }
+    impl<C: Core> std::ops::Deref for Held<'_, C> { type Target = Stage<C>; fn deref(&self) -> &Stage<C> { self.stage } }
+    impl<C: Core> std::ops::DerefMut for Held<'_, C> { fn deref_mut(&mut self) -> &mut Stage<C> { self.stage } }
+    unsafe fn stage<'a, C: Core>(p: *mut c_void) -> Held<'a, C> { Held { _pool: Pool::new(), stage: &mut *(p as *mut Stage<C>) } }
     pub unsafe extern "C" fn open<C: Core>(crash: *const c_char, keep: *const c_char, extras: u32) -> *mut c_void {
+        let _pool = Pool::new();
         if !crash.is_null() && CRASH.set(CStr::from_ptr(crash).to_string_lossy().into_owned()).is_ok() {
             std::panic::set_hook(Box::new(|p| trouble(&p.to_string())));
         }
@@ -622,7 +633,7 @@ pub mod c {
         *text.add(n) = 0;
     }
     pub unsafe extern "C" fn leave<C: Core>(p: *mut c_void) { stage::<C>(p).leave() }
-    pub unsafe extern "C" fn close<C: Core>(p: *mut c_void) { drop(Box::from_raw(p as *mut Stage<C>)) }
+    pub unsafe extern "C" fn close<C: Core>(p: *mut c_void) { let _pool = Pool::new(); drop(Box::from_raw(p as *mut Stage<C>)) }
 }
 
 #[macro_export]

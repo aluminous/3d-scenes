@@ -2,8 +2,8 @@ import AppKit
 import IOSurface
 import os
 
-/// What `log show --predicate 'subsystem == "us.alumino.everpane.trial"'` shows.
-private let logger = Logger(subsystem: "us.alumino.everpane.trial", category: "wallpaper")
+/// What `log show --predicate 'subsystem == "us.alumino.everpane"'` shows.
+private let logger = Logger(subsystem: "us.alumino.everpane", category: "wallpaper")
 func log(_ text: String) { logger.notice("\(text, privacy: .public)") }
 
 /// The private classes that the agent and the extension pass to each other. Their names and the protocol come from the framework itself, at run time.

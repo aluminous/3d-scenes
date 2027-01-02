@@ -27,3 +27,13 @@ pub fn settle() {
         flush(objc_getClass(c"CATransaction".as_ptr()), sel_registerName(c"flush".as_ptr()));
     }
 }
+
+/// The system puts some things into a list, to let go of them later, now and then a layer with all its pictures too. A thread with no run loop never comes to that, so each call into a scene has such a list of its own (an autorelease pool), which goes with it.
+pub struct Pool(*mut std::ffi::c_void);
+#[link(name = "objc")]
+extern "C" { fn objc_autoreleasePoolPush() -> *mut std::ffi::c_void; fn objc_autoreleasePoolPop(pool: *mut std::ffi::c_void); }
+impl Pool {
+    // Safety: may be called on any thread, and is taken back on the same one, as a raw pointer can't be sent to another.
+    pub fn new() -> Self { Pool(unsafe { objc_autoreleasePoolPush() }) }
+}
+impl Drop for Pool { fn drop(&mut self) { unsafe { objc_autoreleasePoolPop(self.0) } } }

@@ -527,9 +527,11 @@ fn the_test_scene_plays() {
 fn it_comes_to_rest_on_a_desktop_and_still_gives_pictures() {
     let (_g, p) = begin(0);
     p.window(window(50));
+    let dt = || SEEN.lock().unwrap().unwrap().dt;
     p.present(true);
-    wait(300);
-    assert!(SEEN.lock().unwrap().unwrap().dt > 0.02, "at full speed on the lock screen");
+    until(|| p.frames() > 3);
+    assert!(dt() < 0.01, "slow at first on the lock screen");
+    until(|| dt() > 0.02);
     p.present(false);
     wait(3500);
     let n = p.frames();
@@ -541,8 +543,16 @@ fn it_comes_to_rest_on_a_desktop_and_still_gives_pictures() {
     p.show(false);
     wait(50);
     assert!(p.picture(4, 2, Duration::from_secs(1)).is_some(), "a picture out of sight");
+    let n = p.frames();
     p.present(true);
-    wait(300);
+    until(|| p.frames() > n + 3);
+    assert!(dt() < 0.01, "slow at first when the display wakes");
+    until(|| dt() > 0.02);
+    p.show(false);
+    let n = p.frames();
+    p.present(true);
+    until(|| p.frames() > n + 3);
+    assert!(dt() < 0.01, "the same after it went dark in full motion");
     assert_eq!((STILL.load(SeqCst), LOADS.load(SeqCst)), (1, 1), "only the very first frame may jump");
     end(p);
     let (_g, p) = (_g, Player::start([0.0; 3], Files::default(), || Ok(&PRETEND)));

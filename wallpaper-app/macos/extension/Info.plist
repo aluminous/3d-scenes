@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>en</string>
-	<key>CFBundleDisplayName</key><string>3D scenes (trial)</string>
-	<key>CFBundleExecutable</key><string>ScenesWallpaper</string>
-	<key>CFBundleIdentifier</key><string>us.alumino.everpane.trial.wallpaper</string>
+	<key>CFBundleDisplayName</key><string>Everpane</string>
+	<key>CFBundleExecutable</key><string>EverpaneScenes</string>
+	<key>CFBundleIdentifier</key><string>us.alumino.everpane.wallpaper</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-	<key>CFBundleName</key><string>ScenesWallpaper</string>
+	<key>CFBundleName</key><string>EverpaneScenes</string>
 	<key>CFBundlePackageType</key><string>XPC!</string>
 	<key>CFBundleShortVersionString</key><string>0.1</string>
 	<key>CFBundleVersion</key><string>1</string>
