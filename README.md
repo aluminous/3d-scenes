@@ -35,7 +35,7 @@ They need WebGPU, which a current Chrome, Edge or Safari has on most computers a
 |---|---|
 | **Web** | [Every scene has a page of its own](https://aluminous.github.io/everpane/), with its settings and the same controls for mouse, keyboard, touch and game controller. |
 | **Android** | Live wallpapers for the home and lock screen, which follow the time of day and the tilt of the phone. For Android 11 or later with Vulkan 1.1. It is being tested and not on Google Play yet; [it can be built from here](wallpaper-app/README.md). |
-| **Mac** | An early version that plays the scenes in a window or behind the desktop icons, through Metal. [Built from here](wallpaper-app/macos/README.md) as well. |
+| **Mac** | An app with all scenes in a window, and as the wallpaper, lock screen and screen saver, for macOS 27 on Apple silicon. There is no download: [build it from here](wallpaper-app/macos/README.md). |
 
 ## How it is made
 

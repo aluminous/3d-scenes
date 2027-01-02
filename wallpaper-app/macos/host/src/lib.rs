@@ -85,6 +85,7 @@ impl Host {
         let mut trial = lock(&self.trial);
         let was = *trial;
         *trial = match was {
+            Trial::Passed => Trial::Passed, // until there are other settings
             _ if !on => Trial::Not,
             Trial::Not => Trial::Since(frames),
             Trial::Since(from) if frames >= from + ENOUGH => Trial::Passed,

@@ -2,15 +2,15 @@
 
 # Everpane as live wallpapers
 
-The scenes of [Everpane](../README.md) as wallpapers. On Android it is one app that holds them all: pick a scene, change its settings while it plays, and set it. The Mac has an early version in `macos/`, from the same parts.
+The scenes of [Everpane](../README.md) as wallpapers. On Android it is one app that holds them all: pick a scene, change its settings while it plays, and set it. The Mac has an app of its own in `macos/`, from the same parts.
 
 - `INTERFACE.md` what a scene must offer. `SCENES.md` what is particular about each scene, and what phone graphics drivers get wrong.
 - `scenes/` one small library per scene: its core from the scene's own folder, plus a few lines that map its calls. `scenes/test` is a pretend scene that shows every input.
 - `adapter/` turns a core into a library the app can load. Compiled into each scene library, with that scene's own wgpu. `driver.rs` sits between wgpu and the graphics driver: it keeps compiled shaders for the next start, asks again without optimizing when a driver refuses a shader, does without what that shader draws if it refuses again, and collects what went wrong.
 - `shell/` the drawing thread, pace, how much there is to draw, how a wallpaper comes to life, time of day, motion and the benchmark. Knows no graphics.
 - `android/` the screens and the wallpaper services, in Java without other libraries, and `build.py`.
-- `macos/` a trial of the same on a Mac, on Metal. See its README.
-- `macos/extension/` Everpane as a real wallpaper on a Mac, lock screen included, through a private interface. See its README.
+- `macos/` the same on a Mac, on Metal: the app, and a program for the command line. See its README.
+- `macos/extension/` the real wallpaper in that app, lock screen included, through a private interface. See its README.
 - `tools/panel.py` puts the page with the controls together, for the app, for a Mac and for the test of the controls.
 - `tools/pictures.py` draws a scene library on a computer, through the same calls the app makes.
 - `brand/` the icon, the banner, which Google Play and the repository's README show, and `social.png`, made from it for links to the repository. The app's own icon is `android/res/drawable/icon.xml`: change both.

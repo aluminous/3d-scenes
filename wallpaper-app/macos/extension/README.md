@@ -1,18 +1,10 @@
-# Everpane as a real wallpaper on a Mac
+# Everpane's wallpaper on a Mac
 
-An early version: an extension that macOS itself runs and shows, on the desktop, on the lock screen and as the screen saver, and that is chosen in System Settings. The scene libraries and the drawing thread are the same as in the Android app. For macOS 27 on Apple silicon, and nothing older.
+An extension that macOS itself runs and shows, on the desktop, on the lock screen and as the screen saver, and that is chosen in System Settings. The scene libraries and the drawing thread are the same as in the Android app. For macOS 27 on Apple silicon, and nothing older.
 
 **There is no public way to do this.** The extension speaks the private protocol of `WallpaperExtensionKit`, so any update of macOS can break it. It compares what it needs with what the system has at each start, and takes no connection if something is missing.
 
-```sh
-macos/extension/build.sh                     # out/extension/Everpane.app, with all scenes
-macos/extension/build.sh tabletop-city       # with only some, which is quicker
-macos/extension/build.sh --check             # also tries its parts by themselves, without touching the wallpaper
-macos/extension/install.sh                   # puts it into ~/Applications and tells the system
-macos/extension/install.sh --remove          # takes it away again
-```
-
-Then choose a scene in System Settings, under Wallpaper, in "Everpane".
+It is part of Everpane.app: see [its README](../README.md) for how to build and install it. Then choose a scene in System Settings, under Wallpaper, in "Everpane".
 
 ## How it works
 
@@ -26,17 +18,20 @@ Then choose a scene in System Settings, under Wallpaper, in "Everpane".
 | `Pictures.swift` | a scene, which all places that show it share, and stills of it |
 | `Tiles.swift` | what there is to choose in System Settings |
 | `Check.swift` | `--check` |
+| `../settings` | what the app saves and the scenes go by |
 | `host.h`, `../host` | the drawing thread of `shell` in C calls |
 
-**When it moves:** on the lock screen, as the screen saver and in the preview in System Settings, at 30 frames a second. It gets going over two and a half seconds, also when a display wakes, and on the desktop it slows down to a stop over as long, and then draws nothing at all (`Tempo::rest`). The same goes for low power mode and a hot Mac. The time of day is that of the clock whenever the state changes, and stands still with the picture.
+**When it moves:** on the lock screen, as the screen saver and in the preview in System Settings, at 30 frames a second unless another number was saved. It gets going over two and a half seconds, also when a display wakes, and on the desktop it slows down to a stop over as long, and then draws nothing at all (`Tempo::rest`). The same goes for low power mode and a hot Mac. Unless another was saved, the time of day is that of the clock whenever the state changes, and stands still with the picture.
 
 **One scene for all displays:** surfaces that show the same scene share one copy of it (`Shared` in `Pictures.swift`). It is drawn once, for the display with the most pixels. The others show the same picture scaled to cover: evenly, so nothing is squished, with what sticks out cut off on both sides (`also` in `../../adapter/abi.rs`). A MacBook's own display loses about 7% at the left and at the right of a 4K picture, as it is less wide. The preview in System Settings has a small copy of its own, because it moves while the desktop rests.
 
 **No scene at rest:** ten seconds after everything has come to rest, the scene gives one last picture, the displays fade to that, and the scene is closed with all its memory (`Player::doze`). All displays share the picture, and snapshots are made from it. When it has to move again, as on the lock screen, the scene loads out of sight and fades in over the picture, most of them after one to two seconds (below). Scenes that can hand over their moment (`Core::leave`) go on where they were; the others start afresh, so their clouds or waves are others after the fade. As the scene is still nearly at rest then, only the fade is to be seen.
 
+**Settings:** each scene goes by what the app has saved for it (`player_settings`). The extension reads the file when it opens a scene, when a scene starts to move, and when the app says that there is something new. At rest the scene loads once more for that, out of sight, and the picture that stays fades to the new one. A file that can't be read counts as none.
+
 **Large blocks of memory** are taken from the system and given back to it directly (`../../adapter/memory.rs`). `free` kept them, and found no use for them when the scene was loaded again: 37 MB more each time with the windy hill.
 
-**Layers** stayed behind now and then when a scene was closed, two at a time, with 100 to 200 MB of pictures: the scene's thread has no run loop, so nothing emptied its autorelease pool before the thread ended. Now each call into a scene has a pool of its own (`Pool` in `../../adapter/metal.rs`). `--check` counts the layers.
+**Layers** stayed behind now and then when a scene was closed, two at a time, with 100 to 200 MB of pictures: the scene's thread has no run loop, so nothing emptied its autorelease pool before the thread ended. Now each call into a scene has a pool of its own (`Pool` in `../../adapter/metal.rs`). `--check` of `../app.sh` counts the layers.
 
 **The scene's thread goes before work in the background** (`ahead` in `../../shell/src/player.rs`). Beside many compilers the six forests took up to half a minute to load, and about 6 s with it.
 
@@ -49,7 +44,7 @@ Then choose a scene in System Settings, under Wallpaper, in "Everpane".
 ```sh
 log stream --predicate 'subsystem == "us.alumino.everpane"'      # every call of the agent, and how many frames followed
 pluginkit -mAvv -p com.apple.wallpaper                                  # every copy the system knows; an old one may be started instead of the new
-killall WallpaperAgent                                                  # starts everything afresh; needed after install.sh if one of the scenes is the wallpaper
+killall WallpaperAgent                                                  # starts everything afresh; needed after ../install.sh if one of the scenes is the wallpaper
 ```
 
 ## What came out
@@ -103,7 +98,7 @@ All scenes on 2027-01-02, with the same two displays and a load of about 110 fro
 
 Not tried yet: the screen saver, changing Spaces, connecting and disconnecting a display, sleep, a return to it after 15 minutes with another wallpaper, HDR, power in watts, and a comparison by eye with the web version. Nobody has looked for grey frames in a recording either.
 
-What a real app would need next: something that restarts the agent, a signature that other Macs accept, less memory while it moves (the windy hill takes more than a gigabyte in 4K, the six forests more than two), and a quicker start for the two slow scenes.
+Still missing: something that restarts the agent if the extension dies, less memory while it moves (the windy hill takes more than a gigabyte in 4K, the six forests more than two), and a quicker start for the two slow scenes.
 
 ## Where this comes from
 

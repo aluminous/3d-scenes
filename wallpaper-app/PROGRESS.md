@@ -72,6 +72,7 @@ Results and errors: please put them in `archipelago/WALLPAPER-APP-TEST.md`, with
 - Baked light in the brutalist city and the tabletop city, with a switch on the Mac and on Android that makes way for ray tracing and the other way round. ABI 9. The Mac's part and Android's Java have only been compiled, against Apple's target and Android 16's classes: nobody has pressed the switch on a device yet.
 - One scene can draw for several windows, cut to the shape of each, for the displays of a Mac (`macos/extension/README.md`). ABI 10: a call `also`. Android never makes it, and there it has only been compiled.
 - The drawing thread can close a scene that is at rest while somebody else shows its last picture, and load it again when it has to move (`Player::doze`). Only the Mac does that so far.
+- The Mac has an app (`macos/README.md`): all scenes, the common controls, the benchmark, and settings that are saved for the wallpaper, which it brings along.
 
 ## Speed on a phone
 

@@ -16,6 +16,7 @@ mod window;
 #[cfg(target_os = "macos")]
 const HELP: &str = "\
 scenes                             the app, with a page for all scenes
+scenes help                        this
 scenes list                        the scenes
 scenes play SCENE [NAME=VALUE...]  in a window, with its speed in the title
 scenes check [SCENE...]            draws each scene in several ways, out of sight, and tells what goes wrong. Pictures go to pictures/
@@ -61,6 +62,7 @@ fn main() {
     if let Some(n) = names.iter().find(|n| !can(n)) { fail(&format!("{n} cannot do that. There are: {}", all.iter().filter(|s| can(s)).cloned().collect::<Vec<_>>().join(", "))) }
     let some: Vec<_> = if names.is_empty() { all.iter().filter(|s| can(s)).cloned().collect() } else { names.to_vec() };
     let well = match command.as_str() {
+        "help" => { println!("{HELP}"); true }
         "list" => { for s in &all { println!("{s:16} {}", read(s).name); } true }
         "play" => match names { [one] => window::play(read(one), &options), _ => fail("Name one scene to play.") },
         "check" => each(&some, "check-one", &rest),
