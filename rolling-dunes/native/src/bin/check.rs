@@ -267,11 +267,11 @@ fn best_light(device: &Device, queue: &Queue, plain: Input) {
     }
 }
 
-/// At sunset all sides of a dune get nearly the same light. The setting "Relief" has to tell them apart, and leave the sky alone.
+/// At sunset, at noon and under a high moon all sides of a dune get nearly the same light. The setting "Relief" has to tell them apart, and leave the sky alone.
 fn relief(device: &Device, queue: &Queue, plain: Input) {
-    let bright = |relief: f32| {
+    let bright = |hour: f32, relief: f32| {
         let settings = [0., 0., 0.25, 0., 0., 0., 0., 0., 1., 0., relief];
-        let plain = Input { hour: 17.72, settings: &settings, ..plain };
+        let plain = Input { hour, settings: &settings, ..plain };
         let mut w = Wallpaper::new(device.clone(), queue.clone(), FORMAT, 1, &plain);
         let t = picture(device, w.resize(320, 208, 1., 1));
         for dt in [0., 0.1] {
@@ -289,10 +289,13 @@ fn relief(device: &Device, queue: &Queue, plain: Input) {
         let spread = land[land.len() * 19 / 20] - land[land.len() / 20];
         (spread, all[..high / 5 * wide].to_vec())
     };
-    let [(flat, sky), (usual, same), (most, _), (odd, _)] = [0., 100., 200., f32::NAN].map(bright);
-    let off = sky.iter().zip(&same).map(|(a, b)| (a - b).abs()).sum::<f32>() / sky.len() as f32;
-    println!("relief: the land spreads over {flat:.0}, {usual:.0} and {most:.0} of 255, and the sky is {off:.2} off");
-    assert!(usual > flat * 1.35 && most > usual * 1.15 && off < 1. && odd == usual);
+    for hour in [17.72, 12., 23.] {
+        let [(flat, sky), (usual, same), (most, _)] = [0., 100., 200.].map(|r| bright(hour, r));
+        let off = sky.iter().zip(&same).map(|(a, b)| (a - b).abs()).sum::<f32>() / sky.len() as f32;
+        println!("relief at {hour} h: the land spreads over {flat:.0}, {usual:.0} and {most:.0} of 255, and the sky is {off:.2} off");
+        assert!(usual > flat * 1.35 && most > usual * 1.15 && off < 1.);
+    }
+    assert!(bright(12., f32::NAN).0 == bright(12., 100.).0);
 }
 
 /// Whoever chooses another place gets there at once, also as long as the land that is asked for is not made. And a flight goes on
