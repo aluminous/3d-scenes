@@ -5,7 +5,7 @@ use std::ffi::{c_char, c_void};
 /// What hands do with the scene, where it can be controlled. The same in every scene, see controls/ at the top of the repository.
 pub use controls::Moves;
 
-pub const ABI: u32 = 9;
+pub const ABI: u32 = 10;
 /// The one symbol a scene library exports: `extern "C" fn() -> *const Api`.
 pub const ENTRY: &[u8] = b"scene_api\0";
 pub const MAX_SETTINGS: usize = 16;
@@ -78,7 +78,7 @@ pub struct Cost {
     pub height: u32,
 }
 
-/// All calls for one scene come from one thread, in the order open, load, then attach, frame and detach as often as needed, perhaps leave, and close.
+/// All calls for one scene come from one thread, in the order open, load, then attach, perhaps also, frame and detach as often as needed, perhaps leave, and close.
 #[repr(C)]
 pub struct Api {
     pub abi: u32,
@@ -90,6 +90,8 @@ pub struct Api {
     pub load: unsafe extern "C" fn(*mut c_void, quality: u32, first: *const Input) -> bool,
     /// Starts drawing to an ANativeWindow, on a Mac a CAMetalLayer, which must outlive the matching detach. With a null window, and anywhere else, the scene draws out of sight.
     pub attach: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32, density: f32, quality: u32) -> bool,
+    /// Right after attach, for each further window that is to show the same picture, cut to its shape. It is drawn only once. The window must outlive the matching detach, too. False if the system can't.
+    pub also: unsafe extern "C" fn(*mut c_void, window: *mut c_void, width: u32, height: u32) -> bool,
     pub detach: unsafe extern "C" fn(*mut c_void),
     pub frame: unsafe extern "C" fn(*mut c_void, *const Input) -> u32,
     /// Draws one more frame out of sight and copies it to `rgba`, width * height * 4 bytes.

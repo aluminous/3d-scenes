@@ -10,6 +10,7 @@ The scenes of [Everpane](../README.md) as wallpapers. On Android it is one app t
 - `shell/` the drawing thread, pace, how much there is to draw, how a wallpaper comes to life, time of day, motion and the benchmark. Knows no graphics.
 - `android/` the screens and the wallpaper services, in Java without other libraries, and `build.py`.
 - `macos/` a trial of the same on a Mac, on Metal. See its README.
+- `macos/extension/` Everpane as a real wallpaper on a Mac, lock screen included, through a private interface. See its README.
 - `tools/panel.py` puts the page with the controls together, for the app, for a Mac and for the test of the controls.
 - `tools/pictures.py` draws a scene library on a computer, through the same calls the app makes.
 - `brand/` the icon, the banner, which Google Play and the repository's README show, and `social.png`, made from it for links to the repository. The app's own icon is `android/res/drawable/icon.xml`: change both.

@@ -10,6 +10,9 @@ mod finish;
 #[cfg_attr(target_os = "macos", path = "metal.rs")]
 #[cfg_attr(not(target_os = "macos"), path = "driver.rs")]
 mod driver;
+#[cfg(target_os = "macos")]
+#[path = "memory.rs"]
+mod memory;
 
 use abi::*;
 use driver::{note, Kept};
@@ -72,6 +75,16 @@ const LIGHT: bool = !cfg!(target_os = "macos");
 
 #[allow(dead_code)] // a phone uses one, a computer the other
 enum Target { Window(Surface<'static>, SurfaceConfiguration, *mut c_void), Hidden(Texture) }
+/// A further window with the picture of the first, cut to its `shape`. `tired`: frames that it is left out of, as it kept the others waiting.
+struct Twin { surface: Surface<'static>, config: SurfaceConfiguration, shape: (u32, u32), tired: u32 }
+const TIRED: u32 = 60;
+/// The largest part of a picture, in its middle, that has the shape of a window: where it begins, and its size.
+fn cut((w, h): (u32, u32), shape: (u32, u32)) -> [u32; 4] {
+    let (sw, sh) = (shape.0.max(1) as u64, shape.1.max(1) as u64);
+    let part = |a: u32, by: u64, of: u64| (((a as u64 * by + of / 2) / of) as u32).max(1);
+    let (a, b) = if w as u64 * sh > h as u64 * sw { (part(h, sw, sh).min(w), h) } else { (w, part(w, sh, sw).min(h)) };
+    [(w - a) / 2, (h - b) / 2, a, b]
+}
 
 /// Reads the graphics chip's clock before and after a frame. The answers come some frames later, so a few are under way at once.
 struct Timer { slots: Vec<Slot>, next: usize, period: f32, last: f32, between: bool }
@@ -155,10 +168,33 @@ fn clear(view: &TextureView, color: Color) -> RenderPassColorAttachment<'_> {
     RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: Operations { load: LoadOp::Clear(color), store: StoreOp::Store } }
 }
 
+/// Shows the picture in the further windows. One that has no room for it keeps its last one, and the others don't wait for it again soon.
+fn copy(device: &Device, queue: &Queue, picture: &Texture, twins: &mut [Twin]) {
+    if twins.is_empty() { return; }
+    let mut e = device.create_command_encoder(&Default::default());
+    let mut ready = Vec::new();
+    for w in twins {
+        if w.tired > 0 { w.tired -= 1; continue; }
+        match w.surface.get_current_texture() {
+            CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => {
+                let [x, y, width, height] = cut((picture.width(), picture.height()), w.shape);
+                let size = Extent3d { width: width.min(t.texture.width()), height: height.min(t.texture.height()), depth_or_array_layers: 1 };
+                e.copy_texture_to_texture(TexelCopyTextureInfo { origin: Origin3d { x, y, z: 0 }, ..picture.as_image_copy() }, t.texture.as_image_copy(), size);
+                ready.push(t);
+            }
+            CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => w.surface.configure(device, &w.config),
+            _ => w.tired = TIRED,
+        }
+    }
+    queue.submit([e.finish()]);
+    for t in ready { queue.present(t); }
+}
+
 #[allow(dead_code)]
 pub struct Stage<C: Core> {
     core: Option<C>,
     target: Option<Target>,
+    twins: Vec<Twin>,
     /// Stands between the core and the target, if there is anything left to do.
     finish: Option<Finish>,
     /// What the core was made for or last told, and what the app wants.
@@ -236,7 +272,7 @@ impl<C: Core> Stage<C> {
         let l = lost.clone();
         device.on_uncaptured_error(Arc::new(move |e: Error| if !l.swap(true, Ordering::Relaxed) { trouble(&e.to_string()) }));
         let kept = keep.and_then(|f| Kept::open(&device, f));
-        Some(Stage { core: None, target: None, finish: None, quality: 0, asked: 0, scaled: (1.0, false), window: (1, 1), density: 1.0, wanted, extras: wanted & offered, offered, shown: None, glide: 0.0, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
+        Some(Stage { core: None, target: None, twins: Vec::new(), finish: None, quality: 0, asked: 0, scaled: (1.0, false), window: (1, 1), density: 1.0, wanted, extras: wanted & offered, offered, shown: None, glide: 0.0, watched: false, timer: None, cpu: 0.0, kept, device, queue, adapter, instance, lost })
     }
 
     pub fn load(&mut self, quality: u32, first: &Input) -> bool {
@@ -372,6 +408,7 @@ impl<C: Core> Stage<C> {
     fn finish(&self) { if !self.lost.load(Ordering::Relaxed) { let _ = self.device.poll(PollType::Wait { submission_index: None, timeout: None }); } }
 
     pub fn attach(&mut self, window: *mut c_void, width: u32, height: u32, density: f32, quality: u32) -> bool {
+        self.twins.clear();
         (self.target, self.finish) = (None, None);
         (self.asked, self.window, self.density) = (quality, (width.max(1), height.max(1)), density);
         if self.core.as_ref().is_some_and(|c| c.takes(quality)) { self.quality = quality; } // else `frame` asks for another core
@@ -381,9 +418,26 @@ impl<C: Core> Stage<C> {
         self.target.is_some() || self.lost.load(Ordering::Relaxed) // then `frame` tells
     }
 
+    pub fn also(&mut self, window: *mut c_void, width: u32, height: u32) -> bool {
+        if window.is_null() { return false; }
+        let Some(Target::Window(s, config, _)) = &mut self.target else { return false };
+        if !s.get_capabilities(&self.adapter).usages.contains(TextureUsages::COPY_SRC | TextureUsages::COPY_DST) { return false; }
+        if !config.usage.contains(TextureUsages::COPY_SRC) { config.usage |= TextureUsages::COPY_SRC; s.configure(&self.device, config); }
+        let (shape, usage) = ((width.max(1), height.max(1)), TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_DST);
+        let [_, _, w, h] = cut((config.width, config.height), shape);
+        let Some(Target::Window(surface, mut config, _)) = self.target(window, w, h, self.formats().1) else { return false };
+        config.usage = usage;
+        surface.configure(&self.device, &config);
+        self.twins.push(Twin { surface, config, shape, tired: 0 });
+        true
+    }
+
     pub fn detach(&mut self) {
         self.finish();
+        self.twins.clear();
         (self.target, self.finish) = (None, None);
+        #[cfg(target_os = "macos")]
+        driver::settle();
         self.keep(); // some shaders are only made when they are first needed
     }
     fn is_lost(&self) -> bool {
@@ -411,7 +465,14 @@ impl<C: Core> Stage<C> {
             let Some((w, h)) = self.fit(false) else { return SKIPPED };
             let format = self.formats().1;
             match &mut self.target {
-                Some(Target::Window(s, config, _)) if (config.width, config.height) != (w, h) => { (config.width, config.height) = (w, h); s.configure(&self.device, config); }
+                Some(Target::Window(s, config, _)) if (config.width, config.height) != (w, h) => {
+                    (config.width, config.height) = (w, h);
+                    s.configure(&self.device, config);
+                    for t in &mut self.twins {
+                        [_, _, t.config.width, t.config.height] = cut((w, h), t.shape);
+                        t.surface.configure(&self.device, &t.config);
+                    }
+                }
                 Some(Target::Hidden(t)) if (t.width(), t.height()) != (w, h) => *t = texture(&self.device, w, h, format),
                 _ => {}
             }
@@ -434,12 +495,17 @@ impl<C: Core> Stage<C> {
         match target {
             Target::Hidden(t) => draw(&t.create_view(&Default::default())),
             Target::Window(s, config, window) => match s.get_current_texture() {
-                CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => { draw(&t.texture.create_view(&Default::default())); self.queue.present(t); }
+                CurrentSurfaceTexture::Success(t) | CurrentSurfaceTexture::Suboptimal(t) => {
+                    draw(&t.texture.create_view(&Default::default()));
+                    copy(&self.device, &self.queue, &t.texture, &mut self.twins);
+                    self.queue.present(t);
+                }
                 CurrentSurfaceTexture::Outdated => { s.configure(&self.device, config); return SKIPPED; }
                 CurrentSurfaceTexture::Lost => {
-                    let (window, width, height) = (*window, config.width, config.height);
+                    let (window, width, height, usage) = (*window, config.width, config.height, config.usage);
                     self.target = None; // the window takes a new surface only once the old one is gone
                     self.target = self.target(window, width, height, self.formats().1);
+                    if let Some(Target::Window(s, config, _)) = self.target.as_mut().filter(|_| !self.twins.is_empty()) { config.usage = usage; s.configure(&self.device, config); }
                     return SKIPPED;
                 }
                 _ => return SKIPPED,
@@ -521,8 +587,19 @@ impl<C: Core> Stage<C> {
 /// The C side of `Stage`. Safety: the shell keeps to the order written at `Api`, with pointers it got from `open`.
 pub mod c {
     use super::*;
-    unsafe fn stage<'a, C: Core>(p: *mut c_void) -> &'a mut Stage<C> { &mut *(p as *mut Stage<C>) }
+    #[cfg(target_os = "macos")]
+    use driver::Pool;
+    #[cfg(not(target_os = "macos"))]
+    struct Pool;
+    #[cfg(not(target_os = "macos"))]
+    impl Pool { fn new() -> Self { Pool } }
+    /// A stage for the time of one call. What the system leaves for later meanwhile goes when that is over.
+    struct Held<'a, C: Core> { stage: &'a mut Stage<C>, _pool: Pool }
+    impl<C: Core> std::ops::Deref for Held<'_, C> { type Target = Stage<C>; fn deref(&self) -> &Stage<C> { self.stage } }
+    impl<C: Core> std::ops::DerefMut for Held<'_, C> { fn deref_mut(&mut self) -> &mut Stage<C> { self.stage } }
+    unsafe fn stage<'a, C: Core>(p: *mut c_void) -> Held<'a, C> { Held { _pool: Pool::new(), stage: &mut *(p as *mut Stage<C>) } }
     pub unsafe extern "C" fn open<C: Core>(crash: *const c_char, keep: *const c_char, extras: u32) -> *mut c_void {
+        let _pool = Pool::new();
         if !crash.is_null() && CRASH.set(CStr::from_ptr(crash).to_string_lossy().into_owned()).is_ok() {
             std::panic::set_hook(Box::new(|p| trouble(&p.to_string())));
         }
@@ -534,6 +611,7 @@ pub mod c {
         stage::<C>(p).cover(window, w, h, *(color as *const [f32; 3]), picture)
     }
     pub unsafe extern "C" fn load<C: Core>(p: *mut c_void, quality: u32, first: *const Input) -> bool { stage::<C>(p).load(quality, &*first) }
+    pub unsafe extern "C" fn also<C: Core>(p: *mut c_void, window: *mut c_void, w: u32, h: u32) -> bool { stage::<C>(p).also(window, w, h) }
     pub unsafe extern "C" fn attach<C: Core>(p: *mut c_void, window: *mut c_void, w: u32, h: u32, density: f32, quality: u32) -> bool { stage::<C>(p).attach(window, w, h, density, quality) }
     pub unsafe extern "C" fn detach<C: Core>(p: *mut c_void) { stage::<C>(p).detach() }
     pub unsafe extern "C" fn frame<C: Core>(p: *mut c_void, input: *const Input) -> u32 { stage::<C>(p).frame(&*input) }
@@ -555,7 +633,7 @@ pub mod c {
         *text.add(n) = 0;
     }
     pub unsafe extern "C" fn leave<C: Core>(p: *mut c_void) { stage::<C>(p).leave() }
-    pub unsafe extern "C" fn close<C: Core>(p: *mut c_void) { drop(Box::from_raw(p as *mut Stage<C>)) }
+    pub unsafe extern "C" fn close<C: Core>(p: *mut c_void) { let _pool = Pool::new(); drop(Box::from_raw(p as *mut Stage<C>)) }
 }
 
 #[macro_export]
@@ -565,7 +643,7 @@ macro_rules! export_scene {
         pub extern "C" fn scene_api() -> *const adapter::abi::Api {
             use adapter::{abi::*, c};
             static API: Api = Api {
-                abi: ABI, open: c::open::<$core>, cover: c::cover::<$core>, load: c::load::<$core>, attach: c::attach::<$core>,
+                abi: ABI, open: c::open::<$core>, cover: c::cover::<$core>, load: c::load::<$core>, attach: c::attach::<$core>, also: c::also::<$core>,
                 detach: c::detach::<$core>, frame: c::frame::<$core>, picture: c::picture::<$core>, leave: c::leave::<$core>, close: c::close::<$core>,
                 watch: c::watch::<$core>, cost: c::cost::<$core>, wait: c::wait::<$core>, extras: c::extras::<$core>, chip: c::chip::<$core>, why: c::why,
             };

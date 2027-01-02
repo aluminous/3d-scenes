@@ -13,6 +13,7 @@ static COVERS: AtomicU32 = AtomicU32::new(0);
 static LOAD_MS: AtomicU64 = AtomicU64::new(0);
 static BAD: AtomicU32 = AtomicU32::new(0); // whether loading fails
 static ATTACHED: AtomicU32 = AtomicU32::new(0); // the width of the window in use
+static ALSO: AtomicU32 = AtomicU32::new(0); // the widths of all further windows
 static ANSWER: AtomicU32 = AtomicU32::new(DRAWN);
 static BUSY: AtomicU32 = AtomicU32::new(0); // whether it leaves out every frame
 static FRAME_MS: AtomicU64 = AtomicU64::new(0);
@@ -36,7 +37,8 @@ unsafe extern "C" fn load(_: *mut c_void, _: u32, i: *const Input) -> bool {
     BAD.load(SeqCst) == 0
 }
 unsafe extern "C" fn attach(_: *mut c_void, _: *mut c_void, w: u32, _: u32, _: f32, _: u32) -> bool { rule(ATTACHED.swap(w, SeqCst) == 0, "attached twice"); true }
-unsafe extern "C" fn detach(_: *mut c_void) { rule(ATTACHED.swap(0, SeqCst) != 0, "detached twice") }
+unsafe extern "C" fn also(_: *mut c_void, _: *mut c_void, w: u32, _: u32) -> bool { rule(ATTACHED.load(SeqCst) != 0, "a further window without a first"); ALSO.fetch_add(w, SeqCst); true }
+unsafe extern "C" fn detach(_: *mut c_void) { rule(ATTACHED.swap(0, SeqCst) != 0, "detached twice"); ALSO.store(0, SeqCst) }
 unsafe extern "C" fn frame(_: *mut c_void, i: *const Input) -> u32 {
     rule(ATTACHED.load(SeqCst) != 0, "drew without a window");
     if (*i).extras != EXTRAS.load(SeqCst) { return RENEW; }
@@ -58,7 +60,7 @@ unsafe extern "C" fn extras(_: *mut c_void) -> u32 { RAYS }
 unsafe extern "C" fn chip(_: *mut c_void, text: *mut c_char, size: usize) { let s = b"Pretend\0"; assert!(size >= s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()) }
 unsafe extern "C" fn why(text: *mut c_char, size: usize) { let s = WHY.lock().unwrap(); assert!(size > s.len()); std::ptr::copy_nonoverlapping(s.as_ptr() as _, text, s.len()); *text.add(s.len()) = 0; }
 static WHY: Mutex<&str> = Mutex::new("");
-static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, detach, frame, picture, leave, close, watch, cost, wait: wait_for_all, extras, chip, why };
+static PRETEND: Api = Api { abi: ABI, open, cover, load, attach, also, detach, frame, picture, leave, close, watch, cost, wait: wait_for_all, extras, chip, why };
 
 fn begin(load_ms: u64) -> (MutexGuard<'static, ()>, Player) {
     let g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
@@ -120,7 +122,7 @@ fn a_home_screen_comes_to_life() {
     assert!(s.dt > 0.0 && s.dt < 0.02 && s.share == 1.0, "{s:?}");
     assert_eq!(STILL.load(SeqCst), 1, "only the first frame has no time in it");
     wait(2800);
-    assert!(SEEN.lock().unwrap().unwrap().dt > 0.03);
+    until(|| SEEN.lock().unwrap().unwrap().dt > 0.03); // a single frame may come a little early
     end(p);
 }
 #[test]
@@ -520,4 +522,97 @@ fn the_test_scene_plays() {
         println!("{quality}: {f:?} on {}", b.chip());
         assert!(f.frame > 0.0 && f.width > 0 && !b.chip().is_empty());
     }
+}
+#[test]
+fn it_comes_to_rest_on_a_desktop_and_still_gives_pictures() {
+    let (_g, p) = begin(0);
+    p.window(window(50));
+    let dt = || SEEN.lock().unwrap().unwrap().dt;
+    p.present(true);
+    until(|| p.frames() > 3);
+    assert!(dt() < 0.01, "slow at first on the lock screen");
+    until(|| dt() > 0.02);
+    p.present(false);
+    wait(3500);
+    let n = p.frames();
+    wait(500);
+    assert_eq!(p.frames(), n, "nothing is drawn at rest");
+    assert_eq!(p.picture(4, 2, Duration::from_secs(1)).map(|p| p.len()), Some(32), "a picture at rest");
+    p.window(window(60));
+    until(|| p.frames() > n && ATTACHED.load(SeqCst) == 60);
+    p.show(false);
+    wait(50);
+    assert!(p.picture(4, 2, Duration::from_secs(1)).is_some(), "a picture out of sight");
+    let n = p.frames();
+    p.present(true);
+    until(|| p.frames() > n + 3);
+    assert!(dt() < 0.01, "slow at first when the display wakes");
+    until(|| dt() > 0.02);
+    p.show(false);
+    let n = p.frames();
+    p.present(true);
+    until(|| p.frames() > n + 3);
+    assert!(dt() < 0.01, "the same after it went dark in full motion");
+    assert_eq!((STILL.load(SeqCst), LOADS.load(SeqCst)), (1, 1), "only the very first frame may jump");
+    end(p);
+    let (_g, p) = (_g, Player::start([0.0; 3], Files::default(), || Ok(&PRETEND)));
+    assert!(p.picture(4, 2, Duration::from_millis(50)).is_none(), "nothing to show yet, and nobody waits for it");
+    end(p);
+}
+#[test]
+fn several_windows_share_one_scene() {
+    let (_g, p) = begin(0);
+    let other = |width| window(width).unwrap();
+    p.windows(window(50), vec![other(3), other(4)]);
+    p.present(true);
+    until(|| p.frames() > 3);
+    assert_eq!((ATTACHED.load(SeqCst), ALSO.load(SeqCst)), (50, 7));
+    p.windows(window(60), vec![other(5)]);
+    until(|| (ATTACHED.load(SeqCst), ALSO.load(SeqCst)) == (60, 5));
+    p.window(window(70));
+    until(|| (ATTACHED.load(SeqCst), ALSO.load(SeqCst)) == (70, 0));
+    assert_eq!((LOADS.load(SeqCst), STILL.load(SeqCst)), (1, 1), "the scene stays, and goes on without a jump");
+    end(p);
+}
+#[test]
+fn it_dozes_without_its_scene_until_it_has_to_move() {
+    let (_g, p) = begin(0);
+    (LEFT.store(0, SeqCst), TAKEN.store(0, SeqCst));
+    p.window(window(50));
+    p.present(false);
+    until(|| p.frames() > 3);
+    p.doze();
+    until(|| OPEN.load(SeqCst) == 0);
+    assert_eq!(ATTACHED.load(SeqCst), 0, "the window is free");
+    let n = p.frames();
+    p.present(false);
+    p.show(false);
+    p.present(false);
+    wait(100);
+    assert_eq!((p.frames(), OPEN.load(SeqCst), LOADS.load(SeqCst)), (n, 0, 1), "nothing of that needs the scene");
+    p.window(window(60));
+    p.present(true);
+    until(|| p.frames() > n + 3);
+    assert_eq!((LOADS.load(SeqCst), TAKEN.load(SeqCst), ATTACHED.load(SeqCst)), (2, 1, 60), "it goes on where it was");
+    p.present(false);
+    p.doze();
+    until(|| OPEN.load(SeqCst) == 0);
+    let n = p.frames();
+    p.wake();
+    until(|| p.frames() > n);
+    wait(600);
+    let n = p.frames();
+    wait(100);
+    assert_eq!((p.frames(), OPEN.load(SeqCst)), (n, 1), "awake, but still at rest");
+    end(p);
+}
+#[test]
+fn one_that_moves_again_at_once_is_there_again() {
+    let (_g, p) = begin(20);
+    p.window(window(50));
+    for _ in 0..20 { p.present(true); wait(7); p.present(false); p.doze(); wait(3); }
+    p.present(true);
+    let n = p.frames();
+    until(|| p.frames() > n + 3);
+    end(p);
 }
