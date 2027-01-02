@@ -20,12 +20,12 @@ fn fail(e: impl std::fmt::Display) -> JsValue { JsValue::from_str(&e.to_string()
 
 #[wasm_bindgen]
 impl Engine {
-    /// Opens the canvas and builds the world. `level` and `auto`: as in `level`. `view`: as `state` gives it; its last two
+    /// Opens the canvas and builds the world. `level` and `auto`: as in `level`. `view`: as `state` gives it; its last three
     /// numbers can be left out.
     pub async fn create(canvas: web_sys::HtmlCanvasElement, level: usize, auto: bool, dice: u32, seed: u32, view: Vec<f64>) -> Result<Engine, JsValue> {
         let [hour, cover, squalls, yaw, pitch, alt, t, cx, cz] = view.get(..9).unwrap_or(&[]).try_into().map_err(fail)?;
-        let (course, pace) = (view.get(9).copied().unwrap_or(0.0), view.get(10).copied().unwrap_or(1.0));
-        let state = State { hour, cover, squalls: squalls as usize, seed, yaw, pitch, alt, t, cx, cz, course, pace, ..Default::default() };
+        let (course, pace, base) = (view.get(9).copied().unwrap_or(0.0), view.get(10).copied().unwrap_or(1.0), view.get(11).copied().unwrap_or(State::BASE));
+        let state = State { hour, cover, squalls: squalls as usize, seed, yaw, pitch, alt, t, cx, cz, course, pace, base, ..Default::default() };
         let Canvas { surface, config, adapter, device, queue, reports } = Canvas::open(canvas, Limits::downlevel_webgl2_defaults()).await.map_err(fail)?;
         if !adapter.get_texture_format_features(TextureFormat::Rgba16Float).allowed_usages.contains(TextureUsages::RENDER_ATTACHMENT) { return Err(fail("no float render targets")); }
         let scene = Scene::new(Gpu::new(device, queue), state, level, config.format, dice).await;
@@ -72,11 +72,11 @@ impl Engine {
         if self.resolution > 0.0 { return self.scene.scale(self.resolution as f64, true); }
         self.scene.scale(if self.auto { self.pace.scale() as f64 } else { 1.0 }, false)
     }
-    /// What the viewer has chosen, where to look, how high above the sea in km, the time and the place, the course and the pace: all that `create` needs
+    /// What the viewer has chosen, where to look, how high above the sea in km, the time and the place, the course, the pace and the height of the clouds: all that `create` needs
     /// to go on from here.
     pub fn state(&self) -> Vec<f64> {
         let s = &self.scene.s;
-        vec![s.hour, s.cover, s.squalls as f64, s.yaw, s.pitch, s.alt, s.t, s.cx, s.cz, s.course, s.pace]
+        vec![s.hour, s.cover, s.squalls as f64, s.yaw, s.pitch, s.alt, s.t, s.cx, s.cz, s.course, s.pace, s.base]
     }
     /// The screen is about to show a picture at `now`, in milliseconds. If a frame is due, returns the time since the last one.
     pub fn due(&mut self, now: f64) -> Option<f32> { self.beat.due(now) }
@@ -123,6 +123,7 @@ impl Panel for Engine {
             "passes" => self.day = v.max(0.0),
             "still" => scene.paused = v > 0.5,
             "clouds" => scene.s.cover = v.clamp(0.0, 1.0),
+            "cloud_height" => scene.s.raise_clouds(v),
             "squalls" => scene.s.squalls = v.clamp(0.0, 2.0) as usize,
             "gaze" => scene.s.pitch = if v > 0.5 { UP } else { DOWN },
             "rate" => self.beat.rate = value.max(0.0),
@@ -141,6 +142,7 @@ impl Panel for Engine {
             "passes" => self.day as f32,
             "still" => scene.paused as u32 as f32,
             "clouds" => s.cover as f32,
+            "cloud_height" => s.base as f32,
             "squalls" => s.squalls as f32,
             "gaze" => (s.pitch > -0.1) as u32 as f32,
             "rate" => self.beat.rate,

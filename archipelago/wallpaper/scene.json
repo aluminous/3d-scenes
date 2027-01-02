@@ -6,9 +6,11 @@
   "settings": [
     { "id": "squalls", "name": "Squalls", "choices": ["Off", "A few", "Many"], "default": 0 },
     { "id": "clouds", "name": "Clouds", "from": 0, "to": 1, "default": 0.5 },
+    { "id": "cloud_height", "name": "Cloud height", "from": 0.5, "to": 3.5, "default": 1.25 },
     { "id": "islands", "name": "Islands", "choices": ["1", "2", "3", "4"], "default": 0 }
   ],
   "live": [
+    { "id": "cloud_height", "step": 0.05, "unit": "km" },
     { "id": "land", "name": "Or others", "actions": [{ "id": "new", "name": "New islands" }] },
     { "id": "gaze", "name": "Look", "choices": ["Down at the islands", "Up at the sky"] },
     { "id": "passes", "name": "A day takes", "choices": ["Sun stands still", "10 minutes", "4 minutes", "1 minute"], "values": [0, 600, 240, 60], "default": 2 },
@@ -17,7 +19,7 @@
   ],
   "sections": [
     { "name": "Place", "controls": ["islands", "land", "gaze", "motion"] },
-    { "name": "Weather", "controls": ["hour", "passes", "still", "clouds", "squalls"] },
+    { "name": "Weather", "controls": ["hour", "passes", "still", "clouds", "cloud_height", "squalls"] },
     { "name": "Performance", "controls": ["performance"] }
   ]
 }

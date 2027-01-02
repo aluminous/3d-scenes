@@ -18,6 +18,7 @@
   - lamps drawn with four corners instead of six
   - the brush filter keeps its samples in a few variables instead of arrays
 - `Scene::scale`: how sharp the picture is drawn, as a share of what the scene finds best for its detail, or of all the pixels of the window. The wallpaper app decides when: on a slow or hot phone, on battery saver, behind the app drawer, or by hand. With fewer pixels than usual the clouds are also drawn every other frame. The surface keeps its size down to a half; below that, and where the share is one of the window, it shrinks too, as the brush filter would otherwise be much of the work. The scene does not measure its own speed. The web page still steps its detail down by itself, in `main.js`.
+- Cloud height: from the sea to the base of the clouds, 0.5 to 3.5 km, 1.25 by itself (`State::raise_clouds`). The viewer rises and sinks with them, so that the scene stays one from above; by hand one can still sink to 1.9 km, and so below high clouds. Lower clouds would lie on the islands, higher ones come near the veils of ice. In software a frame takes as long at both ends as by itself.
 - `Scene::thrift`, off by default: draws the clouds, the dearest part, every other frame. A little softer while things move.
 
 ## Speed on the phone (Adreno 830, medium, 735x1498)

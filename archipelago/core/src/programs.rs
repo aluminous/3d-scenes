@@ -34,21 +34,21 @@ pub struct Globals {
     pub uBase: [f32; 3],
     pub uLate: f32,
     pub uHaze: [f32; 3],
-    pub uSquall: f32,
+    pub uLift: f32,
     pub uZen: [f32; 3],
-    pub uFlash: f32,
+    pub uSquall: f32,
     pub uHor: [f32; 3],
-    pub uSid: f32,
+    pub uFlash: f32,
     pub uMoon: [f32; 3],
-    pub uDark: f32,
+    pub uSid: f32,
     pub pCam: [f32; 3],
-    pub uLy: i32,
+    pub uDark: f32,
     pub pR: [f32; 3],
-    pub uReset: f32,
+    pub uLy: i32,
     pub pU: [f32; 3],
-    pub uKeep: f32,
+    pub uReset: f32,
     pub pF: [f32; 3],
-    pub uBrush: f32,
+    pub uKeep: f32,
     pub uTan: [f32; 2],
     pub uRes: [f32; 2],
     pub uW1: [f32; 2],
@@ -60,7 +60,8 @@ pub struct Globals {
     pub uJitC: [f32; 2],
     pub uMove: [f32; 2],
     pub uCan: [f32; 2],
-    pub _p0: [f32; 2],
+    pub uBrush: f32,
+    pub _p0: [f32; 1],
 } // 992 bytes
 const _: () = assert!(core::mem::size_of::<Globals>() == 992);
 
@@ -85,7 +86,7 @@ const _: () = assert!(core::mem::size_of::<Islands>() == 1280);
 
 /// Tells whether the sources have changed since: see the test in lib.rs.
 #[cfg(test)]
-pub const MADE_FROM: u64 = 0x10f039a6fa5c98d5;
+pub const MADE_FROM: u64 = 0xa1f1c6baa4db904d;
 
 /// Texture slots, in binding order.
 pub const tT: usize = 0;
