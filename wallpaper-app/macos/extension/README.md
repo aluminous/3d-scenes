@@ -65,7 +65,7 @@ On macOS 27.3 (26C62) with an M5, a built-in display (3420x2224) and a 4K one, o
 | Unlocked | 84 to 86 more frames in three seconds, then none. 0.00 s of processor time in 12 s on the desktop |
 | First picture | 0.5 to 2.2 s after the agent asks, and more than 10 s the very first time, when Metal compiles the shaders. The tile's picture is there meanwhile |
 | Memory in `--check`, with the sizes of two displays | see below |
-| Memory as the real wallpaper, windy hill at rest on both displays | 985 MB with a scene for each, 708 MB with one for both. With the scene closed at rest 104 MB about two minutes later, as the system had not taken everything back yet, and **45 MB** some minutes after that, of which 32 MB are the picture that stays |
+| Memory as the real wallpaper, windy hill at rest on both displays | 985 MB with a scene for each, 708 MB with one for both. With the scene closed at rest 104 MB about two minutes later, as the system had not taken everything back yet, and **45 MB** some minutes after that, of which 32 MB are the picture that stays. With the rolling dunes 47 MB, three minutes after System Settings was closed. While that is open, its preview runs a scene of its own: about 550 MB and 15% of a core |
 | Choosing 50 times fast | the layers and the scenes all go, and so does their memory (`--check`) |
 | Locked and unlocked 8 times | no layer stays, with any scene. 120 times with the dunes: none either, and the memory levels off |
 | Does the picture that stays look like the last frame? | off by 0.0 to 2.1 of 255 on average, the most with film grain, and as bright as before |
