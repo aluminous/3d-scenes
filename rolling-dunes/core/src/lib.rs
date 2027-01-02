@@ -36,6 +36,7 @@ mod plume;
 mod pool;
 pub mod relief;
 pub mod resolution;
+pub mod riders;
 mod ridge;
 pub mod rocks;
 mod scene;

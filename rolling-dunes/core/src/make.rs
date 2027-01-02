@@ -6,6 +6,7 @@
 use crate::bedrock::Bedrock;
 use crate::gpu::*;
 use crate::land::{self, Level, Skin, COVERED};
+use crate::riders;
 use crate::rocks::{noise, Outcrop};
 use crate::wind::{Bench, Wind, Works, AIR, AT_ONCE, ROUND, SLIDE};
 use crate::work::{now, Bits, Work, STOP};
@@ -780,7 +781,7 @@ impl Recipe {
     async fn go_on(self: Rc<Self>, first: Ground) -> (Ground, usize) {
         let work = &mut Work::default();
         let (n, cell, long, high, steps) = match self.kind {
-            Kind::Erg => (1024, 8., 14., 4., 900),
+            Kind::Erg => (1024, 8., 14., 4., 900 - RIDE),
             Kind::Pan => (1024, 2., 20., 0.8, 160),
         };
         let heights = first.finely([n; 2], cell, [0.; 2], work).await;
@@ -822,6 +823,24 @@ impl Recipe {
         }
     }
 
+    /// The land as the wind has left it, with the dunes that ride on it.
+    async fn ride(self: Rc<Self>, mut ground: Ground) -> (Ground, usize) {
+        let work = &mut Work::default();
+        riders::LARGE.lay(&mut ground, self.bed.side, self.today(), self.seed + 40, work).await;
+        (ground, RIDE)
+    }
+
+    /// What blows over them: so little wind that they get smooth and steep where they should, and not so much that it wears them
+    /// down. With longer steps the land gets stripes that are as wide as a few of its cells.
+    fn rider_winds(&self, i: usize, dt: f32) -> Wind {
+        Wind { to: sway(i, self.today(), 20.), strength: 1.25, dt, reach: 2., creep: 0.3, fade: FADE_NEAR }
+    }
+
+    /// Whether small dunes are laid over a finer square with cells this large. Those in a finer one still are there already.
+    fn rides(&self, cell: f32) -> bool {
+        self.kind == Kind::Erg && cell > 1.
+    }
+
     /// The same land more finely in a square round a point, before the wind goes over it.
     pub async fn window(&self, from: &Ground, cell: f32, middle: [f32; 2], work: &mut Work) -> Ground {
         let n = 1024;
@@ -830,14 +849,17 @@ impl Recipe {
             .map(|k| from.corner[k] + ((middle[k] - 512. * cell - from.corner[k]) / from.cell).round() * from.cell);
         let heights = from.finely([n; 2], cell, corner, work).await;
         let mut ground = self.lays([n; 2], cell, corner, false, &heights, from.floor, 0., work).await;
-        if self.kind == Kind::Erg && cell > 1. {
-            self.stir(&mut ground, 18., 0.9, work).await;
+        if self.rides(cell) {
+            riders::SMALL.lay(&mut ground, self.bed.side, self.today(), self.seed + 41, work).await;
             ground.red = from.reds(0, [n; 2], cell, corner, work).await;
         }
         ground
     }
 
     pub(crate) fn window_winds(&self, i: usize, cell: f32) -> Wind {
+        if self.rides(cell) {
+            return self.rider_winds(i * 2, 0.25 * cell * cell);
+        }
         Wind {
             to: sway(i * 2, self.today(), 20.),
             strength: 1.25,
@@ -932,6 +954,8 @@ pub(crate) struct Job {
 
 /// How often the wind goes over a finer square.
 const STEPS: usize = 140;
+/// How often it goes over a land, or over a finer square, once small dunes ride on it.
+const RIDE: usize = 40;
 /// How far a land itself looks for still air before the wind begins.
 const CALM: usize = 12;
 /// How often sand slides once the wind has gone.
@@ -1064,11 +1088,20 @@ impl Again {
     }
 }
 
+/// What is made of a land.
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    Giants,
+    Young,
+    /// Small dunes on the back of all others. Only the great sand sea has these.
+    Riders,
+}
+
 /// A land in the making.
 pub struct Making {
     pub recipe: Rc<Recipe>,
     works: Rc<Works>,
-    first: bool,
+    stage: Stage,
     /// What the wind has to do now, or what it has done last, and what comes after that.
     job: Option<Job>,
     next: Option<Bits<(Ground, usize)>>,
@@ -1077,7 +1110,7 @@ pub struct Making {
 impl Making {
     pub fn new(works: Rc<Works>, recipe: Rc<Recipe>) -> Self {
         let next = Some(Bits::new(recipe.clone().begin()));
-        Self { recipe, works, first: true, job: None, next }
+        Self { recipe, works, stage: Stage::Giants, job: None, next }
     }
 
     /// Makes what this number and so much sand give. `file`: the widest square of the land from the beginning, which is not
@@ -1088,7 +1121,13 @@ impl Making {
             return Self::new(works, recipe);
         }
         let next = Some(Bits::new(recipe.clone().uncover(file)));
-        Self { recipe, works, first: false, job: None, next }
+        Self { recipe, works, stage: Stage::Young, job: None, next }
+    }
+
+    /// Lets small dunes ride on a land that was grown without them.
+    pub fn ride(works: Rc<Works>, recipe: Rc<Recipe>, ground: Ground) -> Self {
+        let next = Some(Bits::new(recipe.clone().ride(ground)));
+        Self { recipe, works, stage: Stage::Riders, job: None, next }
     }
 
     /// Goes on for about so many steps of wind over 1024 x 1024 points, or that many pieces of other work (`work.rs`). Returns
@@ -1102,7 +1141,11 @@ impl Making {
             return None;
         }
         let (recipe, job) = (self.recipe.clone(), self.job.as_mut()?);
-        let wind = |i: usize| if self.first { recipe.first_winds(i) } else { recipe.young_winds(i) };
+        let wind = |i: usize| match self.stage {
+            Stage::Giants => recipe.first_winds(i),
+            Stage::Young => recipe.young_winds(i),
+            Stage::Riders => recipe.rider_winds(i, 2.),
+        };
         if !job.lay(gpu, pieces) {
             return None;
         }
@@ -1113,21 +1156,24 @@ impl Making {
         if !job.end(gpu, &self.works, wind(job.steps), much, pieces) {
             return None;
         }
-        if !self.first {
-            return Some(job.ground.clone());
-        }
-        self.next = Some(Bits::new(recipe.clone().go_on(job.ground.clone())));
-        self.first = false;
+        let ground = job.ground.clone();
+        (self.stage, self.next) = match (self.stage, recipe.kind) {
+            (Stage::Giants, _) => (Stage::Young, Some(Bits::new(recipe.go_on(ground)))),
+            (Stage::Young, Kind::Erg) => (Stage::Riders, Some(Bits::new(recipe.ride(ground)))),
+            _ => return Some(ground),
+        };
         None
     }
 
     /// How much of the work is done, from 0 to 1.
     pub fn share(&self) -> f32 {
         let share = self.job.as_ref().map_or(0., |j| j.done as f32 / j.steps.max(1) as f32);
-        match (self.first, self.next.is_some()) {
-            (true, _) => 0.3 * share,
-            (false, true) => 0.3,
-            (false, false) => 0.3 + 0.7 * share,
+        let share = if self.next.is_some() { 0. } else { share };
+        match self.stage {
+            Stage::Giants => 0.3 * share,
+            Stage::Young if self.recipe.kind == Kind::Erg => 0.3 + 0.65 * share,
+            Stage::Young => 0.3 + 0.7 * share,
+            Stage::Riders => 0.95 + 0.05 * share,
         }
     }
 
@@ -1182,7 +1228,8 @@ impl Grown {
 
     /// The same with one that is there already (`Recipe::window`).
     pub fn begin(&mut self, gpu: &Gpu, square: Ground) {
-        self.wide.push(Job::new(gpu, &self.works, (square, STEPS)));
+        let steps = if self.recipe.rides(square.cell) { RIDE } else { STEPS };
+        self.wide.push(Job::new(gpu, &self.works, (square, steps)));
     }
 
     /// Goes on with the finest square, for about so many steps of wind over 1024 x 1024 points or that many pieces of other
