@@ -819,7 +819,7 @@ fn looks(v: Out) -> vec4f {
   }
   let m = max(facing, 0.);
   let v_n = max(dot(n, -d), 0.03);
-  var c = color/PI*l.sun.rgb*m*sun;
+  var c = color/PI*l.sun.rgb*m*sun*mix(1., sand_lamp_relief(m), sandy);
   // the skin shines a little
   let hv = normalize(lamp - 0.999*d);
   let a2 = 0.30;
@@ -847,7 +847,10 @@ fn looks(v: Out) -> vec4f {
   let rocks = vec3f(0.170, 0.088, 0.056)*(l.sun.rgb/PI*0.5*across_ + l.sky[0].rgb);
   let bounce = sheet*(0.5 - 0.5*n.z)*(0.40 + 0.60*open) + rocks*(1. - open)*max(sqrt(open), 0.4*(1. - s.crack))*1.3;
   // its walls get about half of what flat ground does
-  c += color*(dome*open + bounce)*mix(relief(dome, ROCK_MIDDLE, ROCK_MUCH), sand_relief(dome*open + bounce), sandy);
+  // by brightness only: red light from the sand below would else make the shaded sides glow red
+  let all_ = dome*open + bounce;
+  let even = flat_sky()/bright(flat_sky());
+  c += color*all_*mix(relief(even*bright(dome), ROCK_MIDDLE, ROCK_MUCH), sand_relief(even*bright(all_)), sandy);
   c += dome*open*0.04*pow(1. - v_n, 4.)*2.*(1. - sandy);
 
   let hazy = smoothstep(1., 3., far);

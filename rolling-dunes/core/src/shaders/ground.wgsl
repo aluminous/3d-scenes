@@ -719,7 +719,8 @@ fn tongues(p: vec2f, down: vec2f, wide: f32) -> vec2f {
   let to_lamp = dot(-d, lamp);
   let back = 1. + 0.28*(1. - v_n)*max(to_lamp, 0.) + 0.18*(1. - v_n)*(1. - v_n);
   let shadow = sun*ripple_shade;
-  var c = color/PI*l.sun.rgb*m*back*shadow;
+  let sunny = sand_lamp_relief(m);
+  var c = color/PI*l.sun.rgb*m*back*shadow*sunny;
   // light that shines through the edges toward us
   let through = pow(sat(-to_lamp), 3.)*(1. - v_n)*(1. - v_n);
   c += color*0.10*through*l.sun.rgb*sun*0.6;
@@ -760,7 +761,7 @@ fn tongues(p: vec2f, down: vec2f, wide: f32) -> vec2f {
   if whole < 1. {
     let crest = mix(0.12, smoothstep(-0.6, 0.8, r.z), min(size, 1.));
     let g = pile(v.way.xy, d, n, px, 1. - 0.6*ground.much, crest*(1. - ground.much));
-    let own = 1.2*grain_light(g, d, n, color, sand, shadow, open, 1. - tiny, soft, more) + shine*tiny;
+    let own = 1.2*grain_light(g, d, n, color, sand, shadow*sunny, open, 1. - tiny, soft, more) + shine*tiny;
     c = mix(own, c, whole);
   }
 

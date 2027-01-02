@@ -143,7 +143,9 @@ More exact light is no help. A reference with 192 rays from each point, to the s
 - **Rocks do not count as hollows.** What a rock hides of the sky darkens the sand beside it as before, and not three times, or every stone had a black ring. Rocks get half as much relief, around the light that an upright wall has, and so stay as bright as they were.
 - **Grains follow the ground they lie on,** so that nothing changes where one begins to see them.
 
-At noon it does next to nothing: there the sun itself is what makes things flat.
+**Under a high sun or moon** the lamp itself is what makes things flat: at noon a steep side and the one across from it get nearly as much of it. So there its light is treated likewise (`sand_lamp_relief`): how much a slope is turned to the lamp is compared with flat ground, and counts about three and a half times at noon, and a bit over twice at night, where more made the lit sides glow. That fades out as the lamp sinks from 40° to 12°, as shadows take over. By day it is again the sides turned away that sink, as sand at noon is nearly as bright as a picture can be.
+
+**Rocks go by brightness alone.** Sand throws red light up at their shaded sides. Counted several times, color by color, it made them glow red at noon. The sun on them stays as it is, as they show their shape well enough.
 
 ### A view worth looking at: sun, shade or gold
 

@@ -25,7 +25,7 @@ struct Frame {
   face: vec4f,      // which way the north of the moon is on the sky, right and up; how far the land is shifted for that, where the picture goes from -1 to 1
   shown: vec4f,     // how much of the light to show: less while one place fades and the next one comes; how wide those edges are, against the side of the level; 1 / how many pixels the land has
   exact: vec4f,     // how much higher the eye is than `eye.z` tells: for somebody who lies on the sand that is a lot; how high the ground is in the hollows, and how far up from there dust hangs that strong wind lifts; how much contrast to add, 0 for none
-  relief: vec4f,    // how much more than in life the shape of the land shows in light from all over, 0 for none
+  relief: vec4f,    // how much more than in life the shape of the land shows, 0 for none
   // Where a finger went through the sand: where; seconds since; how wide
   marks: array<vec4f, MARKS>,
 }
@@ -159,7 +159,7 @@ fn flat_sky() -> vec3f { return max(l.sky[0].rgb + 0.667*l.sky[3].rgb, vec3f(1e-
 // room. Eyes settle on the land by itself, and so do painters. Here what a slope gets against flat ground counts several
 // times. `middle`: what gets so much against flat ground stays as it is
 fn relief(all_: vec3f, middle: f32, much: f32) -> vec3f {
-  return pow(max(all_/flat_sky(), vec3f(0.30))/middle, vec3f(f.relief.x*much));
+  return pow(max(all_/flat_sky(), vec3f(0.30))/middle, vec3f(2.*f.relief.x*much));
 }
 // That for sand. While the sun shines on it nothing gets brighter, or its shadows would fade
 fn sand_middle() -> f32 {
@@ -168,13 +168,23 @@ fn sand_middle() -> f32 {
 }
 fn sand_relief(all_: vec3f) -> vec3f { return relief(all_, sand_middle(), 1.); }
 
+// The same for sand in the light of the sun or the moon, `facing` being how much it is turned to it. From high above that makes
+// all slopes alike, too, but the lower it stands the more of their shape shows by itself. By day flat ground is nearly as
+// bright as a picture can be, which leaves no room above it. By night it takes less, as a little light is much in the dark
+fn sand_lamp_relief(facing: f32) -> f32 {
+  let high = max(f.lamp.z, 0.05);
+  let night = f.look.w;
+  return pow(clamp(facing/high, 0.25, 2.)/mix(1.12, 1.03, night), f.relief.x*mix(2.5, 1.3, night)*smoothstep(0.20, 0.65, high));
+}
+
 // The light of flying sand along `d`, if so much of the lamp comes to it. Grains send light onward, and dust among them
 // even more so
 fn flying(d: vec3f, sun: f32) -> vec3f {
   let g = 0.72;
   let ahead = (1. - g*g)/pow(1. + g*g - 2.*g*dot(d, f.lamp.xyz), 1.5)/(4.*PI);
-  let bounce = f.sand.rgb/PI*l.sun.rgb*max(f.lamp.z, 0.08)*0.4;
-  let light = l.sun.rgb*sun*(0.20 + 0.85*ahead) + l.glow.rgb*0.12 + (l.sky[0].rgb + 0.35*l.sky[3].rgb)*0.9*sand_relief(flat_sky()) + bounce;
+  let flat_ = sand_lamp_relief(f.lamp.z); // as the ground below
+  let bounce = f.sand.rgb/PI*l.sun.rgb*max(f.lamp.z, 0.08)*0.4*flat_;
+  let light = l.sun.rgb*sun*(0.20 + 0.85*ahead)*flat_ + l.glow.rgb*0.12 + (l.sky[0].rgb + 0.35*l.sky[3].rgb)*0.9*sand_relief(flat_sky()) + bounce;
   return f.sand.rgb*vec3f(1.6, 2.1, 2.7)*light;
 }
 

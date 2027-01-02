@@ -1420,7 +1420,7 @@ impl Scene {
                 here.hollows[1],
                 (0.6 * now.contrast).exp2() - 1.,
             ],
-            relief: [2. * now.relief, 0., 0., 0.],
+            relief: [now.relief, 0., 0., 0.],
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));

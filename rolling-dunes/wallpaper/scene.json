@@ -35,7 +35,7 @@
     { "id": "chance", "about": "Each time you come back it is another hour, mostly near sunrise or sunset. The time of day above does not count then." },
     { "id": "focal", "unit": "×", "about": "Against the lens that each place is known with. Below 1 more of the land is in the picture, above 1 what is far away comes closer." },
     { "id": "contrast", "unit": "%" },
-    { "id": "relief", "unit": "%", "about": "How clearly the dunes show their shape where no sun falls on them. At 0 they are lit as in life, which is flat around sunset." },
+    { "id": "relief", "unit": "%", "about": "How clearly the dunes show their shape. You see it most around sunrise and sunset, at noon and at night, and least while a low sun casts long shadows. At 0 they are lit as in life." },
     { "id": "camera", "name": "Movement", "choices": ["Still", "Slow moves", "Tour of all places"] },
     {
       "id": "land",
