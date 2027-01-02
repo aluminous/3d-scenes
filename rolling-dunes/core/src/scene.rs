@@ -10,7 +10,7 @@ use crate::ground::{self, runs, Chosen, Ground, Needs, View};
 use crate::haze::Haze;
 use crate::hops::Hops;
 use crate::land::{self, Land, LEVELS};
-use crate::lens::{fit, mix, Lens, Stand, V3};
+use crate::lens::{fit, mix, through, Lens, Stand, V3};
 use crate::make::{Origin, Recipe};
 use crate::map::Map;
 use crate::marks::{self, Marks};
@@ -46,6 +46,10 @@ pub struct Now {
     pub dust: f32,
     /// 0 true color to 1 the look of the photos.
     pub photo: f32,
+    /// How often the focal length is doubled, against that of the lens each place is known with. -1: halved.
+    pub closer: f32,
+    /// More contrast than the picture has by itself, or less: 0 as it is, 1 half as much again, -1 a third less.
+    pub contrast: f32,
     /// How far we have gone to the side from the viewpoint of the place, and are turned, -1 to 1.
     pub aside: f32,
     /// How far the view leans to the right and up there, in degrees.
@@ -164,15 +168,15 @@ impl Flying {
         Self { plan, time: 0., enough: false, flights, since: 0., haste: 1., wanted_haste: 1. }.into()
     }
 
-    /// What somebody will see by this second of all flights over this land, as far as that is known. `at`: the middle of the
-    /// place; `size`: of the picture.
-    fn gaze(&self, time: f32, at: [f32; 2], size: [f32; 2]) -> Option<Gaze> {
+    /// What somebody will see by this second of all flights over this land, as far as that is known. `closer`: see
+    /// `Now`; `at`: the middle of the place; `size`: of the picture.
+    fn gaze(&self, closer: f32, time: f32, at: [f32; 2], size: [f32; 2]) -> Option<Gaze> {
         let (time, long) = (time - self.since, self.plan.track.long());
         if time < long {
-            return Some(self.plan.gaze(time, at, size));
+            return Some(self.plan.gaze_through(closer, time, at, size));
         }
         let next = self.flights.as_ref()?.after(long - self.time)?;
-        (time < long + next.track.long()).then(|| next.gaze(time - long, at, size))
+        (time < long + next.track.long()).then(|| next.gaze_through(closer, time - long, at, size))
     }
 
     /// Whether it is time to let it go dark.
@@ -1258,7 +1262,7 @@ impl Scene {
 
         // where we look
         let stand = self.fly(now).or(now.stand);
-        p.view = self.here.as_it_is.view;
+        p.view = through(self.here.as_it_is.view, now.closer);
         let size = self.screen.size.map(|n| n as f32);
         let (lens, up_) = match stand {
             Some((s, height)) => {
@@ -1343,7 +1347,7 @@ impl Scene {
         self.eye = eye;
         let sight = Sight { gaze: Gaze { eye, planes: lens.planes() }, high: up_, pixel, lamp, dt: now.dt };
         let flying = here.flight.as_ref();
-        let at = |time: f32| flying?.gaze(time, p.at, size);
+        let at = |time: f32| flying?.gaze(now.closer, time, p.at, size);
         let way = flying.map(|f| Way { now: f.since + f.time, at: &at });
         self.outcrops.choose(&self.gpu, &mut here.land, &sight, way);
         let rocky = |middle: V3, half: V3| self.outcrops.reach(middle, half);
@@ -1395,7 +1399,7 @@ impl Scene {
             ],
             white: four(white, 0.),
             size: [size[0], size[1], now.wind * now.wind * 0.0012, if blur > 0. { focus } else { 0. }],
-            sand: four(sand, blur * size[1]),
+            sand: four(sand, blur * size[1] * now.closer.exp2()),
             touch: [drawn.count as f32, drawn.reach, p.smoke, dusk],
             middle: [
                 drawn.middle[0],
@@ -1407,7 +1411,12 @@ impl Scene {
             slide: here.slides.as_ref().map_or([[0.; 4]; 2], |s| s.place(p.at)),
             face: [north[0], north[1], shift[0], shift[1]],
             shown: [now.light * light_after(self.fade), soft, 1. / drawn_at[0] as f32, 1. / drawn_at[1] as f32],
-            exact: [(exact[2] - f64::from(eye[2])) as f32, here.hollows[0], here.hollows[1], 0.],
+            exact: [
+                (exact[2] - f64::from(eye[2])) as f32,
+                here.hollows[0],
+                here.hollows[1],
+                (0.6 * now.contrast).exp2() - 1.,
+            ],
             marks: drawn.marks,
         };
         self.gpu.queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));

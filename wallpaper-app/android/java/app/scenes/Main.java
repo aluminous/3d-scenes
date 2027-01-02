@@ -26,7 +26,7 @@ import java.util.List;
 /** The picker: a picture of every scene, and the way to the privacy policy, which Google Play wants to be in the app. */
 public class Main extends Activity {
     /** wallpaper-app/privacy.html, as the site has it. */
-    private static final String PRIVACY = "https://aluminous.github.io/3d-scenes/everpane/privacy/";
+    private static final String PRIVACY = "https://aluminous.github.io/everpane/privacy/";
     private BaseAdapter cards;
 
     @Override protected void onCreate(Bundle b) {

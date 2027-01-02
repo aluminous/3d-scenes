@@ -25,9 +25,11 @@ const Q: [Quality; 4] = [
 /// What the viewer controls. `course` turns the whole flight to the right, in radians. `pace` is how fast it goes, 1 as by itself. `push` is the pace while
 /// time stands still, for as long as a hand pushes on.
 #[derive(Clone, Copy)]
-pub struct State { pub hour: f64, pub cover: f64, pub squalls: usize, pub seed: u32, pub yaw: f64, pub pitch: f64, pub alt: f64, pub t: f64, pub cx: f64, pub cz: f64, pub course: f64, pub pace: f64, pub push: f64 }
+pub struct State { pub hour: f64, pub cover: f64, pub squalls: usize, pub seed: u32, pub yaw: f64, pub pitch: f64, pub alt: f64, pub t: f64, pub cx: f64, pub cz: f64, pub course: f64, pub pace: f64, pub push: f64,
+    /// From the sea to the base of the clouds, in km. Change it with `raise_clouds`.
+    pub base: f64 }
 impl Default for State {
-    fn default() -> Self { State { hour: 15.8, cover: 0.5, squalls: 0, seed: 7, yaw: 0.0, pitch: -0.62, alt: 5.1, t: 40.0, cx: 0.0, cz: 0.0, course: 0.0, pace: 1.0, push: 0.0 } }
+    fn default() -> Self { State { hour: 15.8, cover: 0.5, squalls: 0, seed: 7, yaw: 0.0, pitch: -0.62, alt: 5.1, t: 40.0, cx: 0.0, cz: 0.0, course: 0.0, pace: 1.0, push: 0.0, base: State::BASE } }
 }
 
 /// One rain cloud: it towers up, rains itself out and fades.
@@ -61,7 +63,7 @@ pub struct Scene {
     trees: Buffer, lights: Buffer, n_lights: u32, chunks: Vec<land::Chunk>, houses: Vec<[f64; 3]>, land: [Pipe; 6], view: [f64; 3],
     /// How much of the resolution to draw, see `scale`, and whether that is less than the scene has by itself.
     share: (f64, bool), less: bool,
-    frame: u32, reset: bool, dice: u64, look: [f64; 5], prev: Option<(Globals, f64, f64)>, sh_front: usize, sh_at: [f32; 2], sh_next: Option<Globals>,
+    frame: u32, reset: bool, dice: u64, look: [f64; 6], prev: Option<(Globals, f64, f64)>, sh_front: usize, sh_at: [f32; 2], sh_next: Option<Globals>,
     cells: [Cell; 5], bolt: f64, met: Meteor, flocks: [[f64; 4]; 6],
 }
 
@@ -138,7 +140,7 @@ impl Scene {
         let mut me = Scene {
             thrift: false, share: (1.0, false), less: false, paused: false, calm: false,
             shadows: [0; 2].map(|_| gpu.tex(SHN, SHN, 1, HF, Wrap::Clamp)), quarter: gpu.tex(SHN, SHN / 4, 1, HF, Wrap::Clamp), trees: empty(), lights: empty(), format, s, level, pipes, slots, sized: None, groups: HashMap::new(),
-            n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt, s.course, s.pace], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
+            n_lights: 0, chunks: vec![], houses: vec![], land, view: [0.0; 3], frame: 0, reset: true, dice: (dice as u64 % 2147483647).max(1), look: [s.yaw, s.pitch, s.alt, s.course, s.pace, s.base], prev: None, sh_front: 0, sh_at: [0.0; 2], sh_next: None,
             cells: Default::default(), bolt: 6.0, met: Meteor { a: [0.0, 0.0, 1.0, 0.0], b: [0.0, 0.0, 1.0, 0.0], t: 7.0, ..Default::default() },
             flocks: std::array::from_fn(|i| { let i = i as f64; [(i * 2.63) % 5.0 - 2.5, -1.5 - (i * 1.71) % 4.5, -1.0 - (i * 0.37) % 1.1, i * 1.3 + 0.4] }), gpu,
         };
@@ -278,12 +280,12 @@ impl Scene {
 
     /// Up to five squalls, drifting with the clouds. `tx`: half the width of the view at distance 1, so they form inside
     /// the picture on any screen. Fills in g and returns the brightest lightning flash.
-    fn squalls(&mut self, dt: f64, yaw: f64, cam: [f64; 3], wx: f64, wz: f64, tx: f64, g: &mut Globals) -> f64 {
+    fn squalls(&mut self, dt: f64, yaw: f64, cam: [f64; 3], wx: f64, wz: f64, tx: f64, lift: f64, g: &mut Globals) -> f64 {
         let (mut any, mut fl) = (0.0f64, 0.0f64);
         let want = [0, 3, 5][self.s.squalls.min(2)];
         let fresh = self.cells.iter().all(|c| c.life == 0.0);
         let (fx, fz) = (yaw.sin(), -yaw.cos());
-        let near = (1.2 * cam[1] / (-self.s.pitch).max(0.2).tan()).max(4.8).min(13.0);
+        let near = (1.2 * (cam[1] - lift) / (-self.s.pitch).max(0.2).tan()).max(4.8).min(13.0);
         let at = |c: &Cell| { let (x, z) = (c.x + wx - cam[0], c.z + wz - cam[2]); [x * fx + z * fz, z * fx - x * fz] }; // how far ahead, how far to the right
         for i in 0..5 {
             let mut c = self.cells[i];
@@ -361,7 +363,7 @@ impl Scene {
         let look_h = |t: f64| 0.35 * (t * 0.011).sin(); // slow, wandering heading
         let (s, ease) = (&mut self.s, 1.0 - (-since * 6.0).exp());
         s.t += dt;
-        for (a, b) in self.look.iter_mut().zip([s.yaw, s.pitch, s.alt, s.course, if self.paused { s.push } else { s.pace }]) { *a += (b - *a) * ease; }
+        for (a, b) in self.look.iter_mut().zip([s.yaw, s.pitch, s.alt, s.course, if self.paused { s.push } else { s.pace }, s.base]) { *a += (b - *a) * ease; }
         let (heading, way) = (look_h(s.t) + self.look[3], since * 0.085 * self.look[4]);
         s.cz -= way * heading.cos();
         s.cx += way * heading.sin();
@@ -378,18 +380,19 @@ impl Scene {
         let tan = [ty * aspect, ty];
         let cam = [s.cx, self.look[2] + 0.08 * (t * 0.05).sin(), s.cz];
         let l = light(s.hour);
+        let lift = self.look[5] - State::BASE;
         let (wx, wz, hn) = (t * 0.021, t * 0.009, (s.hour + 12.0) % 24.0);
         let late = ss(9.5, 13.2, hn) * (1.0 - ss(16.0, 17.4, hn));
         self.meteor(dt, yaw, l.dark);
         let mut v = Globals::zeroed();
-        let flash = self.squalls(dt, yaw, cam, wx, wz, tan[0], &mut v);
+        let flash = self.squalls(dt, yaw, cam, wx, wz, tan[0], lift, &mut v);
         let (w, h, can) = (z.w, z.he, target.texture()); // a picture to keep may be larger than the surface
         let res = |w: u32, h: u32| [w as f32, h as f32];
         v = Globals {
             uCam: f(cam), uR: f(ur), uU: f(uu), uF: f(fw), uMoon: f(l.moon), uSid: (s.hour / 24.0 * 2.0 * PI) as f32, uDark: l.dark as f32, uMa: f(self.met.a), uMb: f(self.met.b), uTan: f(tan), uL: f(l.l), uSunD: f(l.l), uSun: f(l.sun), uLit: f(l.lit),
             uShade: f(l.shade), uBase: f(l.base), uHaze: f(l.haze), uZen: f(l.zen), uHor: f(l.hor), uGlow: l.glow as f32, uNight: l.night as f32, uW1: f([wx % WP, wz % WP]), uW2: f([wx * 0.93, wz * 0.93]), uT: t as f32,
             uCover: ((s.cover - 0.5) * if s.cover < 0.5 { 0.62 } else { 0.3 }) as f32, uFrame: (self.frame % 1024) as f32, uShC: self.sh_at, uCan: res(can.width(), can.height()), uLate: late as f32, uLamp: (ss(0.08, 0.55, l.night) * (1.0 - 0.35 * late)) as f32,
-            uRes: res(w, h), uBrush: Q[self.level].brush as f32, ..v
+            uRes: res(w, h), uBrush: Q[self.level].brush as f32, uLift: lift as f32, ..v
         };
 
         // the first frame after a while out of sight: the sun has moved, so the shadows cannot wait their turn
@@ -399,7 +402,8 @@ impl Scene {
         // weather and cloud shadows: a quarter of the shadow map each frame, swapped in when whole
         if full || step == 0 {
             let tx = 48.0 / SHN as f64;
-            self.sh_next = Some(Globals { uShC: [cam[0] + yaw.sin() * 15.0, cam[2] - yaw.cos() * 15.0].map(|v| (round(v / tx) * tx) as f32), ..v });
+            let slant = |i: usize| 0.5 * lift * l.l[i] / l.l[1].max(0.2); // where the light that meets the clouds, when they are higher, would reach the sea
+            self.sh_next = Some(Globals { uShC: [cam[0] + yaw.sin() * 15.0 - slant(0), cam[2] - yaw.cos() * 15.0 - slant(2)].map(|v| (round(v / tx) * tx) as f32), ..v });
             let to = self.slots[tW].clone().unwrap();
             self.full(e, |p| &p.wx, 0, &[&to.view], &v);
         }

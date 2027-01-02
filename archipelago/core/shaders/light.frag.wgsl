@@ -2,8 +2,6 @@ struct FragmentOutput {
     @location(0) o: vec4<f32>,
 }
 
-const CB: f32 = 1.25f;
-const CT: f32 = 4.75f;
 const SHR: f32 = 24f;
 const ZN: f32 = 0.2f;
 const ZF: f32 = 95f;

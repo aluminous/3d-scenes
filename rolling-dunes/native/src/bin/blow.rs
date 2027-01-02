@@ -4,7 +4,8 @@
 //!
 //!     blow again erg|pan OLD.f32 OUT STEPS [CELL X Y]…
 //!
-//! lays the bedrock of the scene under a land that was grown without it. With 0 STEPS only the finer squares are made.
+//! lays the bedrock of the scene under a land that was grown without it. With 0 STEPS only the finer squares are made, and with
+//! `ride` in their place small dunes are laid over it first (`core/src/riders.rs`).
 //!
 //!     blow bed erg|pan SEED OUT.f32
 //!
@@ -277,10 +278,15 @@ fn again(args: &[String]) {
     let (gpu, _) = open();
     let start = Instant::now();
     let works = Rc::new(Works::new(&gpu));
-    let steps: usize = steps.parse().expect("a number");
+    let ride = steps == "ride";
+    let steps: usize = if ride { 0 } else { steps.parse().expect("a number") };
     if steps == 0 {
         let land = recipe.lay([n; 2], cell, corner, true, &before.sands(), Floor::DEEP, 0.);
-        let land = Ground { red: before.red, ..land };
+        let mut land = Ground { red: before.red, ..land };
+        if ride {
+            land = made(&gpu, Making::ride(works.clone(), recipe.clone(), land));
+            write(&land, None, format!("{out}.f32"));
+        }
         return look(&gpu, Grown::new(&gpu, works, recipe, land), out, rest);
     }
     let mut begun = recipe.under(&before.sands(), &before.stone);
@@ -295,6 +301,17 @@ fn again(args: &[String]) {
     println!("{:.0} s", start.elapsed().as_secs_f32());
     write(&ground, None, format!("{out}.f32"));
     look(&gpu, Grown::new(&gpu, works, recipe, ground), out, rest);
+}
+
+/// What comes of a land in the making.
+fn made(gpu: &Gpu, mut making: Making) -> Ground {
+    loop {
+        if let Some(ground) = making.go_on(gpu, PIECE, usize::MAX) {
+            return ground;
+        }
+        wait(&gpu.device);
+        eprint!("\r{:3.0} %", making.share() * 100.);
+    }
 }
 
 /// Finer squares.
@@ -413,7 +430,7 @@ fn main() {
     let start = Instant::now();
     let works = Rc::new(Works::new(&gpu));
     let sand = std::env::var("SAND").map_or(Sand::Deep, |v| Sand::ALL[v.parse::<usize>().expect("a number")]);
-    let mut making = if seed == 0 && sand == Sand::Deep {
+    let making = if seed == 0 && sand == Sand::Deep {
         Making::new(works.clone(), Rc::new(Recipe::first(kind)))
     } else {
         let file: &[u8] = match kind {
@@ -424,13 +441,7 @@ fn main() {
     };
     let recipe = making.recipe.clone();
     println!("{card}: {:?}, {} rocks", recipe.bed, recipe.rocks.len());
-    let ground = loop {
-        if let Some(ground) = making.go_on(&gpu, PIECE, usize::MAX) {
-            break ground;
-        }
-        wait(&gpu.device);
-        eprint!("\r{:3.0} %", making.share() * 100.);
-    };
+    let ground = made(&gpu, making);
     println!("\r{:.0} s", start.elapsed().as_secs_f32());
     write(&ground, None, format!("{out}.f32"));
     look(&gpu, Grown::new(&gpu, works, recipe, ground), out, rest);

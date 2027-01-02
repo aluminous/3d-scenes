@@ -108,7 +108,7 @@ void main(){
     col+=uSun*sh*lin(vec3(.10,.72,.62))*max(rel,0.)*pow(max(dot(rd,uL)*.5+.5,0.),4.)*.22*calm*ruf;
     // --- reflection: sky, and the clouds standing in it
     vec3 n=normalize(vec3(wn.x,1.,wn.y)), rf=reflect(rd,n); rf.y=max(abs(rf.y),.03); float fr=.025+.80*pow(1.-max(dot(-rd,vec3(0,1,0)),0.),3.6);
-    vec2 cp=p.xz+rf.xz/rf.y*2.; float cl=smoothstep(.60,.74,textureLod(tW,(cp-uW1)/WP,0.).r+uCover)*smoothstep(.05,.16,rf.y); vec3 rs=mix(mix(uHor,uZen,sat(rf.y*1.5)),mix(uShade,uLit,.55*uGlow),cl*.75);
+    vec2 cp=p.xz+rf.xz/rf.y*(2.+uLift); float cl=smoothstep(.60,.74,textureLod(tW,(cp-uW1)/WP,0.).r+uCover)*smoothstep(.05,.16,rf.y); vec3 rs=mix(mix(uHor,uZen,sat(rf.y*1.5)),mix(uShade,uLit,.55*uGlow),cl*.75);
     col=mix(col,rs,fr*.62*mix(.6,1.,cs)*mix(1.12,.88,sat(ruf)));
     // --- sun glitter: a wavelet flashes when its tilt matches the angle between us and the sun. Dense in the sun's path, scattered beyond; sparks flare and die as two drifting patterns cross
     vec3 hv=normalize(normalize(vec3(uL.x,max(uL.y,.12),uL.z))-rd); vec2 tl=hv.xz/hv.y; float cov=exp(-dot(tl-wn*.5,tl-wn*.5)/mix(.028,.055,sat(ruf))), wide=exp(-dot(tl,tl)/.16);

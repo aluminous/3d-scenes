@@ -1,6 +1,8 @@
-# Wallpaper app
+<img src="brand/icon.svg" alt="" width="96">
 
-Everpane, one Android app that holds the scenes as live wallpapers. Pick a scene, change its settings while it plays, and set it.
+# Everpane as live wallpapers
+
+The scenes of [Everpane](../README.md) as wallpapers. On Android it is one app that holds them all: pick a scene, change its settings while it plays, and set it. The Mac has an early version in `macos/`, from the same parts.
 
 - `INTERFACE.md` what a scene must offer. `SCENES.md` what is particular about each scene, and what phone graphics drivers get wrong.
 - `scenes/` one small library per scene: its core from the scene's own folder, plus a few lines that map its calls. `scenes/test` is a pretend scene that shows every input.
@@ -11,7 +13,8 @@ Everpane, one Android app that holds the scenes as live wallpapers. Pick a scene
 - `macos/extension/` a trial of the scenes as a real wallpaper on a Mac, lock screen included, through a private interface. See its README.
 - `tools/panel.py` puts the page with the controls together, for the app, for a Mac and for the test of the controls.
 - `tools/pictures.py` draws a scene library on a computer, through the same calls the app makes.
-- `privacy.html` Everpane's privacy policy. `.github/pages/pages.py` publishes it at https://aluminous.github.io/3d-scenes/everpane/privacy/, the address Google Play has and the line under the app's pictures (`Main.java`) opens. Whoever changes what the app stores, reads or sends changes it too.
+- `brand/` the icon, the banner, which Google Play and the repository's README show, and `social.png`, made from it for links to the repository. The app's own icon is `android/res/drawable/icon.xml`: change both.
+- `privacy.html` Everpane's privacy policy. `.github/pages/pages.py` publishes it at https://aluminous.github.io/everpane/privacy/, the address Google Play has and the line under the app's pictures (`Main.java`) opens. Whoever changes what the app stores, reads or sends changes it too.
 
 ## Build
 
@@ -51,20 +54,16 @@ adb install -r out/scenes-arm64-v8a-signed.apk
 
 - **Never commit the plain files.** `.gitignore` has them. After a change to one, `git secret hide` encrypts it again. A key that was ever pushed plain is lost, even if the commit is removed.
 - **Another person:** import their public GPG key, then `git secret reveal`, `git secret tell THEIR@ADDRESS`, `git secret hide`, and commit `.gitsecret` and the `.secret` files. Their name and address become public that way.
-- **GitHub** has a GPG key of its own, `aluminous CI`, as the secret `CI_GPG_PRIVATE_KEY` of the environment `release`, which only `main` can use. Only the job `sign` sees it.
-- **Another app:** a personal account has no secrets for all of its repositories, so each needs its own copy of CI's key. In the other repository, make an environment `release` for `main` only and run `git secret tell ci@aluminous.invalid`. Then, where CI's private key is in the keyring:
-
-```sh
-gpg --armor --export-secret-key ci@aluminous.invalid | gh secret set CI_GPG_PRIVATE_KEY --env release --repo aluminous/OTHER-REPOSITORY
-```
-
-If the apps move into a GitHub organization, this can become one secret of the organization.
+- **GitHub** has a GPG key of its own, `aluminous CI`, as the secret `CI_GPG_PRIVATE_KEY` of the environment `release`, which only `main` can use. Only the job `release / Sign` sees it.
+- **Another app:** what GitHub does after the build, signing and sending to Play, is a workflow that other apps can use, too: [aluminous/actions](https://github.com/aluminous/actions#android-release) says how to set one up.
 
 ## Google Play
 
-After each build on `main` the job `publish` puts the signed bundle on Google Play as a draft for the internal testers, with the text of `android/release-notes.txt` as what is new (at most 500 characters; change it along with what testers should know). The draft takes the place of the one before. **Nobody gets it until it is rolled out by hand** in Play Console, under Internal testing.
+**What is merged into `main` goes to the internal testers**: after each build there the job `release / Publish to internal testers` rolls the signed bundle out on Google Play, with the text of `android/release-notes.txt` as what is new (at most 500 characters; change it along with what testers should know). Nothing goes to production this way. A newer merge cancels the run before it, so that of several in a row only the last goes out.
 
-`android/play.py` does the upload. GitHub has no key for it: Google lets in the environment `play` of this repository, which only `main` can use, as a service account. That account may only release Everpane to testing tracks. The environment's variables `PLAY_IDENTITY_PROVIDER` and `PLAY_SERVICE_ACCOUNT` say where to sign in and as whom; neither is a secret. To stop it, take the service account out of Play Console's users.
+Google takes only drafts from outside for an app that it still counts as a draft itself. Should it do so here, that job leaves one, in the place of the one before, and it is rolled out by hand in Play Console, under Internal testing. The run's page says which it was.
+
+GitHub has no key for Google: Google lets in the environment `play` of this repository, which only `main` can use, as a service account. That account may only release Everpane to testing tracks. The environment's variables `PLAY_IDENTITY_PROVIDER` and `PLAY_SERVICE_ACCOUNT` say where to sign in and as whom; neither is a secret. To stop it, take the service account out of Play Console's users.
 
 ## By hand
 

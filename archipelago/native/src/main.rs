@@ -1,6 +1,6 @@
 //! Draws the scene without a window, for comparing pictures and timing.
 //! native w h level hour squalls pitch dice "frames x dt,..." out.png [timed frames]
-//! Environment: DPR=2.625 sets the screen density, THRIFT=1 draws the clouds every other frame, SHARE=0.5 draws at half the resolution, with NATIVE=1 half of all pixels along an edge, TURN=0.1 looks to the side, that far a second.
+//! Environment: DPR=2.625 sets the screen density, THRIFT=1 draws the clouds every other frame, SHARE=0.5 draws at half the resolution, with NATIVE=1 half of all pixels along an edge, BASE=2.5 hangs the clouds that many km high, TURN=0.1 looks to the side, that far a second.
 use archipelago::{wgpu, Gpu, Scene, State};
 use std::time::Instant;
 use wgpu::*;
@@ -14,7 +14,8 @@ async fn run() {
     let n = |i: usize| a[i].parse::<f64>().unwrap();
     let headless::Card { device, queue, name, backend, .. } = headless::open(Features::empty(), Features::empty(), |most, _| Limits::downlevel_webgl2_defaults().using_resolution(most));
     let t = Instant::now();
-    let s = State { hour: n(4), ..Default::default() };
+    let mut s = State { hour: n(4), ..Default::default() };
+    s.raise_clouds(env("BASE", State::BASE));
     let mut scene = Scene::new(Gpu::new(device, queue), s, n(3) as usize, TextureFormat::Rgba8Unorm, n(7) as u32).await;
     scene.s.pitch = n(6);
     scene.thrift = env("THRIFT", 0.0) > 0.0;
