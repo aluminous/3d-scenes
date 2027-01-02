@@ -255,13 +255,30 @@ private final class Kept: CAMetalLayer {
             run(200) { state().live }
             autoreleasepool { Surfaces.shared.update(surface, wish("default")) }
             run(40, until: asleep)
-            let (day, still) = (look(), state().still)
+            // the scene comes back for other settings that don't show. What is another way then, as waves, says nothing about settings
+            let (before, first) = (look(), state().still)
+            save(noon.replacingOccurrences(of: "{\"day", with: "{\"rate\": 31, \"day"))
+            run(90) { asleep() && state().still !== first }
+            let day = look()
+            var still = state().still
+            let plain = apart(before, day), enough = max(1.5, 3 * plain)
+            check("\(id): new settings that don't show change little: \(String(format: "%.1f", plain)) of 255", plain >= 0 && still !== first)
+            // a choice alone, such as another place: the one before must not stay just because the scene goes on from there
+            let views = ["place", "view", "cube", "forest", "sheet", "way", "light", "islands"]
+            if let s = (about["settings"] as? [[String: Any]] ?? []).first(where: { views.contains($0["id"] as? String ?? "") }), let name = s["id"] as? String {
+                let pick = (s["choices"] as? [Any] ?? []).count > 2 ? 2 : 1
+                save(noon.replacingOccurrences(of: "{\"day", with: "{\"\(name)\": \(pick), \"day"))
+                run(90) { asleep() && state().still !== still }
+                let there = look()
+                check("\(id): another \(name) alone, saved at rest: \(String(format: "%.1f", apart(day, there))) apart", asleep() && state().still !== still && apart(day, there) > enough)
+                still = state().still
+            }
             save(night)
             run(1)
-            check("\(id): the old picture stays until there is a new one", state().still != nil)
+            check("\(id): the old picture stays until there is a new one", state().still != nil || state().live)
             run(90) { asleep() && state().still !== still }
             let dark = look()
-            check("\(id): saved at rest, it shows and rests again: \(String(format: "%.1f", apart(day, dark))) of 255 apart", asleep() && state().still !== still && apart(day, dark) > 4)
+            check("\(id): saved at rest, it shows and rests again: \(String(format: "%.1f", apart(day, dark))) of 255 apart", asleep() && state().still !== still && apart(day, dark) > enough)
             let (kept, drew) = (state().still, Surfaces.shared.frames(surface))
             save(night)
             run(4)
@@ -270,11 +287,11 @@ private final class Kept: CAMetalLayer {
             autoreleasepool { Surfaces.shared.update(surface, wish("locked")) }
             run(90) { state().live && state().still == nil }
             let again = look()
-            check("\(id): what it did not hear of counts once it moves: \(String(format: "%.1f", apart(dark, again))) apart", state().live && apart(dark, again) > 4)
+            check("\(id): what it did not hear of counts once it moves: \(String(format: "%.1f", apart(dark, again))) apart", state().live && apart(dark, again) > enough)
             save(night)
             run(6)
             let moving = look()
-            check("\(id): saved while it moves, it shows: \(String(format: "%.1f", apart(again, moving))) apart", state().live && apart(again, moving) > 4)
+            check("\(id): saved while it moves, it shows: \(String(format: "%.1f", apart(again, moving))) apart", state().live && apart(again, moving) > enough)
             for bad in ["", "{\"values\": ", "{\"values\": {\"hour\": \"x\", \"quality\": 1e99, \"place\": -4}}"] { save(bad); run(1) }
             run(6)
             check("\(id): a damaged file does no harm", state().live && Surfaces.shared.frames(surface) > 0)

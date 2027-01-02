@@ -36,6 +36,8 @@ impl Scene {
     /// Whether its scene.json names this input.
     pub fn uses(&self, name: &str) -> bool { self.json["uses"].as_array().is_some_and(|u| u.iter().any(|v| v == name)) }
     pub fn about(&self) -> &str { self.json["about"].as_str().unwrap_or("") }
+    /// For how many seconds it draws itself until its picture is complete.
+    pub fn begins(&self) -> f32 { self.json["begins"].as_f64().unwrap_or(0.0).clamp(0.0, 60.0) as f32 }
     /// What can be done by hand, in words.
     pub fn by_hand(&self) -> String {
         let can = |w: &str| self.hands.iter().any(|h| h == w);

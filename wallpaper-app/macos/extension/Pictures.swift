@@ -116,7 +116,7 @@ private final class Shared {
     private func doze() {
         guard let layer = inUse.first?.layer else { return }
         if places.values.contains(where: { $0.stand == nil }) { return }
-        if player_frames(player) == 0 { drowse(); return } // still loading
+        if !player_rests(player) { drowse(); return } // still loading, or not yet done with its picture
         round += 1
         // in the size in which the scene draws, which may be smaller than the display: the same pixels as in its layer, which the system stretches in the same way
         let round = round, size = layer.drawableSize, (w, h) = (Int(size.width), Int(size.height))

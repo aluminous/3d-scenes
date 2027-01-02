@@ -79,6 +79,8 @@ Please use wgpu 31 if nothing speaks against it. Another version works, but need
 
 `uses` lists the inputs the scene reads, `rays` if it can trace them, `baked` if it can bake light with them, `gsr2` if it can use that, and `hdr` if it goes beyond white. Four words say what can be done by hand: `look`, `zoom`, `walk` (the app shows a thumb stick) and `fly` (buttons for up and down); the app leaves out controls and sensors that nothing uses. `color` fills the screen while the scene loads. At most 16 settings: a slider gives its value, a choice gives its index. Quality, frame rate and time of day are the app's own settings.
 
+`begins`, if given, says for how many seconds the scene draws itself before one's eyes until its picture is complete, as the unfinished city does. A Mac lets it finish before the wallpaper comes to rest.
+
 **The common controls** are made from `sections`, `theme` and `live`, which can be left out. They are the same in the app and on the scene's web page. (The two examples here are parts of one file.)
 
 ```json

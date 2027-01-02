@@ -60,6 +60,8 @@ struct State {
     fresh: bool, // has come into sight since the last frame
     resumed: bool, // the same, but goes on where it was
     tempo: Tempo,
+    begins: f32, // seconds that the scene takes until its picture is complete
+    young: f32, // how many of them are left
     covered: bool, // behind something blurred, such as the app drawer
     still: Option<PathBuf>, // where to keep the last picture
     quit: bool,
@@ -131,7 +133,7 @@ impl Player {
         let now = Instant::now();
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
-                window: None, id: 0, held: 0, visible: false, fresh: false, resumed: false, tempo: Tempo::default(), covered: false, still: None, quit: false, rest: false, dozing: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
+                window: None, id: 0, held: 0, visible: false, fresh: false, resumed: false, tempo: Tempo::default(), begins: 0.0, young: 0.0, covered: false, still: None, quit: false, rest: false, dozing: false, look: Look::default(), clock: Clock { hour: 12.0, rate: 0.0, at: now },
                 motion: Motion::default(), sensed: now, page: 0.5, touch: [0.0; 3], screen: f32::MAX, headroom: 1.0, hands: None, frames: 0, watch: false, tally: Tally::new(), extras: None, problem: None, loss: None, wanted: Vec::new(), others: Vec::new(),
             }),
             wake: Condvar::new(),
@@ -176,6 +178,10 @@ impl Player {
     pub fn doze(&self) { self.change(|s| s.dozing = true) }
     /// Loads the scene again, even if it is to be at rest, for example to draw in another size.
     pub fn wake(&self) { self.change(|s| { s.dozing = false; s.tempo.settle(); s.tempo.again(); }) }
+    /// For a scene that draws itself before one's eyes: so many seconds after it has loaded it may come to rest, and not before.
+    pub fn begins(&self, seconds: f32) { self.change(|s| s.begins = seconds) }
+    /// Nothing is drawn, and the picture is complete, or nobody sees it.
+    pub fn rests(&self) -> bool { let s = self.shared.lock(); s.frames > 0 && (!s.visible || s.young <= 0.0 && s.tempo.rests()) }
     /// The picture that it shows just now, `width` * `height` * 4 bytes, even while it is out of sight. None if that takes longer than `patience`, as while it loads.
     pub fn picture(&self, width: u32, height: u32, patience: Duration) -> Option<Vec<u8>> {
         let (to, from) = channel();
@@ -364,7 +370,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
             }
             s = shared.lock();
             (drawn, watched, seen, busy, latest) = (0, false, None, None, None);
-            if scene.is_some() { next = Instant::now(); }
+            if scene.is_some() { (next, s.young) = (Instant::now(), s.begins); }
             else {
                 failures += 1;
                 hopeless |= tried == 0;
@@ -395,6 +401,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         last = Some(now);
         let covered = s.covered;
         // while somebody moves around in it, it does as it is told
+        if s.young > 0.0 { s.tempo.keep_going(); }
         let speed = if s.hands.is_some() { Some(1.0) } else { s.tempo.next(dt) };
         let fps = even(look.fps, s.screen).min(s.screen);
         let step = Duration::from_secs_f32(1.0 / fps);
@@ -407,6 +414,7 @@ fn draw(shared: &Shared, api: &'static Api, color: [f32; 3], files: &Files) {
         let real = dt;
         // never 0 but for the first: see tempo.rs
         let dt = dt * speed;
+        s.young = (s.young - dt).max(0.0);
         let (part, native) = share.next(look.resolution, look.most, covered);
         let (tilt, down) = s.motion.next(real);
         let moves = s.hands.as_mut().map_or(Moves::default(), |h| h.next(dt).after(&missed));

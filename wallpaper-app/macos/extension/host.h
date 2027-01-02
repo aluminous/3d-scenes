@@ -27,6 +27,8 @@ void player_hide(ScenePlayer *_Nonnull);
 void player_doze(ScenePlayer *_Nonnull);
 /// Loads the scene again though it is at rest.
 void player_wake(ScenePlayer *_Nonnull);
+/// It has come to rest with its picture complete, or nobody sees it.
+bool player_rests(ScenePlayer *_Nonnull);
 /// How many pictures a second the display shows.
 void player_pace(ScenePlayer *_Nonnull, float screen);
 /// Writes what it shows in the first layer just now as BGRA, stretched to that size, `row` bytes from one line to the next. False if that takes more than `patience` seconds, as while it loads.

@@ -47,6 +47,7 @@ impl Host {
         let crash = CString::new(files.with_extension("crash").to_string_lossy().as_bytes()).unwrap_or_default();
         let player = Player::new(scene.library.to_string_lossy().into_owned(), scene.color, Files { crash, keep: CString::default() });
         player.still(Some(files.clone()));
+        player.begins(scene.begins());
         let first = Chosen::first(&scene);
         player.look(Look { fps: first.rate, ..first.look });
         Host { player, scene, now: Mutex::new((first, 12.0)), screen: Mutex::new(60.0), files, trial: Mutex::new(Trial::Not) }
@@ -135,6 +136,8 @@ pub unsafe extern "C" fn player_hide(p: *const Host) { (*p).player.show(false) }
 pub unsafe extern "C" fn player_doze(p: *const Host) { (*p).trial(false); (*p).player.doze() }
 #[no_mangle]
 pub unsafe extern "C" fn player_wake(p: *const Host) { (*p).player.wake() }
+#[no_mangle]
+pub unsafe extern "C" fn player_rests(p: *const Host) -> bool { (*p).player.rests() }
 #[no_mangle]
 pub unsafe extern "C" fn player_pace(p: *const Host, screen: f32) { (*p).pace(screen) }
 #[no_mangle]

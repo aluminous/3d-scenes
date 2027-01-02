@@ -3,6 +3,7 @@
   "name": "The unfinished city",
   "about": "A city without end in pencil and ink, drawn sheet by sheet as you watch.",
   "color": "#edece9",
+  "begins": 7,
   "uses": ["hour", "page", "tilt", "look", "zoom", "walk", "fly", "resolution"],
   "theme": { "ink": "#1b1b1e", "paper": "#ecebe8", "accent": "#8a8883", "round": 4 },
   "settings": [
