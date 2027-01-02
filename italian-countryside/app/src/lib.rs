@@ -40,6 +40,7 @@ const LEAST: f32 = 0.6;
 /// What the scene goes on with when it is made again for another quality.
 pub struct Moment {
     engine: italian_countryside::Moment,
+    chosen: (usize, bool),
     view: usize,
     took: bool,
 }
@@ -111,12 +112,12 @@ impl Wallpaper {
 
     /// Ends this scene. The next one goes on from where the visitor is.
     pub fn leave(self) -> Moment {
-        Moment { view: self.view, took: self.took, engine: self.engine.leave() }
+        Moment { chosen: self.chosen, view: self.view, took: self.took, engine: self.engine.leave() }
     }
 
-    /// Takes up what another one has left.
+    /// Takes up what another one has left. If something else is chosen by now, the first frame sees to that.
     pub fn go_on(&mut self, from: Moment) {
-        (self.view, self.took) = (from.view, from.took);
+        (self.chosen, self.view, self.took) = (from.chosen, from.view, from.took);
         self.engine.go_on(from.engine);
     }
 
