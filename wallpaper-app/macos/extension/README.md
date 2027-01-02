@@ -78,6 +78,8 @@ Memory in `--check`, in MB:
 | Cube of sea, moving | 604 | 307 | 298 to 326 |
 | Cube of sea, at rest | 290 | 147 | 56, and 76 after it has been locked |
 
+As the real wallpaper on the same two displays, the windy hill took 104 MB at rest, after the scene had been loaded and closed three times, 32 MB of that for the picture that stays. Before the scene was closed at rest it was 708 MB. The most that it took at any moment, the preview in System Settings included, was 1482 MB.
+
 Not tried yet: the screen saver, changing Spaces, connecting and disconnecting a display, sleep, a return to it after 15 minutes with another wallpaper, HDR, power in watts, and a comparison by eye with the web version. Nobody has looked for grey frames in a recording either.
 
 What a real app would need next: something that restarts the agent, a signature that other Macs accept, and less memory while it moves (the windy hill takes more than a gigabyte in 4K).
