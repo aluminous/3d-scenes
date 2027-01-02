@@ -1,4 +1,12 @@
-/* What a window on a Mac changes about android/panel.html: its title has the name, and `desktop=1` makes a wallpaper. */
-h1>span,#use{display:none!important}
+/* What a window on a Mac changes about android/panel.html: its title has the name, and only the app has more scenes and can save, see phone.js. */
+h1>span,[hidden]{display:none!important}
+header>h1{flex:1}
+header>button{cursor:pointer}
+#use:disabled{cursor:default;background:color-mix(in srgb,var(--paper) 90%,transparent);color:color-mix(in srgb,var(--ink) 70%,transparent)}
+#scenes,#note{font:inherit;color:var(--ink);background:color-mix(in srgb,var(--paper) 90%,transparent);border:0;border-radius:var(--round);min-height:44px;padding:6px 16px}
+#scenes::before{content:"‹";margin-right:8px}
+#note{position:absolute;right:0;top:52px;min-height:36px;font-size:14px}
+header :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#speed{position:fixed;left:20px;top:68px;padding:8px 12px;border-radius:10px;background:#0008;color:#fff;font-size:13px;font-variant-numeric:tabular-nums;white-space:pre-line;pointer-events:none}
 .word{top:12px}
 body{cursor:default}

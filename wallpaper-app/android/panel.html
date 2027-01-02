@@ -43,7 +43,7 @@ body.aside header{display:none}
   /** Where touches are for the controls. All others go to the scene. */
   const tell = () => {
     const boxes = [];
-    for (const e of document.querySelectorAll(".sheet, .bar, .back, .ask, .help, #use")) {
+    for (const e of document.querySelectorAll(".sheet, .bar, .back, .ask, .help, header > button")) {
       const b = e.getBoundingClientRect();
       if (b.width && b.height) boxes.push(b.left, b.top, b.right, b.bottom);
     }

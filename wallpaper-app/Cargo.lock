@@ -1262,6 +1262,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "png",
+ "scenes-settings",
  "serde_json",
  "shell",
 ]

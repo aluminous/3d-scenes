@@ -4,6 +4,7 @@
 <dict>
 	<key>CFBundleDisplayName</key><string>Everpane</string>
 	<key>CFBundleExecutable</key><string>Everpane</string>
+	<key>CFBundleIconFile</key><string>Everpane</string>
 	<key>CFBundleIdentifier</key><string>us.alumino.everpane</string>
 	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 	<key>CFBundleName</key><string>Everpane</string>
@@ -11,6 +12,8 @@
 	<key>CFBundleShortVersionString</key><string>0.1</string>
 	<key>CFBundleVersion</key><string>1</string>
 	<key>LSMinimumSystemVersion</key><string>27.0</string>
-	<key>LSUIElement</key><true/>
+	<key>LSApplicationCategoryType</key><string>public.app-category.entertainment</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

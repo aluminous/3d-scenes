@@ -5,6 +5,7 @@ edition = "2021"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 shell = { path = "../shell" }
+scenes-settings = { path = "settings" }
 serde_json = "1"
 png = "0.18"
 block2 = "0.6"

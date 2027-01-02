@@ -82,7 +82,7 @@ impl Chosen {
         json!({ "values": v, "refuses": no })
     }
     /// The same for a file: also what does not count just now.
-    fn values(&self, scene: &Scene) -> Map<String, Value> {
+    pub fn values(&self, scene: &Scene) -> Map<String, Value> {
         let mut v = Map::new();
         for (s, now) in scene.settings.iter().zip(self.look.settings) { v.insert(s.id.clone(), json!(now)); }
         if scene.uses("hour") { v.insert("day".into(), json!(self.day)); v.insert("hour".into(), json!(self.hour)); }

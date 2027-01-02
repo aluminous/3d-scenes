@@ -1,6 +1,7 @@
 //! Scenes out of sight: whether they draw at all, and how fast. Runs in a process of its own for each scene.
-use crate::{files, Options, Scene};
-use shell::{abi::*, bench::{without, Bench, Case, NO_METALFX, NO_RAYS}, player::library};
+use crate::Options;
+use scenes_settings::Scene;
+use shell::{abi::*, player::Files, bench::{without, Bench, Case, NO_METALFX, NO_RAYS}, player::library};
 use std::ffi::{c_char, c_void, CStr};
 use std::time::Instant;
 
@@ -13,7 +14,7 @@ fn text(fill: impl FnOnce(*mut c_char, usize)) -> String {
 
 /// The scene at each quality, by night, with every setting at each of its choices or at both ends, and with the extras that it can do.
 pub fn check(scene: &Scene, o: &Options) -> bool {
-    let api = match library(&scene.library()) { Ok(a) => a, Err(e) => { println!("{:16} {e}", scene.id); return false; } };
+    let api = match library(&scene.library.to_string_lossy()) { Ok(a) => a, Err(e) => { println!("{:16} {e}", scene.id); return false; } };
     let [w, h] = o.size.unwrap_or([1280, 800]);
     let plain = o.settings(scene);
     let hour = o.hour.unwrap_or(12.0);
@@ -125,7 +126,7 @@ fn save(file: &str, w: u32, h: u32, rgba: &[u8]) -> Result<(), Box<dyn std::erro
 
 pub fn bench(scene: &Scene, o: &Options) -> bool {
     let [w, h] = o.size.unwrap_or([2560, 1600]);
-    let mut b = match Bench::open(&scene.library(), files(), w, h, 2.0) { Ok(b) => b, Err(e) => { println!("{:16} {e}", scene.id); return false; } };
+    let mut b = match Bench::open(&scene.library.to_string_lossy(), Files::default(), w, h, 2.0) { Ok(b) => b, Err(e) => { println!("{:16} {e}", scene.id); return false; } };
     let mut well = true;
     for quality in o.quality.map_or(0..3, |q| q..q + 1) {
         match b.measure(&Case { quality, hour: o.hour.unwrap_or(12.0), settings: o.settings(scene), extras: o.extras }, o.seconds.unwrap_or(1.5)) {
