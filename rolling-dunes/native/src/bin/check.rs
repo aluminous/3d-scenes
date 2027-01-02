@@ -22,6 +22,8 @@ const STILL: Now = Now {
     wind: 0.,
     dust: 0.25,
     photo: 1.,
+    closer: 0.,
+    contrast: 0.,
     aside: 0.,
     lean: [0.; 2],
     stand: None,

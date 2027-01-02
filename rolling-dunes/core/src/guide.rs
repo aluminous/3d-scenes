@@ -13,11 +13,13 @@ pub struct Guide {
     camera: Option<Camera>,
     /// There always is somebody, as on the page, which knows no home screens. When a film ends they stay where it has led them.
     roams: bool,
+    /// Through which lens they look: `closer` of `Now`.
+    closer: f32,
 }
 
 impl Guide {
     pub fn new(roams: bool) -> Self {
-        Self { film: Film::default(), camera: None, roams }
+        Self { film: Film::default(), camera: None, roams, closer: 0. }
     }
 
     /// How the camera moves by itself, as long as nobody has taken over.
@@ -28,6 +30,11 @@ impl Guide {
     /// Whether a hand has taken over, and we are wherever that has gone.
     pub fn taken(&self) -> bool {
         self.camera.as_ref().is_some_and(|c| !c.led())
+    }
+
+    /// They look through another lens from now on, so a hand turns the view more or less: `closer` of `Now`.
+    pub fn zoom(&mut self, closer: f32) {
+        self.closer = closer;
     }
 
     /// `size`: of the picture.
@@ -85,6 +92,7 @@ impl Guide {
         let acts = m.turns() || m.travels() || m.pan != [0.; 2] || m.zoom != 1. || m.tap[2] >= 2.;
         let own = self.camera.is_some() || acts;
         let mut camera = self.camera.take().unwrap_or_else(|| there(scene));
+        camera.zoom(self.closer);
         scene.obey(m, &mut camera, dt, glide);
         self.camera = own.then_some(camera);
     }

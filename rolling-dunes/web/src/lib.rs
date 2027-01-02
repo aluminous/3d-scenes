@@ -4,6 +4,7 @@ use canvas::{Canvas, Reports};
 use controls::{page_hands, page_panel, Beat, Hands, Pace, Panel};
 use rolling_dunes::film::Ride;
 use rolling_dunes::guide::Guide;
+use rolling_dunes::lens::closer;
 use rolling_dunes::make::{Origin, Sand};
 use rolling_dunes::places::PLACES;
 use rolling_dunes::resolution::Resolution;
@@ -82,6 +83,9 @@ struct Asked {
     wind: f32,
     dust: f32,
     photo: f32,
+    /// How many times as long the lens is as that of the place, and the contrast, from -100 to 100.
+    focal: f32,
+    contrast: f32,
     day: Day,
     /// The number of the land, 0 is the one that the scene came with; and how much sand lies there: 0 hides all ground.
     seed: u32,
@@ -124,6 +128,8 @@ impl Dunes {
             wind: 0.5,
             dust: 0.25,
             photo: 1.,
+            closer: 0.,
+            contrast: 0.,
             aside: 0.,
             lean: [0.; 2],
             stand: None,
@@ -140,6 +146,8 @@ impl Dunes {
             wind: now.wind,
             dust: now.dust,
             photo: now.photo,
+            focal: 1.,
+            contrast: 0.,
             day: Day::Fixed,
             seed: 0,
             sand: 0,
@@ -254,6 +262,7 @@ impl Dunes {
         }
         let moves = self.hands.next(seconds);
         self.tapped |= moves.tap[2] == 1.;
+        self.guide.zoom(self.now.closer);
         self.guide.obey(&mut self.scene, &moves, seconds, !self.calm);
         self.now.dt = if moves.pause > 0 { PAUSE } else { seconds };
         self.follow(seconds, moves.pause > 0);
@@ -295,6 +304,8 @@ impl Panel for Dunes {
             "dust" => a.dust = value.clamp(0., 1.),
             // 1: as a photo shows it, 0: colors as they are
             "look" => a.photo = if value < 0.5 { 1. } else { 0. },
+            "focal" => a.focal = value.clamp(0.5, 3.),
+            "contrast" => a.contrast = value.clamp(-100., 100.),
             "camera" => {
                 let ride = [Ride::Not, Ride::Here, Ride::Tour][(value as usize).min(2)];
                 self.guide.choose(&self.scene, ride, a.hour);
@@ -336,6 +347,8 @@ impl Panel for Dunes {
             "wind" => a.wind,
             "dust" => a.dust,
             "look" => 1. - a.photo,
+            "focal" => a.focal,
+            "contrast" => a.contrast,
             "camera" => match self.guide.ride() {
                 Ride::Not => 0.,
                 Ride::Here => 1.,
@@ -411,6 +424,9 @@ impl Dunes {
         self.now.hour = (self.now.hour + way * share(3.)).rem_euclid(24.);
         for (is, to) in [(&mut self.now.wind, a.wind), (&mut self.now.dust, a.dust), (&mut self.now.photo, a.photo)] {
             *is += (to - *is) * share(2.);
+        }
+        for (is, to) in [(&mut self.now.closer, closer(a.focal)), (&mut self.now.contrast, a.contrast / 100.)] {
+            *is += (to - *is) * share(6.);
         }
     }
 

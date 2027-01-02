@@ -39,6 +39,17 @@ pub fn fit(pitch: f32, size: [f32; 2]) -> f32 {
     (pitch.to_radians().tan() * size[1] / size[0].max(size[1]).max(1.)).atan().to_degrees()
 }
 
+/// The angle that the longer side of the picture takes through another lens, in degrees. `view`: through the one that a place is
+/// known with; `closer`: how often the focal length doubles, or halves if it is less than 0.
+pub fn through(view: f32, closer: f32) -> f32 {
+    2. * ((view.to_radians() / 2.).tan() / closer.exp2()).atan().to_degrees()
+}
+
+/// `closer` of `Now` for the setting "Focal length": so many times as long as the lens of the place.
+pub fn closer(times: f32) -> f32 {
+    times.clamp(0.5, 3.).log2()
+}
+
 /// So much sand, in meters, the longer side of a picture shows where it is nearest to the eye. With less of it the largest
 /// grains look like pebbles.
 const SAND: f32 = 0.0265;
@@ -150,6 +161,16 @@ mod tests {
         assert!(Lens::new([0.; 3], 30., 20., 50., [1080., 2340.])
             .strike(&land, [500.; 2], [0., 0., 1.], 0., 1000.)
             .is_none());
+    }
+
+    /// A lens twice as long shows everything twice as large, and one as long as before the same picture.
+    #[test]
+    fn a_longer_lens_shows_things_larger() {
+        for p in PLACES {
+            assert!((through(p.view, 0.) - p.view).abs() < 1e-3);
+            let wide = |closer: f32| (through(p.view, closer).to_radians() / 2.).tan();
+            assert!((wide(0.) / wide(1.) - 2.).abs() < 1e-3 && (wide(-1.) / wide(0.) - 2.).abs() < 1e-3);
+        }
     }
 
     /// Grains get as large in a tall picture as in a wide one, at the viewpoint and at the end of a flight.

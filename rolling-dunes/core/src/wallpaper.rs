@@ -4,6 +4,7 @@ use crate::day::Round;
 use crate::film::Ride;
 use crate::gpu::Gpu;
 use crate::guide::Guide;
+use crate::lens::closer;
 use crate::make::{Origin, Sand};
 use crate::places::PLACES;
 use crate::plume::Chance;
@@ -20,8 +21,8 @@ pub struct Input<'a> {
     pub dt: f32,
     /// From 0 to 24.
     pub hour: f32,
-    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, camera, land, sand, and
-    /// whether the hour is left to chance.
+    /// In the order of `wallpaper/scene.json`: the place, wind, dust, look, camera, land, sand,
+    /// whether the hour is left to chance, the focal length and the contrast.
     pub settings: &'a [f32],
     /// Which home screen is shown, from 0, the first, to 1, the last. 0.5 if that is not known.
     pub page: f32,
@@ -51,11 +52,13 @@ pub struct Wallpaper {
     lucky: Option<f32>,
     /// Knows which one is next, if there is to be another one each time.
     round: Round,
-    /// What is followed a little behind: page, tilt, wind, dust.
+    /// What is followed a little behind: page, tilt, wind, dust, focal length, contrast.
     page: f32,
     tilt: [f32; 2],
     wind: f32,
     dust: f32,
+    closer: f32,
+    contrast: f32,
     guide: Guide,
     /// The choice how the camera moves by itself, as it was last obeyed.
     ride: Ride,
@@ -106,6 +109,11 @@ fn effort(quality: u32) -> (f32, f32) {
     }
 }
 
+/// `closer` and `contrast` of `Now`.
+fn lens(settings: &[f32]) -> [f32; 2] {
+    [closer(setting(settings, 8, 1.)), setting(settings, 9, 0.).clamp(-100., 100.) / 100.]
+}
+
 fn ride(settings: &[f32]) -> Ride {
     if setting(settings, 4, 0.) > 0.5 {
         Ride::Here
@@ -150,6 +158,8 @@ impl Wallpaper {
             tilt: [0.; 2],
             wind: share(1, 0.5),
             dust: share(2, 0.25),
+            closer: lens(first.settings)[0],
+            contrast: lens(first.settings)[1],
             guide: Guide::new(false),
             ride: Ride::Not,
             asked: [5, 6].map(|k| setting(first.settings, k, 0.)),
@@ -230,10 +240,14 @@ impl Wallpaper {
         }
         // while everything stands still one can look and walk around
         let time = if input.moves.pause > 0 && !back { PAUSE } else { dt };
-        self.guide.obey(&mut self.scene, &input.moves, dt, true);
-        self.guide.run(&self.scene, hour, self.page * 2. - 1., time);
         let share = |rate: f32| if back { 1. } else { 1. - (-dt * rate).exp() };
         let follow = |is: &mut f32, to: f32, rate: f32| *is += (to - *is) * share(rate);
+        let [closer, contrast] = lens(input.settings);
+        follow(&mut self.closer, closer, 6.);
+        follow(&mut self.contrast, contrast, 6.);
+        self.guide.zoom(self.closer);
+        self.guide.obey(&mut self.scene, &input.moves, dt, true);
+        self.guide.run(&self.scene, hour, self.page * 2. - 1., time);
         follow(&mut self.page, within(input.page, 0., 1.), 10.);
         follow(&mut self.tilt[0], within(input.tilt[0], -1., 1.), 8.);
         follow(&mut self.tilt[1], within(input.tilt[1], -1., 1.), 8.);
@@ -247,6 +261,8 @@ impl Wallpaper {
             wind: self.wind,
             dust: self.dust,
             photo: if setting(input.settings, 3, 0.) < 0.5 { 1. } else { 0. },
+            closer: self.closer,
+            contrast: self.contrast,
             aside: self.page * 2. - 1.,
             lean: [self.tilt[0] * 2.5, -self.tilt[1] * 1.8],
             stand,

@@ -6,7 +6,7 @@ use controls::Moves;
 
 use crate::film::Shot;
 use crate::land::Land;
-use crate::lens::{fit, Lens, Stand, V3};
+use crate::lens::{fit, through, Lens, Stand, V3};
 use crate::places::Place;
 
 /// Not farther than this from the viewpoint of the place, in meters: the numbers of the shaders get coarse.
@@ -43,6 +43,8 @@ pub struct Camera {
     /// Where the middle of everything lies on the land.
     middle: [f32; 2],
     view: f32,
+    /// How often the focal length is doubled, see `Now`.
+    closer: f32,
     size: [f32; 2],
     /// The place, whose viewpoint is for a tall picture.
     home: Place,
@@ -112,6 +114,7 @@ impl Camera {
         Self {
             middle: p.at,
             view: p.view,
+            closer: 0.,
             size,
             home: *p,
             want: stand,
@@ -128,6 +131,16 @@ impl Camera {
             spin: [0.; 2],
             drift: [0.; 2],
         }
+    }
+
+    /// Looks through another lens from now on: `closer` of `Now`.
+    pub fn zoom(&mut self, closer: f32) {
+        self.closer = closer;
+    }
+
+    /// The angle that the longer side of the picture takes, in degrees.
+    fn view(&self) -> f32 {
+        through(self.view, self.closer)
     }
 
     pub fn resize(&mut self, size: [f32; 2]) {
@@ -202,7 +215,7 @@ impl Camera {
     fn lens(&self, land: &Land) -> Lens {
         let w = &self.want;
         let eye = [w.at[0].into(), w.at[1].into(), self.ground(land, w.at) + f64::from(w.up)];
-        Lens::new(eye, w.to, w.pitch, self.view, self.size)
+        Lens::new(eye, w.to, w.pitch, self.view(), self.size)
     }
 
     /// Moves there, but not into the ground, nor out of the land or the air. `height`: of the eye. Nobody has to come down only
@@ -260,7 +273,7 @@ impl Camera {
 
     /// How far the view turns for a drag.
     fn degrees(&self, x: f32, y: f32) -> [f32; 2] {
-        [number(x) * self.view / self.want.pitch.to_radians().cos().max(0.4), number(y) * self.view]
+        [number(x) * self.view() / self.want.pitch.to_radians().cos().max(0.4), number(y) * self.view()]
     }
 
     /// The view turns so that what is under the finger goes along.
@@ -332,7 +345,8 @@ impl Camera {
         let far = to[0].hypot(to[1]).hypot(to[2]).max(0.01);
         // the flatter we look at it, the farther the same drag goes, up to a point
         let steep = if hold.ground { (-to[2] / far).clamp(0.16, 1.) } else { 0.5 };
-        let (x, y) = (number(x) * self.view.to_radians() * far, number(y) * self.view.to_radians() * far / steep);
+        let view = self.view().to_radians();
+        let (x, y) = (number(x) * view * far, number(y) * view * far / steep);
         let (s, c) = self.want.to.to_radians().sin_cos();
         // drags to the right move us to the left, drags down move us ahead
         let by = [y * c - x * s, y * s + x * c];
