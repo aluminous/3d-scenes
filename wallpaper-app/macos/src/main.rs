@@ -1,18 +1,27 @@
 //! The scenes on a Mac: the same scene libraries and drawing thread as in the Android app, with wgpu on Metal.
-//! A trial, to see which scenes run and how fast. In a window they have the common controls.
+//! Everpane.app, and the same program for the command line, which also checks the scenes and measures them.
+#[cfg(target_os = "macos")]
+mod app;
+#[cfg(target_os = "macos")]
+mod bench;
 #[cfg(target_os = "macos")]
 mod check;
 #[cfg(target_os = "macos")]
 mod panel;
 #[cfg(target_os = "macos")]
+mod web;
+#[cfg(target_os = "macos")]
 mod window;
 
 #[cfg(target_os = "macos")]
 const HELP: &str = "\
+scenes                             the app, with a page for all scenes
+scenes help                        this
 scenes list                        the scenes
 scenes play SCENE [NAME=VALUE...]  in a window, with its speed in the title
 scenes check [SCENE...]            draws each scene in several ways, out of sight, and tells what goes wrong. Pictures go to pictures/
 scenes controls [SCENE...]         opens the controls of each scene out of sight, presses all of them, and tells which don't work. Pictures as above
+scenes app [SCENE] [SCENE]         goes through the app out of sight, with a home folder of its own, and tells what does not work. Pictures as above
 scenes bench [SCENE...]            how long a frame takes at each quality, out of sight and as fast as it can
   resolution=0.5   play and check: the share of the window's resolution to draw at, along an edge. What the chip manages if left out
   size=1280x800    in points for play, in pixels for the rest
@@ -46,20 +55,23 @@ fn main() {
     let (named, rest): (Vec<_>, Vec<_>) = std::env::args().skip(1).partition(|a| !a.contains('='));
     let options = match Options::read(&rest) { Ok(o) => o, Err(e) => fail(&e) };
     let all = scenes();
-    let Some((command, names)) = named.split_first() else { fail(HELP) };
+    let Some((command, names)) = named.split_first() else { app::run(&options) };
+    if command == "measure" { bench::measure(names, &options) }
     if let Some(n) = names.iter().find(|n| !all.contains(n)) { fail(&format!("No scene {n} here. There are: {}", all.join(", "))) }
-    let can = |s: &String| Scene::read(s).extras & options.extras == options.extras;
+    let can = |s: &String| read(s).extras & options.extras == options.extras;
     if let Some(n) = names.iter().find(|n| !can(n)) { fail(&format!("{n} cannot do that. There are: {}", all.iter().filter(|s| can(s)).cloned().collect::<Vec<_>>().join(", "))) }
     let some: Vec<_> = if names.is_empty() { all.iter().filter(|s| can(s)).cloned().collect() } else { names.to_vec() };
     let well = match command.as_str() {
-        "list" => { for s in &all { println!("{s:16} {}", Scene::read(s).name); } true }
-        "play" => match names { [one] => window::play(&Scene::read(one), &options), _ => fail("Name one scene to play.") },
+        "help" => { println!("{HELP}"); true }
+        "list" => { for s in &all { println!("{s:16} {}", read(s).name); } true }
+        "play" => match names { [one] => window::play(read(one), &options), _ => fail("Name one scene to play.") },
         "check" => each(&some, "check-one", &rest),
         "bench" => { println!("{:16} quality  {:>11}  {:>9}  {:>5}  {:>9}  {:>6}", "scene", "drawn at", "ms/frame", "fps", "cpu ms", "load s"); each(&some, "bench-one", &rest) }
         "controls" => each(&some, "controls-one", &rest),
-        "controls-one" => panel::check(&Scene::read(&names[0]), &options),
-        "check-one" => check::check(&Scene::read(&names[0]), &options),
-        "bench-one" => check::bench(&Scene::read(&names[0]), &options),
+        "app" => app::check(&some, &options),
+        "controls-one" => panel::check(&read(&names[0]), &options),
+        "check-one" => check::check(&read(&names[0]), &options),
+        "bench-one" => check::bench(&read(&names[0]), &options),
         _ => fail(HELP),
     };
     std::process::exit(!well as i32);
@@ -69,19 +81,30 @@ fn main() {
 use mac::*;
 #[cfg(target_os = "macos")]
 mod mac {
-    use shell::{abi::{EXTRAS, MAX_SETTINGS, METALFX}, player::Files};
+    use scenes_settings::{Chosen, Scene};
+    use shell::{abi::{EXTRAS, MAX_SETTINGS}, player::Look};
     use std::path::PathBuf;
 
     pub fn fail(why: &str) -> ! { eprintln!("{why}"); std::process::exit(2) }
 
-    /// The scenes lie next to the program.
-    pub fn folder() -> PathBuf { std::env::current_exe().ok().and_then(|p| p.canonicalize().ok()).and_then(|p| Some(p.parent()?.to_path_buf())).unwrap_or_default() }
+    /// Where the files may be: next to the program, or in the app, which has the scenes only once, in its extension.
+    fn folders() -> Vec<PathBuf> {
+        let here = std::env::current_exe().ok().and_then(|p| p.canonicalize().ok()).and_then(|p| Some(p.parent()?.to_path_buf())).unwrap_or_default();
+        let scenes = here.join("../Extensions/EverpaneScenes.appex/Contents");
+        vec![here.clone(), here.join("../Resources"), scenes.join("Frameworks"), scenes.join("Resources")]
+    }
+    pub fn find(name: &str) -> PathBuf {
+        let all = folders();
+        all.iter().map(|f| f.join(name)).find(|f| f.exists()).unwrap_or_else(|| all[0].join(name))
+    }
     pub fn scenes() -> Vec<String> {
-        let files = std::fs::read_dir(folder()).into_iter().flatten().flatten().map(|f| f.path());
+        let files = folders().into_iter().filter_map(|f| std::fs::read_dir(f).ok()).flatten().flatten().map(|f| f.path());
         let mut all: Vec<_> = files.filter(|f| f.extension().is_some_and(|e| e == "dylib")).filter_map(|f| Some(f.file_stem()?.to_str()?.to_string())).collect();
         all.sort();
+        all.dedup();
         all
     }
+    pub fn read(id: &str) -> Scene { Scene::read(id, &find(&format!("{id}.json")), find(&format!("{id}.dylib"))).unwrap_or_else(|e| fail(&e)) }
     /// Each scene in a process of its own, as one that panics takes the whole process with it.
     pub fn each(scenes: &[String], command: &str, rest: &[String]) -> bool {
         let me = std::env::current_exe().unwrap_or_else(|e| fail(&e.to_string()));
@@ -94,37 +117,6 @@ mod mac {
             }
         }
         well
-    }
-
-    pub struct Setting { pub id: String, pub name: String, pub from: f32, pub to: f32, pub choices: usize, pub default: f32 }
-    /// `json`: all of its scene.json. `extras`: those that the scene can do on some graphics chips. `hands`: what can be done by hand, in the words of scene.json.
-    pub struct Scene { pub id: String, pub name: String, pub color: [f32; 3], pub settings: Vec<Setting>, pub extras: u32, pub hands: Vec<String>, pub json: serde_json::Value }
-    impl Scene {
-        pub fn read(id: &str) -> Self {
-            let file = folder().join(format!("{id}.json"));
-            let text = std::fs::read_to_string(&file).unwrap_or_else(|e| fail(&format!("{}: {e}", file.display())));
-            let j: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| fail(&format!("{}: {e}", file.display())));
-            let number = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0) as f32;
-            let color = j["color"].as_str().and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()).unwrap_or(0);
-            let settings = j["settings"].as_array().into_iter().flatten().take(MAX_SETTINGS).map(|s| Setting {
-                id: s["id"].as_str().unwrap_or("?").into(), name: s["name"].as_str().unwrap_or("?").into(), from: number(&s["from"]), to: number(&s["to"]), choices: s["choices"].as_array().map_or(0, Vec::len), default: number(&s["default"]),
-            });
-            let uses = |name: &str| j["uses"].as_array().is_some_and(|u| u.iter().any(|v| v == name));
-            // MetalFX is there for every scene, see Core::EXTRAS in adapter.rs
-            let extras = EXTRAS.iter().filter(|(name, _)| uses(name)).fold(METALFX, |all, (_, extra)| all | extra);
-            let hands = ["look", "zoom", "walk", "fly"].into_iter().filter(|w| uses(w)).map(String::from).collect();
-            Scene { id: id.into(), name: j["name"].as_str().unwrap_or(id).into(), color: [16, 8, 0].map(|b| (color >> b & 255) as f32 / 255.0), settings: settings.collect(), extras, hands, json: j }
-        }
-        /// Whether its scene.json names this input.
-        pub fn uses(&self, name: &str) -> bool { self.json["uses"].as_array().is_some_and(|u| u.iter().any(|v| v == name)) }
-        /// What can be done by hand, in words.
-        pub fn by_hand(&self) -> String {
-            let can = |w: &str| self.hands.iter().any(|h| h == w);
-            let all = [("look", "Drag to look around."), ("zoom", "Scroll or pinch to come closer."), ("walk", "W A S D move."), ("fly", "E and Q go up and down.")];
-            all.into_iter().filter(|(w, _)| can(w)).map(|(_, s)| s).chain(["H puts the controls aside."]).collect::<Vec<_>>().join(" ")
-        }
-        pub fn library(&self) -> String { folder().join(format!("{}.dylib", self.id)).to_string_lossy().into_owned() }
-        pub fn defaults(&self) -> [f32; MAX_SETTINGS] { std::array::from_fn(|i| self.settings.get(i).map_or(0.0, |s| s.default)) }
     }
 
     #[derive(Default)]
@@ -169,8 +161,11 @@ mod mac {
             for (a, s) in all.iter_mut().zip(&self.settings) { *a = *s; }
             all
         }
+        /// The same for a window.
+        pub fn chosen(&self, scene: &Scene) -> Chosen {
+            Chosen::new(Look { quality: self.quality.unwrap_or(2), fps: 0.0, settings: self.settings(scene), extras: self.extras, resolution: self.resolution.unwrap_or(0.0), most: 1.0 }, self.fps.unwrap_or(0.0), self.hour)
+        }
     }
-    pub fn files() -> Files { Files::default() }
     /// The time of day here.
     pub fn hour() -> f32 {
         use objc2_foundation::{NSCalendar, NSCalendarUnit, NSDate};

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Measures how fast scenes can be drawn, changing one thing at a time, as in android/java/app/scenes/BenchPage.java. bench.rs is the other half. -->
+<style>
+:root{color-scheme:dark;--ink:#161B3D;--soft:#B9C2CF;--accent:#FFD25E}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--ink);color:#fff;font:15px/1.45 system-ui,sans-serif;cursor:default;-webkit-user-select:none;user-select:none}
+body{overflow-y:auto}
+main{max-width:680px;margin:0 auto;padding:16px 20px 40px}
+h1{font-size:22px;margin:14px 0 4px}
+p,small{color:var(--soft);margin:0;text-wrap:pretty}
+button{font:inherit;color:#fff;background:#fff2;border:0;border-radius:12px;min-height:40px;padding:6px 16px;cursor:pointer}
+button:hover:enabled{background:#fff3}
+button:disabled{opacity:.4;cursor:default}
+#start{width:100%;min-height:48px;margin-top:18px;background:var(--accent);color:var(--ink);font-weight:600}
+#what{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#what button[aria-pressed=true]{background:#fff;color:var(--ink)}
+h2{font-size:15px;font-weight:600;margin:20px 0 0}
+#state{margin:16px 0 0;min-height:1.45em}
+.row{padding-top:14px}
+.row div{display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums}
+.row i{display:block;height:6px;border-radius:3px;margin:6px 0 4px;background:linear-gradient(var(--accent),var(--accent)) 0/var(--part) 100% no-repeat #fff2}
+.row small{display:block;font-variant-numeric:tabular-nums;white-space:pre-line}
+#end{margin-top:18px}
+#end button{margin-top:12px}
+[hidden]{display:none!important}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<button id="back" type="button">‹ Back</button>
+<h1></h1>
+<p>Draws out of sight, as fast as the Mac can, at the size of the whole screen. One thing changes, the rest stays as you set it. Every choice gets two turns, the second in reverse order, so a Mac that slows down is fair to all. Keep this window in sight meanwhile.</p>
+<h2 id="label">Compare</h2>
+<div id="what" role="group" aria-labelledby="label"></div>
+<button id="start" type="button">Start</button>
+<p id="state" role="status"></p>
+<div id="rows"></div>
+<div id="end" hidden><p id="chip"></p><button id="copy" type="button">Copy the result</button></div>
+</main>
+<script>
+const { id, scenes, bits, size } = /*now*/, $ = (q) => document.querySelector(q);
+const tell = (...what) => webkit.messageHandlers.scene.postMessage(JSON.stringify(what));
+addEventListener("error", (e) => tell("fail", e.message));
+addEventListener("contextmenu", (e) => e.preventDefault());
+/** A frame that takes longer, in milliseconds, is measured only once: a second turn would tell nothing new, and take long. */
+const SLOW = 200;
+const DETAIL = ["Low", "Medium", "High"], EXTRAS = { rays: "Ray tracing", baked: "Baked light", gsr2: "GSR 2", metalfx: "MetalFX" };
+const scene = scenes.find((s) => s.id === id);
+const names = (extras) => Object.keys(EXTRAS).filter((e) => extras & bits[e]).map((e) => EXTRAS[e]).join(" and ") || "None of them";
+const shown = (setting, v) => setting.choices ? setting.choices[Math.round(v)] : v.toFixed(2);
+const clock = (h) => `${Math.floor(h)}:${String(Math.floor((h * 60) % 60)).padStart(2, "0")}`;
+const one = (s, name, other) => ({ scene: s.id, name, quality: s.quality, hour: s.hour, settings: s.values, extras: s.extras, turns: [], note: "", problem: "", ...other });
+const clash = (e) => [["rays", "baked"], ["gsr2", "metalfx"]].some((pair) => pair.every((x) => e & bits[x]));
+
+/** What can be compared: a name, and the cases. */
+const subjects = [["Detail", () => DETAIL.map((name, quality) => one(scene, name, { quality }))]];
+if (scene.day) subjects.push(["Time of day", () => [0, 6, 12, 18].map((hour) => one(scene, `${hour}:00`, { hour }))]);
+scene.settings.forEach((s, i) => subjects.push([s.name, () => (s.choices ? s.choices.map((_, k) => k) : [s.from, (s.from + s.to) / 2, s.to]).map((v) => one(scene, shown(s, v), { settings: scene.values.with(i, v) }))]));
+if (scene.can) subjects.push([Object.keys(EXTRAS).filter((e) => scene.can & bits[e]).map((e) => EXTRAS[e]).join(", ").replace(/, ([^,]*)$/, " and $1"), () => {
+  const all = [];
+  for (let e = 0; e <= scene.can; e++) if (!(e & ~scene.can) && !clash(e)) all.push(one(scene, names(e), { extras: e }));
+  return all;
+}]);
+if (scene.trials) subjects.push([scene.trials.name, () => scene.trials.cases.map((t) => one(scene, t.name, { hour: t.hour ?? scene.hour, extras: t.extras }))]);
+subjects.push(["Every scene", () => scenes.map((s) => one(s, s.name))]);
+
+let subject = 0, cases = [], order = [], at = -1, chip = "", said = "";
+const mean = (c, key) => c.turns.reduce((sum, t) => sum + t[key], 0) / c.turns.length;
+const running = () => at >= 0;
+
+/** What stays the same. */
+function about() {
+  const name = subjects[subject][0], lines = [`Compared: ${name}`];
+  if (subject) lines.push(`Detail: ${DETAIL[scene.quality]}`);
+  if (subject === subjects.length - 1) return ["Compared: every scene", "Each scene with its own settings"].join("\n");
+  if (scene.day && name !== "Time of day" && name !== scene.trials?.name) lines.push(`Time of day: ${clock(scene.hour)}`);
+  scene.settings.forEach((s, i) => { if (s.name !== name) lines.push(`${s.name}: ${shown(s, scene.values[i])}`); });
+  if (scene.can && !name.includes(EXTRAS.metalfx) && name !== scene.trials?.name) lines.push(`Extras: ${names(scene.extras).toLowerCase()}`);
+  return lines.join("\n");
+}
+const result = (c) => {
+  if (!c.turns.length) return ["–", c.problem];
+  const ms = mean(c, "frame"), [a, b] = c.turns;
+  let small = `${(1000 / ms).toFixed(0)} frames a second, processor ${mean(c, "cpu").toFixed(1)} ms, picture ${a.width} x ${a.height}`;
+  if (b) small += `, turns ${a.frame.toFixed(1)} and ${b.frame.toFixed(1)}`;
+  if (a.load > 0) small += `, ready in ${a.load.toFixed(1)} s`;
+  for (const more of [c.note, c.problem]) if (more) small += `\n${more}`;
+  return [`${ms.toFixed(1)} ms`, small];
+};
+function show(text) {
+  $("#state").textContent = said = text;
+  const most = Math.max(...cases.filter((c) => c.turns.length).map((c) => mean(c, "frame")));
+  $("#rows").replaceChildren(...cases.map((c) => {
+    const row = document.createElement("div"), top = document.createElement("div"), bar = document.createElement("i"), [big, small] = result(c);
+    row.className = "row";
+    top.append(...[c.name, big].map((t) => Object.assign(document.createElement("span"), { textContent: t })));
+    bar.style.setProperty("--part", `${c.turns.length ? (100 * mean(c, "frame")) / most : 0}%`);
+    row.append(top, bar, Object.assign(document.createElement("small"), { textContent: small }));
+    return row;
+  }));
+  $("#start").textContent = running() ? "Stop" : "Start";
+  for (const b of $("#what").children) b.disabled = running();
+  $("#end").hidden = running() || !cases.length;
+  $("#chip").textContent = `Metal on ${chip || "an unknown chip"}, drawn for ${size.join(" x ")}`;
+}
+/** How much slower the second turns were, when that is worth knowing. */
+function slowing() {
+  const twice = cases.filter((c) => c.turns.length === 2);
+  const percent = Math.round((Math.exp(twice.reduce((sum, c) => sum + Math.log(c.turns[1].frame / c.turns[0].frame), 0) / (twice.length || 1)) - 1) * 100);
+  return percent < 6 ? "" : `. The Mac slowed down on the way: second turns took ${percent}% longer.`;
+}
+function next() {
+  do at++; while (at < order.length && (order[at].problem || order[at].slow));
+  if (at >= order.length) { at = -1; tell("stop"); return show(`Done${slowing()}`); }
+  const c = order[at];
+  show(`Turn ${at + 1} of ${order.length}: ${c.name}`);
+  tell("measure", { scene: c.scene, quality: c.quality, hour: c.hour, settings: c.settings, extras: c.extras, seconds: Math.min(Math.max(15 / cases.length, 1.5), 3) });
+}
+/** From Rust: what came of the last case. */
+window.answer = (found) => {
+  if (!running()) return;
+  const c = order[at];
+  if (found.problem) c.problem = found.problem;
+  else {
+    c.turns.push(found);
+    [c.note, c.slow, chip] = [found.note, found.frame > SLOW, found.chip];
+  }
+  next();
+};
+/** From Rust: the window went out of sight. */
+window.left = () => { at = -1; show("Stopped, because the window went out of sight. Start again for a full result."); };
+
+$("h1").textContent = `Benchmark: ${scene.name}`;
+subjects.forEach(([name], i) => {
+  const b = Object.assign(document.createElement("button"), { type: "button", textContent: name, onclick() {
+    subject = i;
+    [...$("#what").children].forEach((c, k) => c.setAttribute("aria-pressed", k === i));
+  } });
+  b.setAttribute("aria-pressed", i === 0);
+  $("#what").append(b);
+});
+$("#start").onclick = () => {
+  if (running()) { at = -1; tell("stop"); return show("Stopped. Start again for a full result."); }
+  cases = subjects[subject][1]();
+  order = [...cases, ...cases.toReversed()];
+  next();
+};
+$("#back").onclick = () => tell("back");
+$("#copy").onclick = () => {
+  tell("copy", [`Everpane, benchmark of ${scene.name}`, about(), "", ...cases.map((c) => { const [big, small] = result(c); return `${c.name}: ${big}${small ? ` (${small})` : ""}`; }), "", said, $("#chip").textContent].join("\n"));
+  $("#copy").textContent = "Copied";
+  setTimeout(() => { $("#copy").textContent = "Copy the result"; }, 1500);
+};
+tell("ready");
+</script>
+</body>
+</html>

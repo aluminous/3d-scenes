@@ -1247,6 +1247,7 @@ dependencies = [
 name = "scenes-host"
 version = "0.1.0"
 dependencies = [
+ "scenes-settings",
  "serde_json",
  "shell",
 ]
@@ -1261,6 +1262,15 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "png",
+ "scenes-settings",
+ "serde_json",
+ "shell",
+]
+
+[[package]]
+name = "scenes-settings"
+version = "0.1.0"
+dependencies = [
  "serde_json",
  "shell",
 ]

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The app's first page: a picture of every scene, as in android/java/app/scenes/Main.java. app.rs is the other half. -->
+<style>
+:root{color-scheme:dark;--ink:#161B3D;--soft:#B9C2CF;--accent:#FFD25E}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--ink);color:#fff;font:15px/1.4 system-ui,sans-serif;-webkit-user-select:none;user-select:none;cursor:default}
+body{display:flex;flex-direction:column}
+main{flex:1;overflow-y:auto;padding:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));grid-auto-rows:max-content;gap:14px;align-content:start}
+.card{position:relative;padding:0;border:0;border-radius:18px;overflow:hidden;background:var(--color);font:inherit;color:inherit;cursor:pointer;transition:transform .15s}
+.card img{display:block;width:100%;aspect-ratio:10/16;object-fit:cover}
+.card span{position:absolute;left:0;right:0;bottom:0;padding:10px 12px;background:#0009;text-align:left}
+.card:hover{transform:scale(1.015)}
+:focus{outline:none}
+.card:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+footer{display:flex;justify-content:center;gap:8px 24px;flex-wrap:wrap;padding:10px 16px}
+footer button{font:inherit;font-size:14px;color:var(--soft);background:none;border:0;border-radius:8px;padding:6px 10px;cursor:pointer}
+footer button:hover,footer button:focus-visible{color:#fff;background:#fff2}
+#word{margin:16px 16px 0;padding:10px 14px;border-radius:12px;background:#fff2;-webkit-user-select:text;user-select:text}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){.card{transition:none}}
+</style>
+</head>
+<body>
+<div id="word" role="status" hidden></div>
+<main></main>
+<footer><button id="settings" type="button">Choose the wallpaper in System Settings</button><button id="privacy" type="button">Privacy policy</button></footer>
+<script>
+const { scenes, word } = /*now*/, $ = (q) => document.querySelector(q);
+const tell = (...what) => webkit.messageHandlers.scene.postMessage(JSON.stringify(what));
+addEventListener("error", (e) => tell("fail", e.message));
+addEventListener("contextmenu", (e) => e.preventDefault());
+const cards = scenes.map(({ id, name, color, picture }) => {
+  const card = Object.assign(document.createElement("button"), { className: "card", type: "button" });
+  card.style.setProperty("--color", color);
+  const says = Object.assign(document.createElement("span"), { textContent: name });
+  card.append(Object.assign(new Image(), { src: picture, alt: "", draggable: false }), says);
+  card.onclick = () => tell("open", id);
+  card.now = (on) => { says.textContent = on ? `${name} ✓` : name; card.setAttribute("aria-label", on ? `${name}, your wallpaper now` : name); };
+  card.now(false);
+  return card;
+});
+$("main").append(...cards);
+$("#word").textContent = word;
+$("#word").hidden = !word;
+for (const id of ["settings", "privacy"]) $(`#${id}`).onclick = () => tell(id);
+// the arrows go from picture to picture
+addEventListener("keydown", (e) => {
+  const at = cards.indexOf(document.activeElement), wide = getComputedStyle($("main")).gridTemplateColumns.split(" ").length;
+  const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -wide, ArrowDown: wide }[e.key];
+  if (!by || e.metaKey) return;
+  e.preventDefault();
+  cards[at < 0 ? 0 : at + by]?.focus();
+});
+/** From Rust: which of them are the wallpaper. */
+window.now = (ids) => scenes.forEach(({ id }, i) => cards[i].now(ids.includes(id)));
+tell("ready");
+</script>
+</body>
+</html>

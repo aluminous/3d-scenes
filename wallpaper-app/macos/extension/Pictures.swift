@@ -46,8 +46,17 @@ private final class Shared {
     /// For `write`: the size of the picture, and the picture itself while there is no scene to draw it.
     let shown = OSAllocatedUnfairLock<(width: Int, height: Int, still: IOSurface?)>(uncheckedState: (0, 0, nil))
 
-    private init(_ c: Choice) { player = player_new(c.library.path, c.json.path, Choice.caches.path, c.id, 30) }
+    private let choice: Choice
+    private var news: NSObjectProtocol?, asking = false
+
+    private init(_ c: Choice) {
+        choice = c
+        player = player_new(c.library.path, c.json.path, Choice.caches.path, c.id)
+        _ = player_settings(player, c.settings.path)
+        news = NotificationCenter.default.addObserver(forName: Surfaces.news, object: nil, queue: .main) { [weak self] _ in self?.read() }
+    }
     deinit {
+        news.map(NotificationCenter.default.removeObserver)
         // waits until the thread has let go of the layers: the agent is not to wait for that
         let (player, inUse) = (player, inUse)
         DispatchQueue.global(qos: .utility).async { withExtendedLifetime(inUse) { player_free(player) } }
@@ -62,6 +71,7 @@ private final class Shared {
     func present(_ id: ObjectIdentifier, visible: Bool, moving: Bool) {
         guard let old = places[id] else { return }
         (places[id]!.visible, places[id]!.moving) = (visible, moving)
+        if visible && !old.visible || moving && !old.moving { read() } // while the process was suspended, it did not hear of anything
         let seen = places.values.filter(\.visible), moves = seen.contains(where: \.moving)
         if moves { wake() }
         if seen.isEmpty { player_hide(player) } else {
@@ -78,6 +88,25 @@ private final class Shared {
     }
     func frames(_ id: ObjectIdentifier) -> UInt64 { places[id].map { p in p.drew + (p.since.map { player_frames(player) - $0 } ?? 0) } ?? 0 }
 
+    /// Goes by what has been saved, if that is new. At rest the scene comes back for it, and then rests again.
+    private func read() {
+        if !player_settings(player, choice.settings.path) { return }
+        log("new settings for \(choice.id)")
+        if places.isEmpty { return }
+        if !places.values.contains(where: { $0.visible && $0.moving }) {
+            wake()
+            player_wake(player)
+            drowse()
+        }
+        ask()
+    }
+    /// The scene is on trial while it is new to extras such as ray tracing, see `player_trial`. That needs to be asked until it has passed.
+    private func ask() {
+        if asking || dozing || inUse.isEmpty || !player_trial(player) { return }
+        asking = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.asking = false; self?.ask() }
+    }
+
     private func drowse() {
         if dozing || nap != nil { return }
         let n = DispatchWorkItem { [weak self] in self?.nap = nil; self?.doze() }
@@ -87,7 +116,7 @@ private final class Shared {
     private func doze() {
         guard let layer = inUse.first?.layer else { return }
         if places.values.contains(where: { $0.stand == nil }) { return }
-        if player_frames(player) == 0 { drowse(); return } // still loading
+        if !player_rests(player) { drowse(); return } // still loading, or not yet done with its picture
         round += 1
         // in the size in which the scene draws, which may be smaller than the display: the same pixels as in its layer, which the system stretches in the same way
         let round = round, size = layer.drawableSize, (w, h) = (Int(size.width), Int(size.height))
@@ -162,6 +191,7 @@ private final class Shared {
         let all = now.compactMap { p in p.layer.map { ScenePlace(layer: Unmanaged.passUnretained($0).toOpaque(), width: UInt32(p.width), height: UInt32(p.height), density: Float(p.scale)) } }
         player_windows(player, all, all.count)
         inUse = now // and only now let go of those from before
+        ask()
         shown.withLockUnchecked { ($0.width, $0.height) = (now[0].width, now[0].height) }
         log("the scene draws \(now[0].width)x\(now[0].height)\(now.count > 1 ? ", also for " + now.dropFirst().map { "\($0.width)x\($0.height)" }.joined(separator: ", ") : "")")
         if !now.contains(where: \.moving) { drowse() }

@@ -108,7 +108,11 @@ final class Surfaces {
     }
     private var all: [UUID: Surface] = [:]
 
+    /// The app has saved settings. NEWS in ../settings.
+    static let news = Notification.Name("us.alumino.everpane.settings")
     private init() {
+        var token: Int32 = 0
+        notify_register_dispatch(Self.news.rawValue, &token, .main) { _ in NotificationCenter.default.post(name: Self.news, object: nil) }
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [unowned self] _ in all.values.forEach(move) }
         }

@@ -49,6 +49,7 @@ const LEAST: f32 = 0.5;
 pub struct Moment {
     place: [f32; 6],
     lit: Option<bool>,
+    chosen: [usize; 3],
     view: usize,
     took: bool,
 }
@@ -146,12 +147,12 @@ impl Wallpaper {
 
     /// Ends this cove. The next one goes on from where the visitor is.
     pub fn leave(self) -> Moment {
-        Moment { place: self.engine.place(), lit: self.engine.lit, view: self.view, took: self.took }
+        Moment { place: self.engine.place(), lit: self.engine.lit, chosen: self.chosen, view: self.view, took: self.took }
     }
 
-    /// Takes up what another cove has left.
+    /// Takes up what another cove has left. If something else is chosen by now, the first frame sees to that.
     pub fn go_on(&mut self, from: Moment) {
-        (self.view, self.took, self.engine.lit) = (from.view, from.took, from.lit);
+        (self.chosen, self.view, self.took, self.engine.lit) = (from.chosen, from.view, from.took, from.lit);
         self.engine.stand(from.place);
     }
 

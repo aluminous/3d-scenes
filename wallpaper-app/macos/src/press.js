@@ -9,6 +9,8 @@ for (const tab of document.querySelectorAll(".tabs button")) {
     if (slider) {
       slider.value = slider.max;
       slider.dispatchEvent(new Event("input"));
-    } else [...c.querySelectorAll("button:not([aria-pressed=true]):not([hidden])")].at(-1)?.click();
+    } else if (c.querySelector(".acts")) c.querySelectorAll(".acts button:not([hidden])").forEach((b) => b.click());
+    else [...c.querySelectorAll("button:not([aria-pressed=true]):not([hidden])")].at(-1)?.click();
   }
 }
+for (const b of document.querySelectorAll("header > button")) b.click();

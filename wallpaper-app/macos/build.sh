@@ -12,9 +12,12 @@ mkdir -p $out
 cp "$built/scenes-macos" $out/scenes
 for s in "$@"; do
   cp "$built/libscene_${s//-/_}.dylib" "$out/$s.dylib"
-  for f in "scenes/$s" "../$s"; do [ ! -f "$f/wallpaper/scene.json" ] || python3 tools/inline.py "$f/wallpaper/scene.json" > "$out/$s.json"; done
+  f="scenes/$s"; [ -f "$f/wallpaper/scene.json" ] || f="../$s"
+  python3 tools/inline.py "$f/wallpaper/scene.json" > "$out/$s.json"
+  cp "$f/wallpaper/thumb.webp" "$out/$s.webp"
 done
 python3 tools/panel.py --script=macos/src/phone.js --style=macos/src/window.css > $out/panel.html # the controls
+cp macos/src/grid.html macos/src/bench.html $out/ # the app's other pages
 # GSR 2 has a license that comes along with every copy of it
 cp ../tabletop-city/core/src/shaders/lens/gsr2-license.txt $out/
 du -sh $out

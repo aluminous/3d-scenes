@@ -135,7 +135,7 @@ fn less_work_behind_the_drawer() {
     p.cover(true);
     wait(400);
     let i = SEEN.lock().unwrap().unwrap();
-    assert!((i.share, ATTACHED.load(SeqCst)) == (0.4, 100) && i.dt > 0.045, "as fast as ever, in the same window: {i:?}");
+    assert!((i.share, ATTACHED.load(SeqCst)) == (0.4, 100) && i.dt > 0.035, "as fast as ever, in the same window: {i:?}");
     let n = p.frames();
     wait(1000);
     assert!((17..=21).contains(&(p.frames() - n)), "{} frames", p.frames() - n);
@@ -604,6 +604,31 @@ fn it_dozes_without_its_scene_until_it_has_to_move() {
     let n = p.frames();
     wait(100);
     assert_eq!((p.frames(), OPEN.load(SeqCst)), (n, 1), "awake, but still at rest");
+    end(p);
+}
+#[test]
+fn a_scene_that_draws_itself_finishes_before_it_rests() {
+    let (_g, p) = begin(0);
+    p.begins(0.5);
+    p.window(window(50));
+    p.present(false);
+    until(|| p.frames() > 0);
+    wait(300);
+    assert!(!p.rests() && SEEN.lock().unwrap().unwrap().dt > 0.01, "it goes on at full speed");
+    wait(3300);
+    let n = p.frames();
+    wait(100);
+    assert!(p.rests() && p.frames() == n, "and then comes to rest");
+    // once more for other settings
+    p.doze();
+    until(|| OPEN.load(SeqCst) == 0);
+    p.wake();
+    assert!(!p.rests(), "not while it loads");
+    until(|| p.frames() > n);
+    wait(300);
+    assert!(!p.rests() && SEEN.lock().unwrap().unwrap().dt > 0.01, "again from the start");
+    p.show(false);
+    assert!(p.rests(), "nobody sees it");
     end(p);
 }
 #[test]

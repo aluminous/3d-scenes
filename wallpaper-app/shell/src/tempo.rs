@@ -26,6 +26,8 @@ impl Tempo {
     }
     /// It was out of sight while it came to rest, so nobody has to see how.
     pub fn settle(&mut self) { if self.rest { self.risen = 0.0; } }
+    /// The scene has only begun to draw what it shows, and is to finish that before it comes to rest.
+    pub fn keep_going(&mut self) { if self.rest { self.risen = 1.0; } }
     /// The picture has to be drawn again, as the window or the settings are others, even if nothing moves.
     pub fn again(&mut self) { if self.rest { self.drawn = 0; } }
     /// It has come to rest, and nothing will change by itself.

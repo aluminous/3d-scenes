@@ -97,7 +97,10 @@ impl Stand {
 pub struct Moment {
     deep: i32,
     eye: Eye,
+    /// What was chosen, and what is shown.
+    chosen: Show,
     show: Show,
+    light: Light,
     /// Of the clock that moves the water, and since this place came.
     time: f64,
     since: f64,
@@ -255,17 +258,30 @@ impl Stage {
     }
     /// What another stage needs to go on from here, and how it does so. Also only before anything is shown.
     pub fn leave(&self) -> Moment {
-        let (show, time, since) = (self.show, self.time, self.since);
+        let (chosen, show, light, time, since) = (self.chosen, self.show, self.wishes.light, self.time, self.since);
         if self.ride.is_none() {
-            return Moment { deep: self.maze.level.deep, eye: self.eye, show, time, since };
+            return Moment { deep: self.maze.level.deep, eye: self.eye, chosen, show, light, time, since };
         }
         // nobody can begin in the middle of a slide
         let Stand { deep, at, turn, up } = self.stand();
-        Moment { deep, eye: Eye { at: [at[0], 1. + crate::walk::EYE, at[1]], turn, up, fov: VIEW }, show, time, since }
+        let eye = Eye { at: [at[0], 1. + crate::walk::EYE, at[1]], turn, up, fov: VIEW };
+        Moment { deep, eye, chosen, show, light, time, since }
     }
     pub fn go_on(&mut self, from: Moment) {
-        self.maze = Maze::new(Level { seed: self.seed, deep: from.deep });
-        (self.eye, self.show, self.time, self.since) = (from.eye, from.show, from.time, from.since);
+        self.time = from.time;
+        // if something else is chosen by now, that counts: the first picture then is wherever one is
+        (self.show, self.since) = match self.chosen {
+            same if same == from.chosen => (from.show, from.since),
+            other => (other, self.wishes.every),
+        };
+        let maze = Maze::new(Level { seed: self.seed, deep: from.deep });
+        let light = self.wishes.light;
+        let here = maze.room_at([from.eye.at[0], from.eye.at[2]]);
+        if light != from.light && here.is_some_and(|(block, id)| light.likes(maze.plan(block).rooms[id].mood) < 1.) {
+            // it has begun in a room of the kind that is wanted now
+            return;
+        }
+        (self.maze, self.eye) = (maze, from.eye);
         self.scene.go(self.seen());
     }
     /// Where one is, or where one gets to if one is on the way there.

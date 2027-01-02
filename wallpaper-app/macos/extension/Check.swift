@@ -46,6 +46,9 @@ private final class Kept: CAMetalLayer {
         func check(_ what: String, _ ok: Bool) { print(ok ? "ok    " : "FAILED", what); well = well && ok }
         func run(_ seconds: Double, until done: () -> Bool = { false }) { let end = Date() + seconds; while Date() < end, !autoreleasepool(invoking: done) { autoreleasepool { _ = RunLoop.main.run(until: Date() + 0.02) } } }
         check("the framework has all that is needed", Private.load())
+        // nobody's own settings
+        Choice.saved = FileManager.default.temporaryDirectory.appendingPathComponent("everpane-check-\(getpid())")
+        try? FileManager.default.createDirectory(at: Choice.saved, withIntermediateDirectories: true)
 
         // through a connection and back, as the system's classes write and read themselves
         let listener = NSXPCListener.anonymous(), door = Door(), c: NSXPCConnection
@@ -139,7 +142,9 @@ private final class Kept: CAMetalLayer {
             run(2)
             let moving = memory()
             all("default")
-            run(3.3)
+            run(3.1)
+            var last: UInt64 = 0
+            while last != Surfaces.shared.frames(ids[0]) && !asleep() { last = Surfaces.shared.frames(ids[0]); run(0.2) } // the unfinished city first finishes its sheet
             // the last thing that was drawn, against what stays in its place
             let live = layers[1].pixels()
             run(20, until: asleep)
@@ -205,6 +210,96 @@ private final class Kept: CAMetalLayer {
             // now and then the system takes back more at once, so a single round says little
             let more = after.last! - after[..<4].max()!
             check("\(id): locked \(rounds) times, \(more) MB more at rest in the last than in the first four", more < 50)
+            exit(well ? 0 : 1)
+        }
+
+        // --settings scene: what the app saves has to show, at rest and while it moves
+        if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--settings" {
+            let id = CommandLine.arguments[2], surface = UUID(), choice = Choice.named(id)
+            ScenePicture.patience = 3.5
+            func wish(_ mode: String) -> Wish {
+                var wish = Wish(nil)
+                (wish.size, wish.scale, wish.mode, wish.activity, wish.choice) = (CGSize(width: 1280, height: 800), 1, mode, "active", id)
+                return wish
+            }
+            func state() -> (still: IOSurface?, live: Bool) { Surfaces.shared.state(surface) }
+            func asleep() -> Bool { state().still != nil && !state().live && Surfaces.shared.dozes(surface) }
+            func save(_ text: String, tell: Bool = true) {
+                try? Data(text.utf8).write(to: choice.settings, options: .atomic)
+                if tell { notify_post(Surfaces.news.rawValue) } // the way that the app does it
+            }
+            /// A small copy of what it shows.
+            func look() -> [UInt8] {
+                var all: [UInt8] = [], done = false
+                Surfaces.shared.snapshot(surface) { s in
+                    let bytes = s.map { s -> [UInt8] in
+                        let a = s.baseAddress.assumingMemoryBound(to: UInt8.self)
+                        return stride(from: 0, to: s.height, by: 4).flatMap { y in stride(from: 0, to: s.width, by: 4).flatMap { x in (0..<3).map { a[y * s.bytesPerRow + x * 4 + $0] } } }
+                    } ?? []
+                    DispatchQueue.main.async { (all, done) = (bytes, true) }
+                }
+                run(8) { done }
+                return all
+            }
+            func apart(_ a: [UInt8], _ b: [UInt8]) -> Double { a.count != b.count || a.isEmpty ? -1 : Double(zip(a, b).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }) / Double(a.count) }
+            // day and night, or in a scene without a time of day all settings at their other end
+            let about = (try? JSONSerialization.jsonObject(with: Data(contentsOf: choice.json))) as? [String: Any] ?? [:]
+            var other = "\"quality\": 0"
+            if (about["uses"] as? [String])?.contains("hour") == true { other += ", \"day\": 1, \"hour\": 22" } else {
+                for s in about["settings"] as? [[String: Any]] ?? [] {
+                    let first = s["default"] as? Double ?? 0, (from, to) = ((s["from"] as? Double) ?? 0, (s["to"] as? Double) ?? Double((s["choices"] as? [Any])?.count ?? 1) - 1)
+                    if let name = s["id"] as? String { other += ", \"\(name)\": \(first > (from + to) / 2 ? from : to)" }
+                }
+            }
+            let noon = "{\"values\": {\"day\": 1, \"hour\": 12}}", night = "{\"values\": {\(other)}}"
+            save(noon, tell: false)
+            autoreleasepool { _ = Surfaces.shared.acquire(surface, wish("locked")) }
+            run(200) { state().live }
+            autoreleasepool { Surfaces.shared.update(surface, wish("default")) }
+            run(40, until: asleep)
+            // the scene comes back for other settings that don't show. What is another way then, as waves, says nothing about settings
+            let (before, first) = (look(), state().still)
+            save(noon.replacingOccurrences(of: "{\"day", with: "{\"rate\": 31, \"day"))
+            run(90) { asleep() && state().still !== first }
+            let day = look()
+            var still = state().still
+            let plain = apart(before, day), enough = max(1.5, 3 * plain)
+            check("\(id): new settings that don't show change little: \(String(format: "%.1f", plain)) of 255", plain >= 0 && still !== first)
+            // a choice alone, such as another place: the one before must not stay just because the scene goes on from there
+            let views = ["place", "view", "cube", "forest", "sheet", "way", "light", "islands"]
+            if let s = (about["settings"] as? [[String: Any]] ?? []).first(where: { views.contains($0["id"] as? String ?? "") }), let name = s["id"] as? String {
+                let pick = (s["choices"] as? [Any] ?? []).count > 2 ? 2 : 1
+                save(noon.replacingOccurrences(of: "{\"day", with: "{\"\(name)\": \(pick), \"day"))
+                run(90) { asleep() && state().still !== still }
+                let there = look()
+                check("\(id): another \(name) alone, saved at rest: \(String(format: "%.1f", apart(day, there))) apart", asleep() && state().still !== still && apart(day, there) > enough)
+                still = state().still
+            }
+            save(night)
+            run(1)
+            check("\(id): the old picture stays until there is a new one", state().still != nil || state().live)
+            run(90) { asleep() && state().still !== still }
+            let dark = look()
+            check("\(id): saved at rest, it shows and rests again: \(String(format: "%.1f", apart(day, dark))) of 255 apart", asleep() && state().still !== still && apart(day, dark) > enough)
+            let (kept, drew) = (state().still, Surfaces.shared.frames(surface))
+            save(night)
+            run(4)
+            check("\(id): saved again with nothing new, it stays at rest", asleep() && state().still === kept && Surfaces.shared.frames(surface) == drew)
+            save(noon, tell: false)
+            autoreleasepool { Surfaces.shared.update(surface, wish("locked")) }
+            run(90) { state().live && state().still == nil }
+            let again = look()
+            check("\(id): what it did not hear of counts once it moves: \(String(format: "%.1f", apart(dark, again))) apart", state().live && apart(dark, again) > enough)
+            save(night)
+            run(6)
+            let moving = look()
+            check("\(id): saved while it moves, it shows: \(String(format: "%.1f", apart(again, moving))) apart", state().live && apart(again, moving) > enough)
+            for bad in ["", "{\"values\": ", "{\"values\": {\"hour\": \"x\", \"quality\": 1e99, \"place\": -4}}"] { save(bad); run(1) }
+            run(6)
+            check("\(id): a damaged file does no harm", state().live && Surfaces.shared.frames(surface) > 0)
+            autoreleasepool { Surfaces.shared.invalidate(surface) }
+            run(30) { Surfaces.shared.count == 0 }
+            check("\(id): no layer is left after new settings, but \(left(0))", left(0) == 0)
             exit(well ? 0 : 1)
         }
 
@@ -317,7 +412,7 @@ private final class Kept: CAMetalLayer {
         run(3)
         let moved = frames()
         all.forEach { $0.picture.present(moving: false) }
-        run(4)
+        run(8) // the unfinished city first finishes its sheet
         let rest = frames()
         run(1)
         let later = frames()
