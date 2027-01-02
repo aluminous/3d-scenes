@@ -133,7 +133,7 @@ pub static PLACES: [Place; 11] = [
     Place {
         name: "The great dune",
         land: Which::Star,
-        at: [1495., 518.],
+        at: [1455., 540.],
         up: 2.5,
         to: 298.,
         pitch: 0.,
@@ -144,11 +144,11 @@ pub static PLACES: [Place; 11] = [
         others: &[
             ([0.; 2], -10.),
             ([0.; 2], -16.),
-            ([927., 374.], 131.),
-            ([927., 374.], 138.),
-            ([927., 374.], 145.),
-            ([927., 374.], 152.),
-            ([927., 374.], 159.),
+            ([965., 349.], 131.),
+            ([965., 349.], 138.),
+            ([965., 349.], 145.),
+            ([965., 349.], 152.),
+            ([965., 349.], 159.),
         ],
         ..ANY
     },
@@ -166,7 +166,7 @@ pub static PLACES: [Place; 11] = [
     },
     Place {
         name: "Smoking crests",
-        at: [6287.5, 3848.5],
+        at: [6260., 3872.],
         up: 3.,
         to: 0.,
         pitch: -4.,
@@ -193,7 +193,7 @@ pub static PLACES: [Place; 11] = [
     },
     Place {
         name: "Along the crest",
-        at: [6107.75, 3945.],
+        at: [6110.75, 3947.],
         up: 1.8,
         to: -36.,
         pitch: -3.,
@@ -233,7 +233,7 @@ pub static PLACES: [Place; 11] = [
     },
     Place {
         name: "Grains",
-        at: [6098.5, 3939.25],
+        at: [6104.5, 3945.25],
         up: 0.03,
         grains: true,
         to: 40.,

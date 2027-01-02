@@ -42,7 +42,7 @@ struct Piece {
 /// it is on the first land. Where one looks another way from there on a new one they lie that way, too.
 fn squares(which: Which) -> &'static [(f32, [f32; 2])] {
     match which {
-        Which::Star => &[(2., [201., -318.]), (0.5, [73., -134.])],
+        Which::Star => &[(2., [241., -340.]), (0.5, [113., -156.])],
         Which::Crest => &[(2., [90., -40.]), (0.5, [60., -40.]), (0.25, [16., -16.])],
         Which::Pan => &[(0.5, [66., 70.])],
         Which::Rocks => &[(0.5, AHEAD)],

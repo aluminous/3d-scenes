@@ -44,6 +44,8 @@ Learned on the way, to carry into the port:
 
 *As built:* one wind and one start give dunes of one size. A sea of sand has old ones and young ones, so the great one grows in two generations, by the same rules. First giants, on a coarse grid, under winds that come from three sides in turn, and with more sand in some places than in others. Then, for a far shorter time, the wind that blows today: smaller dunes form on the backs of the giants and in the hollows between them, and run along. If 20 m³ of sand a year pass over each meter across the wind, the first takes about 3500 years and the second about 200. The highest crest now lies 280 m above the deepest hollow. Within 200 m the land rises by some 40 m in most places, by about 10 m where it is quietest, and by 100 m and more where it is wildest. How large dunes get is a matter of age and sand here. Whether the height of the lower air also sets a limit, as Andreotti and others found in 2009, is disputed (Gunn and others 2022).
 
+*As built:* **small dunes ride on the large ones.** Measured against real sand seas, the giants came out right at every size from 64 m to 4 km, but between 16 and 64 m from one dune to the next the land was three to six times too smooth. Real wind is full of sand after a meter or two, so waves of some 20 m form on the back of each great dune. Here it takes 5 m, and the points of the land are 8 m apart. So small dunes are laid over the sand after laser scans of two dune fields, and then the wind goes over them. What was measured, and what others found: [`study/heights.md`](study/heights.md).
+
 *As built:* **what lies below the sand.** Sand seas fill basins, so in most places the floor lies deep and no rock looks out. But through each land runs what is left of a tableland of layered sandstone. In Wadi Rum it went like this (Migoń and Goudie 2014): joints cut a table of rock into pieces, water and wind widened them into clefts and corridors, and what stands today are mountains, some tens to some hundreds of meters high, in a plain that sand has covered. The Acacus at the edge of the Sahara is such a massif too: in the west it ends in a high scarp, in the east it goes under below the ridges of a sand sea.
 
 Here the same comes about by rule:
@@ -83,7 +85,7 @@ Not measured but assumed: how fast sand loses its color. It loses 63 % of its re
 
 - *Whole districts differ.* Over the Rub' al Khali sand turns from pale at the coast of the Gulf to dark red in the east and south. New sand comes in pale, full of shell and lime, and mixes on its way inland with older, red sand. One land is too small for that (it would change by a hundredth), so each new land gets a color of its own instead. See below.
 - *Brown, rough floors* in one of the pictures. Probably gravel and coarse sand that stayed when the rest blew away, with large ripples on it. The scene has grey clay, and broken stones before its tableland, but not this.
-- *Rows of small dunes on the red sheets.* They are smaller than what the simulation can grow on such a wide land.
+- *Rows of small dunes on the red sheets.* They are smaller than what the simulation can grow on such a wide land. Those of `riders.rs` come near, but do not stand in rows.
 - *Dark dots:* shrubs. No plants grow here.
 
 ### Which dunes there are
